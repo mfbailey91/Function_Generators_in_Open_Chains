@@ -1,6 +1,6 @@
 # Sprint V4.4 — Velocity capability and differential IK
 
-- **Status:** active; V4-400–V4-405 complete (frozen smoke + atlas + tracking contract); V4-406 next
+- **Status:** active; V4-400–V4-405 complete; V4-406 conventions addendum landed; tracking runner still next
 - **Activated:** owner instruction on 2026-11-20, following V4.3B acceptance completion
 - **Authorization:** V4-400–V4-409 in `ACTIVE_SPRINT.md`; stages below are execution gates
 - **Predecessor:** frozen V4.2B geometry and the V4.3B [acceptance addendum](../../../architecture/notes/V4_3B_ACCEPTANCE_ADDENDUM.md)
@@ -37,7 +37,7 @@ Keep mounted Q/X, `J_g`, `J_f`, `J_xu`, rank tolerances, mechanism identities, a
 | V4-408 | Independent numerical, artifact, and visual review | Mutation tests, source/identity locks, complete counts, common scales, per-cell and paired comparison checks; browser claims require observed execution |
 | V4-409 | Retention, readout, and closeout | Separate clean source/evidence identities, frozen digest, tests on committed closeout, explicit limits, authorization reset |
 
-V4-400–V4-405 are implemented and accepted: verified retained smoke and atlas packages, plus the ADR-034 Cartesian task/integration contract. The full V4.4 sprint remains active. V4-406 must implement the runner against that frozen contract without mutating instantaneous evidence.
+V4-400–V4-405 are implemented and accepted: verified retained smoke and atlas packages, plus the ADR-034 Cartesian task/integration contract. The V4-406 interpretation addendum freezes shared `common_physical` scaling and start-continuous `circle_ccw` helpers without creating tracking evidence. The full V4.4 sprint remains active. The V4-406 runner must use `load_effective_tracking_contract()` and must not mutate instantaneous evidence.
 
 ## Scientific record
 

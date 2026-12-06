@@ -36,3 +36,14 @@ Implement the runner against that contract; add analytic and timestep controls; 
 ## V4.3B acceptance dependency
 
 The [acceptance addendum](../../../architecture/notes/V4_3B_ACCEPTANCE_ADDENDUM.md) records the remaining verifier and diagnostic-selector fixes after the frozen B package. It preserves the original B files and numerical diagnostics. Do not regenerate B to make its frozen HTML look like newer source.
+
+**V4-406 interpretation guard:** Before a tracking runner or retained smoke,
+load the accepted V4-405 contract together with the new exact-validated
+`configs/v4/velocity_tracking_task_conventions_v1.json` through
+`velocity_tracking_tasks.load_effective_tracking_contract()`. Use its
+`common_physical` mode for the paired same-reference study and retain
+`capability_normalized` only as a separately labeled comparison. Use the
+start-continuous, arc-length-normalized `circle_ccw` reference helper.
+Run `pytest -q tests/v4/test_v4_4_tracking_tasks_406.py` and the scoped
+V4.4 quality gate first. This patch is a V4-406 contract/test correction,
+not V4-406 runner/evidence acceptance; V4.5 remains held.

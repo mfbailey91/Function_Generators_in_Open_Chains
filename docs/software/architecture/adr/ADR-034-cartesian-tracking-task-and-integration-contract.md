@@ -100,3 +100,84 @@ V4-406 must be able to report, without inventing new primary scores here: RMS an
 ## Acceptance and consequences
 
 V4-405 is complete when the ADR, frozen JSON contract, loader equality checks, and contract unit tests agree, and when planning docs advance to V4-406 without creating a tracking result tree. V4.5, hardware motor claims, force-model retuning, and regeneration of frozen V4.4 instantaneous packages remain out of scope.
+
+## V4-406 interpretation addendum — shared tasks and start-continuous circles
+
+**Status:** proposed for V4-406 review; does not revoke V4-405 acceptance.
+The V4-405 JSON and equality-checking loader remain historical, unchanged
+inputs. V4-406+ tracking runners **must** use the additive, exact-validated
+`configs/v4/velocity_tracking_task_conventions_v1.json` overlay through
+`load_effective_tracking_contract()`. This addendum supersedes only the
+ambiguous scaling owner and the circle-radius/start-phase interpretation in
+§3 above; all other V4-405 knobs and failure codes remain frozen.
+
+### Scaling owner and paired scientific question
+
+Let `r_m(s)` be the isotropic ray speed for mechanism `m` at retained physical
+start identity `s`, computed from the existing ADR-033 normalized rate box
+and *inherited* rank. The independent identity-on-shared-Q arm is the
+reference anchor. The exact same `case_id`, `q_sample_id`, `grid_index`, and
+frozen snapshot identity must be used for each physical triplet.
+
+1. **Primary `common_physical`:** `v_ref(s) = r_identity(s)`, used unchanged for
+   four-bar, span-matched gearbox, and identity. Thus all arms receive one
+   mounted-X trajectory, duration `T=1`, phase, and start. This is the only
+   declared mode for paired **same-trajectory** error, utilization, and
+   feasibility comparisons. The reference can differ *across starts*; it
+   must not differ *across arms at a matched start*.
+2. **Secondary `capability_normalized`:** `v_ref(m,s) = r_m(s)`. All arms
+   receive the same normalized fraction (1.0) of their own initial
+   isotropic velocity capability, but generally **different physical
+   trajectories**. Report them separately, never as paired errors for the
+   same task. Preserve the actual reference geometry and speed in each row.
+
+Do **not** take the minimum capability across evaluated mechanisms, silently
+replace a zero with a positive floor, use support instead of isotropic ray
+speed, change the normalized rate box, or switch the scaling anchor according
+to the inverse/rate policy. Missing reference-arm data yields
+`start_unavailable`. Nonfinite, zero, or negative selected isotropic speed
+yields `path_undefined`; retain the physical sample and typed record.
+Mechanism failure on a defined common task is reported independently as
+`task_ineligible` or the existing ADR-033/034 solver/boundary code.
+
+### Explicit path parameterization (mounted Cartesian X)
+
+Let `s = v_ref > 0`, `0 <= t <= T`, `theta = 2*pi*t/T`. For segments,
+`x_ref(t) = x0 + s*t*d` and `v_ff(t) = s*d`, with the already frozen unit
+vectors `d` for `axis_x`, `axis_y`, and `diagonal`. Every segment has length
+`s*T`.
+
+For `circle_ccw`, use **one revolution starting at `x0` with initial tangent
+`+X`**, not a circle centered at `x0`:
+
+```
+R          = s*T / (2*pi)
+center     = x0 + (0, R)
+x_ref(t)   = x0 + R*(sin(theta), 1 - cos(theta))
+v_ff(t)    = s*(cos(theta), sin(theta))
+```
+
+The circle is CCW, starts and ends at `x0`, has `e(0)=0`, covers arc length
+`2*pi*R=s*T`, and has speed norm `s` at every time. It has centripetal
+acceleration magnitude `2*pi*s/T`: equal speed does **not** equal equal
+acceleration or curvature. No acceleration feasibility model is implied.
+The superseded centered-at-start construction would instead impose initial
+error `R` and, if `R=s*T`, initial tangent speed `2*pi*s`; proportional
+feedback adds `Kp*R` of radial demand immediately at `t=0`.
+
+The initial commanded actuator rate remains `(0,0)`; a nonzero initial
+feedforward command is allowed by the frozen rate-only controller, but its
+jump from the specified initial rate must be included in command-continuity
+measurement. Do not invent a ramp, acceleration cap, easing, or zero initial
+reference speed in V4-406.
+
+### Retention and acceptance gate
+
+Retain the `scaling_mode`, scale anchor, selected isotropic speed, reference
+speed, length, circle radius, path ID, and retained start identity alongside
+every tracking result, even for failures. Keep raw `J_xu` achieved velocity,
+`Kp=5`, Euler `dt=0.01`, refinement times, inherited rank, exact/weighted/DLS
+and report-only/uniform-scale policies unchanged. V4-406 must add analytic
+identity/anisotropic controls and timestep refinements before a **new,
+clean-source, unoccupied** tracking output root can be populated. This
+clarification produces no evidence and does not authorize V4.5.

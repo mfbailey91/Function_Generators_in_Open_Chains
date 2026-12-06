@@ -1,0 +1,44 @@
+{
+  "schema_version": "v4.4.velocity.tracking.task_conventions.v1",
+  "extends_schema_version": "v4.4.velocity.tracking.contract.v1",
+  "applies_from": "V4-406",
+  "primary_mode": "common_physical",
+  "secondary_mode": "capability_normalized",
+  "scaling": {
+    "common_physical": {
+      "reference_isotropic_speed_from": "identity_on_shared_q",
+      "scope": "shared_per_physical_start",
+      "factor": 1.0
+    },
+    "capability_normalized": {
+      "reference_isotropic_speed_from": "evaluated_mechanism",
+      "scope": "per_mechanism_per_physical_start",
+      "factor": 1.0
+    }
+  },
+  "trajectory": {
+    "segment_length": "reference_speed_times_duration",
+    "circle_ccw": {
+      "center_offset_in_radius_units": [0.0, 1.0],
+      "initial_tangent": [1.0, 0.0],
+      "start_on_circle": true,
+      "radius": "reference_speed_times_duration_over_2pi",
+      "revolutions": 1,
+      "direction": "ccw"
+    }
+  },
+  "invalid_or_nonpositive_scale_failure_code": "path_undefined",
+  "missing_scale_source_failure_code": "start_unavailable",
+  "retain_ineligible_starts": true,
+  "paired_same_trajectory_comparison_mode": "common_physical",
+  "required_tracking_provenance": [
+    "scaling_mode",
+    "scale_anchor_mechanism",
+    "reference_isotropic_speed",
+    "reference_speed",
+    "path_length",
+    "circle_radius",
+    "start_identity",
+    "path_id"
+  ]
+}
