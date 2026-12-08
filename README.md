@@ -26,13 +26,24 @@ algorithms.
   [ADR-030](docs/software/architecture/adr/ADR-030-paired-final-topology-and-nonfinite-edge-semantics.md)).
   **Sprint V4.2C** is completed
   ([ADR-031](docs/software/architecture/adr/ADR-031-ompl-planner-geometry-contract.md)).
-  V4.3 (intrinsic wrench on V4.2B snapshots) remains drafted and unauthorized.
+  **Sprint V4.2D** is completed. Original **V4.3** evidence is frozen with reviewed
+  defects. **Sprint V4.3A** and **V4.3B** are completed historical packages;
+  the [acceptance addendum](docs/software/architecture/notes/V4_3B_ACCEPTANCE_ADDENDUM.md)
+  records subsequent verifier and diagnostic-view corrections.
+  **Sprint V4.4 is active** for velocity capability and differential IK:
+  [sprint](docs/software/planning/sprints/v4/SPRINT_V4_4_VELOCITY_DIFFERENTIAL_IK.md),
+  [ADR-033](docs/software/architecture/adr/ADR-033-normalized-velocity-and-explicit-inverse-policies.md).
+  Its first slice consumes frozen corrected V4.2B snapshots with normalized
+  actuator-rate budgets and explicitly selected inverse policies.
 
-Do not overwrite frozen V3 or V4.0–V4.2C packages. Canonical V4.2B evidence is
+Do not overwrite frozen V3 or V4.0–V4.3B packages, including V4.2C-R and the V4.3A/B
+corrective/follow-up packages. Canonical V4.2B evidence is
 retained under
 `results/v4_review/v4_2b_span_controlled_corrective_closeout/`.
 Canonical V4.2C evidence is retained under
 `results/v4_review/v4_2c_ompl_planner_portfolio/`.
+Canonical V4.2D evidence is retained under
+`results/v4_review/v4_2d_optimality_reference_report/`.
 
 ## Requirements
 
