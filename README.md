@@ -36,6 +36,17 @@ algorithms.
   Its first slice consumes frozen corrected V4.2B snapshots with normalized
   actuator-rate budgets and explicitly selected inverse policies.
 
+## Current Codex mission
+
+The owner authorized a continuous attempt through **V4.8**, followed by review,
+on 2026-12-08. Use branch `codex/v4.8-completion-drive` and the
+[execution package and launch prompt](docs/software/planning/codex/V4_8_COMPLETION/README.md).
+It starts with the remaining V4.4 corrections and tracking, then proceeds through
+flow, integrated task studies, population confirmation, and final synthesis.
+Stage gates remain mandatory; routine owner activation between stages is no
+longer required for this mission. Preparing the package does not complete those
+studies. See [progress](docs/software/planning/codex/V4_8_COMPLETION/progress.json).
+
 Do not overwrite frozen V3 or V4.0–V4.3B packages, including V4.2C-R and the V4.3A/B
 corrective/follow-up packages. Canonical V4.2B evidence is
 retained under
@@ -44,6 +55,7 @@ Canonical V4.2C evidence is retained under
 `results/v4_review/v4_2c_ompl_planner_portfolio/`.
 Canonical V4.2D evidence is retained under
 `results/v4_review/v4_2d_optimality_reference_report/`.
+The retained V4.4 smoke and intrinsic velocity atlas are also frozen.
 
 ## Requirements
 

@@ -2,6 +2,12 @@
 
 Use [ACTIVE_SPRINT.md](../../ACTIVE_SPRINT.md) for current authorization and [the sprint](SPRINT_V4_4_VELOCITY_DIFFERENTIAL_IK.md) for acceptance. [ADR-033](../../../architecture/adr/ADR-033-normalized-velocity-and-explicit-inverse-policies.md) owns the scientific policy.
 
+**2026-12-08 execution amendment:** The owner authorized the [continuous V4.8
+completion mission](../../codex/V4_8_COMPLETION/README.md). Repair the [five later
+V4.4 findings](../../codex/V4_8_COMPLETION/KNOWN_V4_4_FINDINGS.md), finish tracking,
+and advance after internal gates. Prior separate-activation holds do not apply
+to this mission. Historical result roots remain frozen.
+
 ## 1. Accept the instantaneous slice
 
 Review `metrics/velocity.py` and the 60-row retained-source consumer. Check support versus ray speed, raw versus inherited-rank maps, weighted minimum norm, positive-damping DLS, and the requested/commanded distinction. Run:
@@ -31,7 +37,7 @@ The instantaneous smoke is not a tracking benchmark. Do not infer RMS error, tem
 
 ## 4. Implement, compare, and close — V4-406–V4-409
 
-Implement the runner against that contract; add analytic and timestep controls; then run paired tasks and summarize requested versus achieved motion. Review the independent artifact verifier and all visual semantics. Keep source and evidence commits separate, publish the exact source and package digests, rerun regression gates on the committed closeout, and reset authorization only when the complete sprint is closed. V4.5 needs a separate owner activation.
+Implement the runner against the effective contract; add analytic and timestep controls; then run paired tasks and summarize requested versus achieved motion. Review the independent artifact verifier and all visual semantics. Keep source and evidence commits separate, publish the exact source and package digests, and rerun regression gates on the committed closeout. The 2026-12-08 mission authorizes automatic continuation to V4.5 after these gates; reset authorization only at the V4.8 handoff.
 
 ## V4.3B acceptance dependency
 
@@ -46,4 +52,5 @@ load the accepted V4-405 contract together with the new exact-validated
 start-continuous, arc-length-normalized `circle_ccw` reference helper.
 Run `pytest -q tests/v4/test_v4_4_tracking_tasks_406.py` and the scoped
 V4.4 quality gate first. This patch is a V4-406 contract/test correction,
-not V4-406 runner/evidence acceptance; V4.5 remains held.
+not V4-406 runner/evidence acceptance. V4.5 follows the V4.4 internal closeout
+gate under the new mission authorization.

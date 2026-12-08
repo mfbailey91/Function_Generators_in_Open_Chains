@@ -1,8 +1,8 @@
 # Sprint V4.4 — Velocity capability and differential IK
 
-- **Status:** active; V4-400–V4-405 complete; V4-406 conventions addendum landed; tracking runner still next
+- **Status:** active first stage of the V4.8 completion mission; V4-400–V4-405 baseline retained, five later review findings pending; V4-406 conventions landed, tracking runner pending
 - **Activated:** owner instruction on 2026-11-20, following V4.3B acceptance completion
-- **Authorization:** V4-400–V4-409 in `ACTIVE_SPRINT.md`; stages below are execution gates
+- **Authorization:** V4-400–V4-409 corrections/completion under the owner-authorized 2026-12-08 [V4.8 mission](../../codex/V4_8_COMPLETION/README.md); internal gates below remain mandatory, then continue automatically to V4.5
 - **Predecessor:** frozen V4.2B geometry and the V4.3B [acceptance addendum](../../../architecture/notes/V4_3B_ACCEPTANCE_ADDENDUM.md)
 - **Decision:** [ADR-033](../../../architecture/adr/ADR-033-normalized-velocity-and-explicit-inverse-policies.md); tracking contract [ADR-034](../../../architecture/adr/ADR-034-cartesian-tracking-task-and-integration-contract.md)
 - **Execution guide:** [V4.4 Cursor roadmap](V4_4_CURSOR_IMPLEMENTATION_ROADMAP.md)
@@ -26,7 +26,7 @@ Keep mounted Q/X, `J_g`, `J_f`, `J_xu`, rank tolerances, mechanism identities, a
 
 | ID | Deliverable | Acceptance gate |
 | --- | --- | --- |
-| V4-400 | Activation, ADR-033, source lock, normalized comparison and inverse-policy contracts | Current docs agree on V4.4 active and V4.5 held; no inherited model or evidence changes |
+| V4-400 | Activation, ADR-033, source lock, normalized comparison and inverse-policy contracts | Current docs agree on the owner-authorized V4.4–V4.8 sequence; no inherited model or evidence changes |
 | V4-401 | Bounded forward velocity set API | Raw box corners/support; explicitly identified ray model; identity, anisotropic, signed, rank-one, and rank-zero controls |
 | V4-402 | Exact, weighted minimum-norm, and positive-damping DLS policies | Requested/achieved motion, residuals, explicit inherited rank, SPD weights, report-only demand and uniform rate scaling |
 | V4-403 | Retained-source 60-row smoke, strict transport, independent checks, guarded result package, paired preview | Clean source commit; all 60 rows and 20 physical triplets; finite and complete records; equal-axis plots; verifier; no predecessor changes |
@@ -35,9 +35,9 @@ Keep mounted Q/X, `J_g`, `J_f`, `J_xu`, rank tolerances, mechanism identities, a
 | V4-406 | Tracking runner and deterministic controls | Apply declared policies consistently; record command/achieved motion and boundary events; analytical and timestep-convergence controls |
 | V4-407 | Paired tracking study | RMS/peak error, rate demand/utilization, residuals, command continuity, and common task eligibility; keep physical singularity distinct from solver behavior |
 | V4-408 | Independent numerical, artifact, and visual review | Mutation tests, source/identity locks, complete counts, common scales, per-cell and paired comparison checks; browser claims require observed execution |
-| V4-409 | Retention, readout, and closeout | Separate clean source/evidence identities, frozen digest, tests on committed closeout, explicit limits, authorization reset |
+| V4-409 | Retention, readout, and closeout | Separate clean source/evidence identities, frozen digest, tests on committed closeout, explicit limits; advance to V4.5 under the mission authorization |
 
-V4-400–V4-405 are implemented and accepted: verified retained smoke and atlas packages, plus the ADR-034 Cartesian task/integration contract. The V4-406 interpretation addendum freezes shared `common_physical` scaling and start-continuous `circle_ccw` helpers without creating tracking evidence. The full V4.4 sprint remains active. The V4-406 runner must use `load_effective_tracking_contract()` and must not mutate instantaneous evidence.
+V4-400–V4-405 were recorded implemented and accepted at the baseline. Later review found five verifier/view defects; the [findings register](../../codex/V4_8_COMPLETION/KNOWN_V4_4_FINDINGS.md) defines their required correction and adversarial checks. Preserve the retained smoke and atlas while creating the fresh corrective package named in the [mission](../../codex/V4_8_COMPLETION/mission.json). The V4-406 interpretation addendum freezes shared `common_physical` scaling and start-continuous `circle_ccw` helpers without creating tracking evidence. The runner must use `load_effective_tracking_contract()` and must not mutate instantaneous evidence. Close the correction and tracking gates before advancing automatically to V4.5; owner review follows V4.8.
 
 ## Scientific record
 
@@ -64,4 +64,4 @@ All predecessor result trees are immutable. Production generation may not delete
 
 ## Deferred scope
 
-V4.5 potential/continuous-flow policies, hardware motor sizing, gravity and dynamics, obstacles, 3R/6R redundancy, mechanism resynthesis, new rank thresholds, and global mechanism rankings remain outside this sprint. No null-space posture optimization is claimed for the square planar-2R initial case.
+V4.5 potential/continuous-flow policies are the next authorized mission stage, outside this sprint's implementation boundary. Hardware motor sizing, gravity and dynamics, obstacles, 3R/6R redundancy, mechanism resynthesis, new rank thresholds, and global mechanism rankings remain outside this mission. No null-space posture optimization is claimed for the square planar-2R initial case.
