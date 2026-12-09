@@ -2,15 +2,27 @@
 
 from __future__ import annotations
 
+import gzip
 from copy import deepcopy
 
 import pytest
 
+from inequality_mechanisms.audits.v4_4_artifact import strict_json
+from inequality_mechanisms.audits.v4_production_guard import sha256_file
 from inequality_mechanisms.experiments.v4.integrated_calibration import (
     IntegratedCalibrationError,
     calibration_case_ids,
     compare_integrated_planning_levels,
+    resolve_integrated_planning_calibration,
     select_calibration_tasks,
+)
+from inequality_mechanisms.experiments.v4.integrated_evaluation_config import (
+    INTEGRATED_CALIBRATION_REL,
+    INTEGRATED_CALIBRATION_STREAM_SCHEMA,
+    INTEGRATED_EVALUATION_SCHEMA,
+    IntegratedEvaluationConfigError,
+    load_integrated_calibration_report,
+    validate_integrated_evaluation,
 )
 from inequality_mechanisms.experiments.v4.intrinsic_static_wrench_config import (
     FROZEN_MECHANISM_IDS,
@@ -99,3 +111,85 @@ def test_zero_cost_uses_absolute_tolerance_and_quadrature_is_separate():
     assert all(row["relative_cost_change_to_fine"] is None for row in result["records"])
     with pytest.raises(IntegratedCalibrationError, match="one adjacent"):
         compare_integrated_planning_levels(low, high, bank=bank, axis="grid")
+
+
+def test_calibration_executes_required_retry_and_preserves_resolution_limit():
+    bank = _fixture()
+    levels = {
+        (33, 32): _rows(bank, 33, 1.2),
+        (65, 32): _rows(bank, 65, 1.1),
+        (129, 32): _rows(bank, 129, 1.0),
+        (129, 64): _rows(bank, 129, 1.0, samples=64),
+    }
+    result = resolve_integrated_planning_calibration(levels, bank=bank)
+    assert result["grid_n"] == 129
+    assert result["edge_n_samples"] == 32
+    assert result["planning_resolution_status"] == "resolution_limited"
+    assert len(result["grid_comparisons"]) == 2
+    with pytest.raises(IntegratedCalibrationError, match="129-grid retry"):
+        resolve_integrated_planning_calibration(
+            {key: data for key, data in levels.items() if key[0] != 129}, bank=bank
+        )
+
+
+def test_raw_calibration_stream_rejects_a_rehashed_claim(tmp_path):
+    bank = _fixture()
+    levels = {
+        (33, 32): _rows(bank, 33, 1.001),
+        (65, 32): _rows(bank, 65, 1.0),
+        (33, 64): _rows(bank, 33, 1.001, samples=64),
+    }
+    decision = resolve_integrated_planning_calibration(levels, bank=bank)
+    identity = {
+        "schema_version": INTEGRATED_EVALUATION_SCHEMA,
+        "source_revision": "b" * 40,
+        "task_bank_digest": bank["sha256"],
+        "defaults_sha256": "c" * 64,
+        "flow_package_digest": "d" * 64,
+        "tracking_dt": 0.01,
+        "flow_dt": 0.01,
+        "ompl": {
+            "status": "capability_not_available",
+            "version": None,
+            "portfolio_selection_sha256": None,
+        },
+    }
+    path = tmp_path / INTEGRATED_CALIBRATION_REL
+    path.parent.mkdir(parents=True)
+    rows = [
+        ("identity", identity),
+        *(("arm_task", item) for data in levels.values() for item in data),
+        ("decision", decision),
+    ]
+
+    def write_rows():
+        with gzip.open(path, "wt", encoding="utf-8") as stream:
+            for kind, payload in rows:
+                stream.write(
+                    strict_json(
+                        {
+                            "schema_version": INTEGRATED_CALIBRATION_STREAM_SCHEMA,
+                            "record_kind": kind,
+                            "payload": payload,
+                        },
+                        indent=None,
+                    )
+                    + "\n"
+                )
+        return sha256_file(path)
+
+    config = {
+        **identity,
+        "grid_n": 33,
+        "edge_n_samples": 32,
+        "planning_resolution_status": "within_tolerance",
+        "calibration_sha256": write_rows(),
+    }
+    validate_integrated_evaluation(config)
+    assert (
+        load_integrated_calibration_report(config, bank, repo_root=tmp_path) == decision
+    )
+    rows[-1] = ("decision", {**decision, "grid_n": 65})
+    config["calibration_sha256"] = write_rows()
+    with pytest.raises(IntegratedEvaluationConfigError, match="decision differs"):
+        load_integrated_calibration_report(config, bank, repo_root=tmp_path)

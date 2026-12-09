@@ -254,3 +254,69 @@ def compare_integrated_planning_levels(
         and n_feasibility_changed == 0,
         "records": rows,
     }
+
+
+def resolve_integrated_planning_calibration(
+    levels: Mapping[tuple[int, int], Sequence[Mapping[str, Any]]],
+    *,
+    bank: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Select the coarsest passing grid and independently compare quadrature."""
+    base_samples, fine_samples = EDGE_SAMPLE_LADDER
+    g33, g65, g129 = GRID_LADDER
+    needed = {(g33, base_samples), (g65, base_samples)}
+    if not needed.issubset(levels):
+        raise IntegratedCalibrationError(
+            "both prospective grid levels must be executed"
+        )
+    first = compare_integrated_planning_levels(
+        levels[g33, base_samples], levels[g65, base_samples], bank=bank, axis="grid"
+    )
+    comparisons = [first]
+    grid_passed = first["passes"]
+    if grid_passed:
+        grid = g33
+    else:
+        needed.add((g129, base_samples))
+        if (g129, base_samples) not in levels:
+            raise IntegratedCalibrationError(
+                "failed first comparison requires the 129-grid retry"
+            )
+        second = compare_integrated_planning_levels(
+            levels[g65, base_samples],
+            levels[g129, base_samples],
+            bank=bank,
+            axis="grid",
+        )
+        comparisons.append(second)
+        grid_passed = second["passes"]
+        grid = g65 if grid_passed else g129
+    needed.add((grid, fine_samples))
+    if set(levels) != needed:
+        raise IntegratedCalibrationError(
+            "calibration has missing or undeclared grid/quadrature levels"
+        )
+    for level, records in levels.items():
+        if _resolution(records) != level:
+            raise IntegratedCalibrationError(
+                "calibration rows do not match their level key"
+            )
+    quadrature = compare_integrated_planning_levels(
+        levels[grid, base_samples],
+        levels[grid, fine_samples],
+        bank=bank,
+        axis="edge_quadrature",
+    )
+    return {
+        "schema_version": "v4.6.integrated_planning_calibration_decision.v1",
+        "task_bank_digest": bank["sha256"],
+        "grid_n": grid,
+        "edge_n_samples": base_samples if quadrature["passes"] else fine_samples,
+        "planning_resolution_status": (
+            "within_tolerance"
+            if grid_passed and quadrature["passes"]
+            else "resolution_limited"
+        ),
+        "grid_comparisons": comparisons,
+        "edge_quadrature_comparison": quadrature,
+    }
