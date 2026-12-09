@@ -442,3 +442,17 @@ do not put a package's own eventual commit hash into its self-hashed files.
   attempt remains unchanged in ignored diagnostics. No resume will be used.
 - **Next concrete action:** commit and push this repaired source and checkpoint,
   confirm a clean committed checkout, then begin a fresh 768-run smoke campaign.
+
+## Tracking rank-replay source freeze — 2026-12-08 22:02 PST
+
+- **Source commit:** `ff9840b452248532972599d0d21028c511368ade`
+  (`Fix V4.4 tracking rank replay semantics`).
+- **Publication:** pushed successfully to
+  `origin/codex/v4.8-completion-drive`; independent scientific review reported
+  no blocker in the repair or its adversarial coverage.
+- **Production state:** the canonical smoke root remained absent. The prior
+  zero-row failed attempt stayed intact in ignored diagnostics and is not a
+  resume candidate.
+- **Next concrete action:** commit and push this source-identity checkpoint,
+  re-confirm a clean committed checkout, then run the fresh 768-run smoke
+  generator and its independent verifier.
