@@ -456,3 +456,40 @@ do not put a package's own eventual commit hash into its self-hashed files.
 - **Next concrete action:** commit and push this source-identity checkpoint,
   re-confirm a clean committed checkout, then run the fresh 768-run smoke
   generator and its independent verifier.
+
+## Verified tracking smoke evidence — 2026-12-08 22:08 PST
+
+- **Stage/work package:** V4-406 deterministic tracking controls and the
+  distinctly labeled V4-407 preflight smoke are complete. This smoke does not
+  complete or substitute for the full paired tracking study.
+- **Generation revision:** `98c79b2136c5bc16484b7f77ddc89cf28c2503c7`,
+  the pushed tracking source-identity checkpoint. The checkout was clean, the
+  canonical smoke root was absent, and the completion-package checker passed
+  before generation. The quarantined zero-row failed attempt was not resumed
+  or reused.
+- **Generation command:**
+  `/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_4_velocity_tracking.py --scope smoke`
+  — exit 0. The registered package contains 768 unique runs across four cases
+  and three mechanisms, 44,147 retained timestep records, and no silent drops.
+- **Independent verification command:**
+  `/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_4_velocity_tracking.py --scope smoke --verify`
+  — exit 0 with deep live geometry enabled at stride one. The verifier found
+  all four declared cases, exact expected/observed run counts, matching raw and
+  summary trajectory rows, and package digest
+  `452b7fc0f6c609d720683ee30dd13f1051d4cbd94980eb32353cc254e54905f2`.
+- **Observed outcomes:** 426 full-duration `ok` runs and 342 typed terminal
+  outcomes: 22 `domain_boundary_exit` and 320 `path_undefined`. These are
+  retained scientific outcomes, not hidden failures. Each mechanism has 256
+  attempts; each of the four declared policies has 192 attempts; the
+  `common_physical` and `capability_normalized` modes each have 384 attempts.
+- **Evidence inventory:** 24 manifest-inventoried files plus `manifest.json`
+  (25 physical files, about 17 MB). The source bank digest is
+  `ce7bbea03c9ac9ea77bad761e371d5abcd96965e7aa55daf76269ee51469be9a`
+  and the frozen smoke task-bank digest is
+  `058177f94b584a26a98e0a0f24f8277deb1b678905c363999881f4804fa26ffc`.
+- **Scientific disposition:** the smoke establishes executable controls,
+  complete accounting, typed boundary behavior, and independent replay. It is
+  not a population result and makes no full-study claim.
+- **Next concrete action:** commit and push this verified smoke evidence and
+  its identity checkpoint, then execute the fresh registered 40,800-run study
+  from the resulting clean committed checkout and independently verify it.
