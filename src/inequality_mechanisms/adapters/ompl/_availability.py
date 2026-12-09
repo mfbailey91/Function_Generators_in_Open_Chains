@@ -32,7 +32,7 @@ def ompl_version_string() -> str | None:
             if value is not None:
                 return str(value)
         # Some builds expose version only through the C++ binding helper.
-        import ompl.util as ou  # type: ignore[attr-defined]
+        import ompl.util as ou  # type: ignore[attr-defined, import-not-found, import-untyped, unused-ignore]
 
         if hasattr(ou, "OMPL_VERSION"):
             return str(ou.OMPL_VERSION)

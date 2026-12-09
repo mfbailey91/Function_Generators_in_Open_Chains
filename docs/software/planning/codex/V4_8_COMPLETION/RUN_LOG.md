@@ -36,3 +36,262 @@ Next concrete action:
 Source identity should refer to the clean implementation/configuration commit
 used by a run. Record the later evidence commit in this log or a separate index;
 do not put a package's own eventual commit hash into its self-hashed files.
+
+## Execution checkpoint — 2026-12-08 16:23 PST
+
+- **Stage/work package:** V4.4 corrective review and V4-406 implementation,
+  in progress. V4-400–V4-405 remain baseline-complete by their retained
+  readouts, subject to the five newly registered corrective findings.
+- **Source commit:** branch preparation HEAD `658a1e31`; implementation changes
+  are not yet committed and no production generation has begun.
+- **Environment:** Apple M4 Max (14 cores, 36 GB RAM), about 3.3 TiB free;
+  full checkout; evidence runtime `venv/v48-py311/bin/python`, Python 3.11.15,
+  editable project install, OMPL 2.0.1. Ruff 0.17.6 and mypy 2.4.1 were added
+  to this isolated environment. The OMPL probe found the principal required
+  planners, but its required `sampler_allocator` feature reported
+  `missing_symbol`; optional PDST and precomputed sampling are unavailable.
+- **Checkout protection:** all 14 protected Git tree IDs and both frozen
+  contract blob IDs match `mission.json`. The package checker passes. One
+  ignored 138 MB historical V4.2 `geometry_samples.jsonl` and one `.DS_Store`
+  were present inside protected roots before execution; both were moved without
+  byte changes to ignored `diagnostics/v4_8_checkout_quarantine/`. Recorded
+  SHA-256 values are `4d0572581692b728281bb66435b17386d7d3d284b8d3edbfd05add6d2eb4a56a`
+  and `7d022a00578c5ea5fcd1296bf030262170a1f529f79a0dd9d88e9adc7582c048`.
+- **Baseline commands and outcomes:**
+  - `python` was unavailable on the shell path; an initial invocation of the
+    package checker therefore exited 127. The recorded Python 3.11 executable
+    is used below.
+  - `venv/v48-py311/bin/python scripts/check_v4_3a_quality.py` — exit 0.
+  - `venv/v48-py311/bin/python scripts/check_v4_4_quality.py` — exit 0.
+  - `venv/v48-py311/bin/python -m pytest -q tests/v4/test_v4_4_tracking_tasks_406.py`
+    — 33 passed, exit 0.
+  - Initial `tests/v4/test_v4_4*.py` under a hidden `.venv` editable path —
+    116 passed / 2 failed; both failures were CLI `--help` subprocess imports,
+    not scientific assertions. Rebuilding the Python 3.11 environment under
+    non-hidden `venv/` repaired the import; the two exact tests then passed.
+  - `verify_v4_2b_artifact.py` — exit 0, 55,539 rows, files digest
+    `ce7bbea03c9ac9ea77bad761e371d5abcd96965e7aa55daf76269ee51469be9a`.
+  - `verify_v4_3_artifact.py` on historical, corrective, and follow-up roots —
+    all exit 0 with 55,539 rows each and files digests `a7abec...4218`,
+    `711608...42f4`, and `124d6c...b7d6` respectively.
+  - `scripts/check_v4_8_completion_package.py` — exit 0 after checkout
+    quarantine; this checks package structure and locks, not scientific
+    acceptance.
+  - A read-only V4.4 smoke/atlas verification was accidentally started while
+    the F44-01 verifier source was being edited concurrently and failed on an
+    intermediate residual check. It is not an accepted gate or a statement
+    about retained evidence; the final integrated verifier will be rerun.
+- **Implementation now present in the worktree:** F44-01, F44-04, and F44-05
+  repairs with adversarial controls; F44-02/F44-03 are still under independent
+  implementation. A stateful actuator-Euler tracking kernel now reevaluates
+  live U→Q→X geometry each step, retains raw commands/residuals/boundary events,
+  distinguishes report-only and uniform scaling, and has constant-J, rank-loss,
+  nonzero-feedback, boundary, command-jump, and first-order refinement tests.
+  The prospective tracking matrix is frozen at 768 smoke runs, 36,720 base
+  study runs, and 4,080 additional refinement runs. No result root exists.
+- **Tests added so far:** 14 tracking kernel/config tests pass; two retained-source
+  selection/live-execution tests pass. The first real retained diagnostic run
+  terminated honestly with `domain_boundary_exit` after 51 accepted steps; it
+  was not retained as production evidence.
+- **Open defects/blockers:** the six pre-existing root-level V4.3/V4.406
+  artifacts remain untracked and will prevent clean-source generation until
+  preserved outside the repository. This is a checkout condition, not a
+  scientific blocker. No stage is internally complete yet.
+- **Next concrete action:** integrate all five corrective patches and the common
+  mission guard; finish tracking generation and independent verification;
+  run focused/full V4.4 gates; commit source/config; then generate only the
+  registered corrective atlas, tracking smoke, and full tracking study.
+
+## Execution checkpoint — 2026-12-08 16:45 PST
+
+- **Stage/work package:** V4.4 corrections and V4-406/V4-407 source
+  integration, still in progress. No canonical result root has been created.
+- **Source commit:** not yet committed; generation remains intentionally held
+  until the integrated source/config/test gate is clean.
+- **Corrective implementation:** F44-01 through F44-05 are implemented with
+  focused adversarial tests. The corrective config/writer uses the exact
+  mission-registered root and the shared production guard twice before its
+  first write. An authentic isolated one-case package (3,267 rows / 78,408 IK
+  requests) passed the independent corrective verifier. The combined writer,
+  verifier, F44-02/F44-03, F44-04/F44-05, and historical-atlas slice passed
+  47 tests in 350.05 seconds; the final full immutable-atlas compatibility
+  pass is still running and is not recorded as passed yet.
+- **Shared production protection:** the mission-wide guard validates all 16
+  frozen Git locks, an exact registered result root, a clean committed source,
+  config/bank/task/campaign identity, and append-only shard resume hashes. Its
+  focused suite passed 23 tests; a combined tracking/protection slice passed
+  39 tests. All nine new mission roots are now explicitly reviewable in
+  `.gitignore` without broadening predecessor paths.
+- **Tracking implementation:** the real retained-start runner, prospective
+  768-run smoke / 40,800-run study matrix, per-case deterministic gzip shards,
+  atomic manifest completion, interruption/resume journal, summary/failure/
+  refinement reports, and thin bounded CLI are implemented. The writer/CLI
+  review passed 62 combined tracking tests plus Ruff, formatting, and strict
+  mypy. A discovered inventory defect that excluded any nested file named
+  `manifest.json` was repaired; only the root completion marker is excluded,
+  and an undeclared nested manifest now fails an adversarial test.
+- **Independent tracking verification:** a read-only verifier now infers scope
+  from the manifest, reconstructs the exact task matrix and retained starts,
+  checks inventory/resume/config/source identities, recomputes references,
+  inverse/rate algebra, Euler transitions, metrics, summaries, failures, and
+  refinement records, and can re-evaluate every stored U state through live
+  mounted geometry. Ruff and strict mypy pass. Its first authentic retained
+  result positive control passed with the honest `domain_boundary_exit`
+  outcome after 52 retained step evaluations; independent mutation tests and
+  package-level review remain in progress.
+- **Checkout cleanup:** the six pre-existing root-level V4.3/V4.406 bundles
+  (about 35 MB total) were hashed and moved without byte changes to ignored
+  `diagnostics/v4_8_checkout_quarantine/preexisting_root_artifacts/`. They are
+  recoverable there and no longer prevent the clean-source preflight. Nothing
+  was deleted.
+- **Open defects/blockers:** no external blocker is known. Final integrated
+  V4.4 tests, full-corpus compatibility, source commit/push, and all three
+  canonical V4.4 evidence runs remain mandatory and unexecuted.
+- **Next concrete action:** finish verifier/full-corpus review, run integrated
+  V4.4 and repository gates, commit and push source, then generate and verify
+  corrective atlas, tracking smoke, and full paired tracking evidence in that
+  order with separate evidence commits.
+
+## Execution checkpoint — 2026-12-08 17:29 PST
+
+- **Stage/work package:** V4.4 source hardening remains in progress. No
+  canonical result root has been created and no generation gate is being
+  claimed.
+- **Source commit:** still uncommitted. The source-before-generation rule
+  remains enforced by the common production guard.
+- **Historical compatibility attempt:** the first full immutable 17-case atlas
+  verification was bounded and terminated after 37:03 (exit 143) while parsing
+  case 16/17. It had emitted no semantic failure, but retained all nested rows,
+  reached 14.8 GB, and spent sampled time in Python garbage collection. This is
+  recorded as incomplete, not passed. The replacement streaming aggregate
+  exactly matched the frozen `aggregate.json` over 55,539 rows and 1,332,936
+  IK requests with a measured peak RSS of 71,090,176 bytes; 48 focused tests
+  passed in 132.99 seconds. A complete full-algebra verifier rerun is still
+  required.
+- **Tracking storage/science correction:** measured samples projected the old
+  per-case study shard above GitHub's 100 MiB file limit. Before freezing any
+  outcomes, the bank was changed to the deterministic case-by-mechanism axes:
+  12 smoke shards of 64 runs and 51 study shards of 800 runs, with a frozen
+  90,000,000-byte ceiling. Total denominators remain 768 smoke runs and 40,800
+  study runs. Capability-normalized trajectories remain separate per-arm
+  results; only common-physical, exact shared tasks enter common-success paired
+  comparisons, as required by ADR-034.
+- **Crash/production protection:** resume schema v2 durably declares one
+  pending shard before writing. Recovery handles an incomplete temp, a fully
+  published shard before journal adoption, and the final manifest hard-link
+  micro-window. Candidate scientific rows are exhaustively revalidated before
+  adoption; hashes are rechecked immediately before mutation. Mission branch,
+  clean source, frozen locks, exact roots, parent symlinks, and changed bytes
+  fail closed. Focused outcomes: 32 production-guard tests and 11 writer tests
+  passed.
+- **Additional adversarial findings repaired:** structurally valid noncanonical
+  configs are rejected; corrective and tracking evidence are bound to existing
+  source commits; required reference provenance is recomputed; F44-01 no longer
+  applies a blanket near-singular tolerance; aggregate modes/timesteps and
+  failed survivors are not pooled; refinement triplets now require the same
+  retained start and controller/reference contract.
+- **Open work, not accepted gates:** the corrective production writer still
+  needs its bounded-memory implementation; terminal-event payloads and full
+  corrective coverage/cases metadata are under independent adversarial
+  hardening. The full V4.4 test/repository gates, source commit/push, corrective
+  package, tracking smoke, and tracking study are all unexecuted.
+- **Next concrete action:** finish those source repairs, rerun focused plus full
+  immutable/repository gates, commit and push the clean source revision, then
+  begin canonical generation in the runbook order.
+
+## Execution checkpoint — 2026-12-08 18:11 PST
+
+- **Stage/work package:** V4.4 corrective source and V4-406/V4-407 tracking
+  source remain in progress. No canonical corrective or tracking result root
+  exists, and no V4.4 completion claim is being made.
+- **Source commit:** still uncommitted. Canonical generation remains blocked by
+  design until the final integrated source gate passes and the source/config
+  revision is committed and pushed.
+- **Immutable compatibility gate:** the complete historical atlas command
+  `venv/v48-py311/bin/python scripts/generate_v4_4_velocity_atlas.py --verify`
+  exited 0 over all 17 cases. It retained the frozen files digest
+  `2afeea5bd941a639ba3cbd38ac5b03c3d10138ccf67f64a9022c337e1c50abea`,
+  55,539 rows, 18,513 paired samples, 1,332,936 IK requests, zero typed
+  failures, and zero silent drops. This supersedes the earlier incomplete
+  memory-heavy attempt.
+- **Bounded artifact handling:** the corrective writer now operates one case at
+  a time; corrective inspectors are 11 deterministic case/block shards with
+  exact raw-gzip canonicality checks; atlas JSONL, metadata, HTML, inventory,
+  and package traversal have explicit bounds. Authentic maximum historical
+  atlas record size was measured at 102,063 bytes, below the frozen 1,000,000
+  byte record ceiling. Padding, multiple gzip members, missing newlines, blank
+  records, oversized metadata, and oversized members are adversarially
+  rejected.
+- **Tracking hardening:** the case-by-mechanism topology, unconditional status
+  denominators, common-physical-only pairing, exact retained-start refinement,
+  live terminal-event reconstruction, and append-only pending-shard protocol
+  are implemented. Focused bounded-read tracking tests passed 56 cases with
+  Ruff and strict mypy clean before the final audit extension.
+- **Remaining source work:** independent review found that resume must reject
+  undeclared members before any append and that metadata/case iterators need
+  exact row-count ceilings in addition to per-record byte ceilings. That final
+  patch and its adversarial tests are in progress; integrated V4.4, repository,
+  package, and lock gates have not yet been rerun on the settled tree.
+- **Next concrete action:** finish the exact bounded resume inventory/count
+  patch, run all source gates, commit and push source, then generate and verify
+  the corrective atlas, tracking smoke, and tracking study as separate evidence
+  commits.
+
+## Execution checkpoint — 2026-12-08 20:42 PST
+
+- **Stage/work package:** the settled V4.4 corrective-atlas and
+  V4-406/V4-407 tracking source gate is complete. V4.4 remains in progress
+  because the three registered canonical packages have not been generated or
+  verified. Their result roots are still absent.
+- **Source commit:** still uncommitted at this checkpoint. No canonical
+  generation has run. The next action is the required source/config commit and
+  push before any result-root creation.
+- **Settled V4.4 gates:** the integrated V4.4 suite passed 311 tests in
+  434.67 seconds. `scripts/check_v4_4_quality.py` passed Ruff, formatting, and
+  strict mypy for the 37 registered files; the completion package checker and
+  strict JSON/config checks passed. The complete immutable 17-case atlas
+  verification remains the accepted compatibility result recorded above:
+  55,539 rows, 18,513 pairs, 1,332,936 IK requests, zero typed failures, zero
+  silent drops, and files digest
+  `2afeea5bd941a639ba3cbd38ac5b03c3d10138ccf67f64a9022c337e1c50abea`.
+- **Repository regression attempts and repair:** the first whole-repository
+  run was terminated with exit 143 after a confirmed native OMPL PRM deadlock
+  at about 46%. Sampling showed the main PRM thread held the Python GIL while
+  waiting on the roadmap mutex and the OMPL solution thread held that mutex
+  while waiting to reacquire the GIL. The failing path was the nine-goal
+  V3.6B planar-2R visual-audit query. A later diagnostic rerun was deliberately
+  interrupted at 148 passing tests (exit 2) while selected-trace semantics were
+  being corrected; neither interrupted run is an accepted gate.
+- **OMPL repair:** multi-goal PRM now freezes the represented goal set once,
+  evaluates deterministic single-goal sessions sequentially, selects the
+  minimum-cost exact success, and preserves aggregate budgets, checks,
+  candidate identities, attempt statuses/costs, and one unambiguous selected
+  final trace. Single-goal behavior is unchanged. Focused OMPL gates passed:
+  the former hang (1 test), full V3.6B (9), V3.5 plus the V4.2C worker (23),
+  V3.6A plus the process worker (8), and trace/deadlock coverage (13).
+- **First completed repository run:** 1,846 tests passed and one failed in
+  1,724.69 seconds. The only failure was the frozen lint gate because the
+  installed untyped OMPL wheel exposed 381 mypy findings versus the inherited
+  ceiling of 379. A pristine `HEAD` export reproduced the same 381 findings,
+  proving this was environment-sensitive rather than a new V4.4 error. The
+  narrow optional-import annotation at `ompl.util` removes exactly its
+  `unused-ignore` and `import-untyped` pair; the frozen baseline was not raised.
+  Full no-incremental mypy then returned exactly 379 errors in 67 historical
+  debt files, and the focused lint-baseline file passed 3 tests.
+- **Final repository gate:**
+  `venv/v48-py311/bin/python -m pytest -q` exited 0 with 1,847 passed and one
+  existing matplotlib tight-layout warning in 1,740.98 seconds (29:00). OMPL's
+  nanobind binding emitted its known nonfatal interpreter-shutdown reference
+  leak report after pytest had passed; this remains recorded as an external
+  binding diagnostic, not hidden as a clean shutdown.
+- **Independent precommit review:** no code, security, bounded-I/O,
+  scientific-accounting, guard-path, or scope blocker was found. The review
+  confirmed exact registered roots, fail-closed source/lock checks,
+  append-only tracking resume, case-bounded corrective writing, and absence of
+  canonical result roots. Corrective generation is intentionally fresh-only
+  and must run uninterrupted; browser/layout acceptance remains pending until
+  the generated package exists.
+- **Next concrete action:** commit and push this settled source/config/test
+  revision; confirm a clean committed checkout; generate and independently
+  verify the corrective atlas; commit and push that evidence; repeat for
+  tracking smoke and then the full tracking study.

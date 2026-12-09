@@ -94,6 +94,37 @@ Before the full study, freeze a deterministic start-selection record from retain
 
 Required controls include constant-J identity/anisotropic/isotropic-gain examples, exact segment motion, circle derivative/speed/closure, nonzero feedback errors, rate-infeasible requests, rank-loss policy results, mounted-box exit, and the zero-to-first-command discontinuity. Refinement controls must demonstrate the expected Euler behavior on smooth well-conditioned analytical problems; retained physical comparisons separately report error changes, failure/termination stability, and any `refinement_diverged` results. Do not demand an artificial common success outcome from genuinely infeasible tasks.
 
+### Implemented V4.4 production entry points
+
+The V4.4 corrective and tracking CLIs are now registered as follows. Run them
+from the repository root and only after committing a clean source/configuration
+revision:
+
+```bash
+python scripts/generate_v4_4_velocity_atlas_corrective.py
+python scripts/generate_v4_4_velocity_atlas_corrective.py --verify
+
+python scripts/generate_v4_4_velocity_tracking.py --scope smoke
+python scripts/generate_v4_4_velocity_tracking.py --scope smoke --verify
+python scripts/generate_v4_4_velocity_tracking.py --scope smoke --resume
+
+python scripts/generate_v4_4_velocity_tracking.py --scope study
+python scripts/generate_v4_4_velocity_tracking.py --scope study --verify
+python scripts/generate_v4_4_velocity_tracking.py --scope study --resume
+```
+
+The corrective entry point consumes
+`configs/v4/intrinsic_velocity_atlas_corrective_v1.json` and may create only
+`results/v4_review/v4_4_velocity_atlas_corrective`. It is fresh-only; an
+interrupted occupied root is not restartable or overwritable. The tracking
+entry point consumes `configs/v4/velocity_tracking_experiment_v1.json` and maps
+`smoke` and `study` only to their exact registered roots. Tracking `--resume`
+is append-only and validates the frozen identity, completed hashes, pending
+transaction, and complete package topology before writing; it is mutually
+exclusive with `--verify`. Both verification modes are read-only and infer the
+retained package identity rather than accepting an alternate scientific
+configuration from the command line.
+
 ## 4. Execute the remaining stages automatically
 
 After the V4.4 internal gate, follow the detailed sprint files in order:
