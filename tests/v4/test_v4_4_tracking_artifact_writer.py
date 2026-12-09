@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import gzip
 import json
+import math
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -247,6 +248,26 @@ def test_refinement_classifies_convergence_divergence_and_status_change() -> Non
     report = artifact._refinement_report(changed, config)
     assert report["n_status_changed"] == 1
     assert report["records"][0]["classification"] == ("inconclusive_status_changed")
+
+
+def test_refinement_report_replays_retained_binary64_endpoint_distances() -> None:
+    config = _refinement_config()
+    # Endpoints from the first production refinement triplet. The fine
+    # distance differs by one ULP if it is reconstructed with a BLAS norm.
+    summaries = [
+        _refinement_row("coarse", 0.01, (1.9790954699332732, -0.26793313343745667)),
+        _refinement_row("half", 0.005, (1.9778779370771873, -0.2948369590819426)),
+        _refinement_row("quarter", 0.0025, (1.9663387703287958, -0.3653927205423477)),
+    ]
+    report = artifact._refinement_report(summaries, config)
+    assert report["records"][0]["endpoint_x_half_quarter"] == 0.07149313144984473
+    assert tracking_audit._verify_refinement_report(report, summaries, config) == report
+
+    changed = copy.deepcopy(report)
+    distance = changed["records"][0]["endpoint_x_half_quarter"]
+    changed["records"][0]["endpoint_x_half_quarter"] = math.nextafter(distance, 0.0)
+    with pytest.raises(V4_4ArtifactError, match="refinement report mismatch"):
+        tracking_audit._verify_refinement_report(changed, summaries, config)
 
 
 def test_aggregate_never_pools_modes_timesteps_or_failed_runs() -> None:

@@ -564,3 +564,43 @@ do not put a package's own eventual commit hash into its self-hashed files.
     passed.
   These commits record source and fixtures. The V4.6 bank has yet to be
   committed, and no integrated or population campaign has run.
+
+## Tracking study refinement replay repair — 2026-12-09 13:16 PST
+
+- The first full `--scope study --verify` run (deep geometry, stride one)
+  exited 1 at the final derived refinement report comparison. It had
+  completed raw trajectory replay, source locks, raw/summary and failure
+  ledger checks, aggregate recomputation, and selection comparison.
+  The exception was `V4_4ArtifactError: tracking refinement report mismatch`.
+- Recomputing all 2,040 triplets found matching report structure, identifiers,
+  terminal statuses, timestep classifications, and counts. BLAS norms in the
+  verifier rounded 292 coarse-to-half and 274 half-to-quarter distances and
+  432 corresponding ratios differently from the generator's `math.dist`.
+  Maximum absolute distance differences were `2.78e-17` and `1.39e-17`;
+  the maximum ratio difference was `5.68e-14`.
+- The audit now uses the recorded binary64 Euclidean distance operation while
+  independently reconstructing each triplet and requiring exact report bytes
+  after canonical serialization. A production-endpoint regression now
+  passes and rejects an edited distance one ULP away. Independent read-only
+  replay of the entire stored report passed exactly (2,040 triplets,
+  117 divergences, 124 status changes). The writer, retained records, frozen
+  numerical thresholds, and generated package digest remain unchanged.
+- The focused tracking writer and verifier tests passed (60 tests, 8.93 s).
+  V4.4 quality checks passed (37 formatted files and 16 strict mypy source
+  modules). Commit the verifier-only source repair separately and rerun the
+  full independent study verification from the retained study root.
+- The isolated V4.5 source gate is now checkpointed at
+  `331e87343a49f24ee0d9a50ce95f2e8edca8dc6f`, over the initial source
+  checkpoint `6dd5aebef4807b62165ee7d1581b3b4abda01d04`. The combined
+  flow suite passed 112 tests, followed by 21 affected tests after float64
+  type corrections. The complete quality gate passed Ruff, formatting
+  (28 files), and strict mypy (13 sources). Both V4.5 generation scopes remain
+  unexecuted.
+- Further isolated preparation includes the V4.6 joined-trial transport
+  `21c59fec2d3f786c270e0e0a2ac5087015569ec9`, resolved calibration
+  `098fd304c4f5d62f36046f5a328606de19fd1c3e`, real OMPL adapter
+  `ecc6ed3e4e5aeea7220f0e2dbb3d19177fb86e91` and the V4.7 matrix
+  `6b67c2489ce27096edbc2fdb781734d3039153da`. The combined V4.6/V4.7
+  focused controls passed (31 tests, 27.18 s). Actual OMPL 2.0.1 bindings
+  were available. The comparative calibration, integrated study, OMPL
+  demonstration, and population matrices have not run.

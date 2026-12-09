@@ -1849,8 +1849,11 @@ def _expected_refinement(
             _vector(item["final_x"], "refinement final X")
             for item in (coarse, half, quarter)
         ]
-        coarse_half = float(np.linalg.norm(points[0] - points[1]))
-        half_quarter = float(np.linalg.norm(points[1] - points[2]))
+        # The exact JSON report records the canonical binary64 distance.
+        # Replaying it through a BLAS norm can round adjacent points one ULP
+        # differently even when every input and classification agrees.
+        coarse_half = math.dist(points[0], points[1])
+        half_quarter = math.dist(points[1], points[2])
         ratio = None if half_quarter <= floor else coarse_half / half_quarter
         codes = [str(item["failure_code"]) for item in (coarse, half, quarter)]
         stable = len(set(codes)) == 1
@@ -1904,6 +1907,17 @@ def _expected_refinement(
         "n_status_changed": changed,
         "records": rows,
     }
+
+
+def _verify_refinement_report(
+    retained: Mapping[str, Any],
+    summaries: Sequence[Mapping[str, Any]],
+    config: Mapping[str, Any],
+) -> dict[str, Any]:
+    expected = _expected_refinement(summaries, config)
+    if strict_json(retained) != strict_json(expected):
+        raise V4_4ArtifactError("tracking refinement report mismatch")
+    return expected
 
 
 def verify_v4_4_tracking_artifact(
@@ -2137,10 +2151,9 @@ def verify_v4_4_tracking_artifact(
     }
     refinement: dict[str, Any] | None = None
     if scope == "study":
-        refinement = _expected_refinement(summaries, config)
-        retained_refinement = _read_json(package / "refinement.json")
-        if strict_json(retained_refinement) != strict_json(refinement):
-            raise V4_4ArtifactError("tracking refinement report mismatch")
+        refinement = _verify_refinement_report(
+            _read_json(package / "refinement.json"), summaries, config
+        )
         validation["refinement"] = {
             key: refinement[key]
             for key in (
