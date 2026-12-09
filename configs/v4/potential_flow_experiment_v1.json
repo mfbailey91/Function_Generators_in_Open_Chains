@@ -1,0 +1,101 @@
+{
+  "schema_version": "v4.5.potential_flow.experiment.v1",
+  "contract": {
+    "path": "configs/v4/potential_flow_contract_v1.json",
+    "sha256": "8178f4d83f382e4e8ed1e031a045f4474d6e215a39ea4cc2a364e87339a8f169"
+  },
+  "source": {
+    "package": "v4_2b_span_controlled_corrective_closeout",
+    "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+    "files_digest": "ce7bbea03c9ac9ea77bad761e371d5abcd96965e7aa55daf76269ee51469be9a",
+    "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+    "registry_digest": "456efd9f9472f8cee6271347e4e13bc750473bc186f752a254c526cc853296f0"
+  },
+  "outputs": {
+    "smoke": "results/v4_review/v4_5_potential_flow_smoke",
+    "study": "results/v4_review/v4_5_potential_flow"
+  },
+  "common": {
+    "mechanisms": [
+      "fourbar",
+      "span_matched_gearbox",
+      "identity_on_shared_q"
+    ],
+    "potentials": ["phi_q", "phi_x"],
+    "policies": [
+      "q_euclidean",
+      "u_euclidean",
+      "u_covariant_q_control"
+    ],
+    "field_axis_indices": [0, 4, 8, 12, 16, 20, 24, 28, 32],
+    "target_grid_index": [16, 24],
+    "trajectory_axis_indices": [8, 16, 24],
+    "base_dt": 0.01,
+    "refinement_dt": [0.005, 0.0025],
+    "horizon": 20.0,
+    "field_bank_label": "declared_9x9_subset_not_full_33x33_atlas",
+    "field_source": "recompute_from_exact_retained_snapshot",
+    "trajectory_geometry": "fresh_certified_geometry_each_evaluation"
+  },
+  "smoke": {
+    "case_ids": [
+      "span_j1_095_j2_095",
+      "span_j1_095_j2_175",
+      "span_j1_175_j2_095",
+      "span_j1_175_j2_175"
+    ],
+    "selection_basis": "predeclared_span_corner_cases_before_flow_outcomes",
+    "uses_common_field_and_trajectory_axes": true,
+    "expected_field_rows": 5832,
+    "expected_primary_trajectory_attempts": 648
+  },
+  "study": {
+    "case_ids": [
+      "span_j1_095_j2_095",
+      "span_j1_095_j2_145",
+      "span_j1_095_j2_175",
+      "span_j1_135_j2_135",
+      "span_j1_135_j2_145",
+      "span_j1_135_j2_150",
+      "span_j1_145_j2_095",
+      "span_j1_145_j2_135",
+      "span_j1_145_j2_145",
+      "span_j1_145_j2_150",
+      "span_j1_145_j2_175",
+      "span_j1_150_j2_135",
+      "span_j1_150_j2_145",
+      "span_j1_150_j2_150",
+      "span_j1_175_j2_095",
+      "span_j1_175_j2_145",
+      "span_j1_175_j2_175"
+    ],
+    "expected_field_rows": 24786,
+    "expected_primary_trajectory_attempts": 2754,
+    "refinement": {
+      "start_grid_index": [8, 24],
+      "dt": [0.005, 0.0025],
+      "potential_ids": "all",
+      "policy_ids": "all",
+      "mechanism_ids": "all",
+      "expected_attempts_per_timestep": 306,
+      "expected_additional_attempts": 612,
+      "base_dt_attempts_are_in_primary_bank": true,
+      "analytic_controls_required_before_production": true,
+      "adaptive_after_primary": [
+        "all_primary_numerical_failures",
+        "all_covariant_control_disagreements"
+      ],
+      "adaptive_attempt_count_is_not_predeclared": true
+    }
+  },
+  "storage": {
+    "field_transport": "gzip_jsonl",
+    "trajectory_transport": "gzip_jsonl",
+    "strict_finite_json": true,
+    "retain_every_accepted_step": true,
+    "retain_failed_attempts": true,
+    "fresh_generation_rejects_occupied_root": true,
+    "resume_appends_only_missing_verified_shards": true
+  },
+  "selection_statement": "Cases, exact retained field cells, physical target, starts, potentials, policies, timesteps, stopping rules, and denominator counts were fixed before comparative potential-flow outcomes. Every unavailable, failed, stalled, timed-out, or boundary-exiting attempt remains represented."
+}
