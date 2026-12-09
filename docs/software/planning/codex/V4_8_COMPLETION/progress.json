@@ -16,7 +16,12 @@
         "V4-404",
         "V4-405"
       ],
-      "evidence": [],
+      "evidence": [
+        {
+          "root": "results/v4_review/v4_4_velocity_atlas_corrective",
+          "files_digest": "308a8537810c606783ae1a82916ef80f8237f2e00b5ae2ed1aeb99ab51b9757f"
+        }
+      ],
       "gate_records": [],
       "blockers": []
     },
@@ -49,6 +54,6 @@
       "blockers": []
     }
   },
-  "next_action": "Commit and push the source-identity checkpoint; re-confirm a clean committed checkout; then generate, independently verify, and separately commit and push the corrective atlas, tracking smoke, and full tracking study in that order.",
-  "last_checkpoint": "2026-12-08 20:45 PST: V4.4 source commit dd7e40536b0fe7bc0ebb828999c392516ed7e7d8 was created after the final source gates and pushed to origin/codex/v4.8-completion-drive. The checkout was clean immediately afterward and the three canonical V4.4 result roots remained absent. V4.4 is still in progress: no corrective or tracking production generation has run, no evidence digest exists, and no stage-completion claim is made. The next action is the committed source-identity checkpoint followed by the fresh-only corrective-atlas generation and independent verification."
+  "next_action": "Commit and push the independently verified corrective-atlas package and checkpoint; confirm a clean committed checkout; then generate, independently verify, and separately commit and push the 768-run tracking smoke package followed by the full tracking study.",
+  "last_checkpoint": "2026-12-08 21:39 PST: the V4.4 corrective atlas was generated from committed revision c880af3b08af2e24ea9489883e6d9d7f3745d4ef and independently verified at results/v4_review/v4_4_velocity_atlas_corrective with files digest 308a8537810c606783ae1a82916ef80f8237f2e00b5ae2ed1aeb99ab51b9757f. Generation and verification both exited 0 over all 17 cases, 710 inventoried files, 55,539 rows, 18,513 pairs, and 1,332,936 IK requests, with zero typed/source failures and zero silent drops. Rendered review confirmed the index, corrected grid orientation, diagnostic plots, bounded stored-data inspector, and live metric/rate-policy updates. This is one accepted V4.4 evidence package, not stage completion: tracking smoke and the full tracking study remain unexecuted, the evidence commit is pending, and V4.4 remains in progress."
 }

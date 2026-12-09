@@ -310,3 +310,45 @@ do not put a package's own eventual commit hash into its self-hashed files.
 - **Next concrete action:** commit and push this source-identity checkpoint,
   re-confirm the common production preflight on a clean committed checkout,
   then run the fresh-only corrective-atlas generator without interruption.
+
+## Corrective-atlas evidence — 2026-12-08 21:39 PST
+
+- **Stage/work package:** V4.4 five-finding corrective atlas; generated and
+  independently verified. V4.4 remains in progress because tracking smoke and
+  the full tracking study are still unexecuted.
+- **Generation revision:** `c880af3b08af2e24ea9489883e6d9d7f3745d4ef`;
+  implementation source commit recorded in mission state as
+  `dd7e40536b0fe7bc0ebb828999c392516ed7e7d8`.
+- **Evidence root/digest:**
+  `results/v4_review/v4_4_velocity_atlas_corrective`, files digest
+  `308a8537810c606783ae1a82916ef80f8237f2e00b5ae2ed1aeb99ab51b9757f`.
+  The root contains 710 inventoried files plus `manifest.json` (711 physical
+  files, about 1.7 GB).
+- **Generation command:**
+  `/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_4_velocity_atlas_corrective.py`
+  — exit 0. The fresh-only writer completed all 17 cases with 55,539 rows,
+  18,513 paired samples, 1,332,936 IK requests, zero source failures, and zero
+  silent drops. Matplotlib used a writable temporary cache because the default
+  user cache was unavailable; this was a performance warning only.
+- **Independent verification command:**
+  `/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_4_velocity_atlas_corrective.py --verify`
+  — exit 0. The verifier independently reproduced the digest and exact counts,
+  found 18,513 rows per arm, zero typed failures, zero silent drops, and status
+  counts 53,856 regular / 561 near-singular / 1,122 bounded-rank-deficient.
+- **Rendered review:** a localhost-only browser review confirmed the index
+  displayed all 17 cases and exact nonclaim/count text; a case page rendered
+  the corrected grid orientation and primary/diagnostic plots without clipping;
+  the bounded `i_00_02` inspector loaded exact stored data for `(i,j)=(0,0)`.
+  Changing its metric to directional ray speed and its rate policy to uniform
+  scaling updated the table and raw record consistently, including scaled
+  commands, residuals, and per-arm statuses. All requested report assets
+  returned HTTP 200; the browser's optional favicon request alone returned 404.
+- **Scientific result disposition:** this is a derived corrective package over
+  the unchanged frozen V4.2B snapshots, not a reselection. It reports normalized
+  actuator-coordinate comparisons, not motor ratings, and makes no trajectory,
+  dynamics, application, or inferential claim. Observed policy/status counts are
+  retained as outcomes, not promoted to a completion threshold.
+- **Evidence commit:** pending in the current worktree at this checkpoint.
+- **Next concrete action:** commit and push this verified corrective package and
+  checkpoint, confirm a clean committed checkout, then generate and independently
+  verify the 768-run tracking smoke package.
