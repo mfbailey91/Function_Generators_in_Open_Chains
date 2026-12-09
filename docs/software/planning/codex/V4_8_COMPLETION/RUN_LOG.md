@@ -352,3 +352,14 @@ do not put a package's own eventual commit hash into its self-hashed files.
 - **Next concrete action:** commit and push this verified corrective package and
   checkpoint, confirm a clean committed checkout, then generate and independently
   verify the 768-run tracking smoke package.
+
+## Corrective evidence freeze — 2026-12-08 21:42 PST
+
+- **Evidence commit:** `5d79df7b9b091d354c0de3528ef8c6983565a624`
+  (`Add verified V4.4 corrective atlas evidence`).
+- **Publication:** pushed successfully to
+  `origin/codex/v4.8-completion-drive`; the worktree was clean immediately
+  after the evidence commit and push.
+- **Next concrete action:** commit and push this evidence-identity checkpoint,
+  re-confirm the clean-source production guard, then generate and independently
+  verify the registered 768-run tracking smoke package.
