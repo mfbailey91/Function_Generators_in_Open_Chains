@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,14 +40,19 @@ from inequality_mechanisms.experiments.v4.velocity_tracking_config import (
 from inequality_mechanisms.experiments.v4.velocity_tracking_tasks import (
     load_effective_tracking_contract,
 )
-from inequality_mechanisms.metrics.velocity import velocity_capability_from_snapshot
+from inequality_mechanisms.metrics.velocity import (
+    NEAR_SINGULAR_CONDITION,
+    velocity_capability_from_snapshot,
+)
 from inequality_mechanisms.tracking.cartesian import (
     OperatingBranchTrackingPlant,
+    TrackingPlant,
     TrackingPolicy,
     TrackingResult,
     TrackingRunSpec,
     run_cartesian_tracking,
 )
+from inequality_mechanisms.transmission_geometry.differential import RankReport
 from inequality_mechanisms.transmission_geometry.snapshot import (
     KinematicGeometrySnapshot,
 )
@@ -357,7 +363,7 @@ def iter_tracking_run_specs(
 
 
 def _assert_live_start_matches(
-    plant: OperatingBranchTrackingPlant,
+    plant: TrackingPlant,
     retained: TrackingStartArm,
 ) -> None:
     live = plant.snapshot_at(retained.snapshot.u)
@@ -372,8 +378,79 @@ def _assert_live_start_matches(
             raise V4_4ArtifactError(
                 f"live tracking start {name} disagrees with retained source"
             )
-    if live.rank_u_to_x.to_dict() != retained.snapshot.rank_u_to_x.to_dict():
-        raise V4_4ArtifactError("live tracking start inherited rank changed")
+    for name, source_rank, live_rank in (
+        ("U-to-Q", retained.snapshot.rank_u_to_q, live.rank_u_to_q),
+        ("Q-to-X", retained.snapshot.rank_q_to_x, live.rank_q_to_x),
+        ("U-to-X", retained.snapshot.rank_u_to_x, live.rank_u_to_x),
+    ):
+        _assert_rank_replay_matches(source_rank, live_rank, name=name)
+
+    retained_policy = retained.snapshot.provenance.get("rank_tolerance_policy")
+    live_policy = live.provenance.get("rank_tolerance_policy")
+    if (
+        not isinstance(retained_policy, Mapping)
+        or not isinstance(live_policy, Mapping)
+        or dict(retained_policy) != dict(live_policy)
+    ):
+        raise V4_4ArtifactError("live tracking start rank-tolerance policy changed")
+    if _rank_status(retained.snapshot.rank_u_to_x) != _rank_status(live.rank_u_to_x):
+        raise V4_4ArtifactError(
+            "live tracking start inherited physical rank status changed"
+        )
+
+
+def _rank_status(report: RankReport) -> str:
+    """Return the consumed physical rank class without comparing diagnostics."""
+    if report.rank == 0:
+        return "bounded_zero_rank"
+    if report.rank < report.required_full_rank:
+        return "bounded_rank_deficient"
+    if (
+        report.condition_number is not None
+        and report.condition_number >= NEAR_SINGULAR_CONDITION
+    ):
+        return "near_singular"
+    return "regular"
+
+
+def _assert_rank_replay_matches(
+    retained: RankReport,
+    live: RankReport,
+    *,
+    name: str,
+) -> None:
+    """Require the inherited rank decision while tolerating SVD diagnostics.
+
+    Re-evaluating the same finite matrix can change last-bit singular values
+    and amplify that drift in ill-conditioned condition numbers. Those
+    diagnostics do not select the inherited rank. The structural rank decision,
+    cutoff policy, and tightly replayed numerical cutoff remain scientific inputs.
+    """
+    retained_decision = (
+        retained.shape,
+        retained.rank,
+        retained.required_full_rank,
+        retained.full_rank,
+    )
+    live_decision = (
+        live.shape,
+        live.rank,
+        live.required_full_rank,
+        live.full_rank,
+    )
+    if retained_decision != live_decision:
+        raise V4_4ArtifactError(
+            f"live tracking start inherited {name} rank decision changed"
+        )
+    if not math.isclose(
+        retained.tolerance,
+        live.tolerance,
+        rel_tol=1e-12,
+        abs_tol=0.0,
+    ):
+        raise V4_4ArtifactError(
+            f"live tracking start inherited {name} rank tolerance changed"
+        )
 
 
 def run_tracking_scope(

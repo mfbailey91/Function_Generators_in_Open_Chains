@@ -51,7 +51,10 @@ from inequality_mechanisms.experiments.v4.velocity_tracking_tasks import (
     load_effective_tracking_contract,
     tracking_reference_at,
 )
-from inequality_mechanisms.metrics.velocity import differential_ik_from_snapshot
+from inequality_mechanisms.metrics.velocity import (
+    NEAR_SINGULAR_CONDITION,
+    differential_ik_from_snapshot,
+)
 from inequality_mechanisms.tracking.cartesian import (
     TRACKING_RESULT_SCHEMA,
     TRACKING_STEP_SCHEMA,
@@ -59,6 +62,7 @@ from inequality_mechanisms.tracking.cartesian import (
     TrackingBoundaryExit,
     TrackingRunSpec,
 )
+from inequality_mechanisms.transmission_geometry.differential import RankReport
 from inequality_mechanisms.transmission_geometry.errors import (
     DifferentialSingularityError,
 )
@@ -559,7 +563,16 @@ def _rank_from_step(
     reports = _require_mapping(step.get("rank_reports"), "tracking rank reports")
     report = _require_mapping(reports.get(name), f"tracking rank report {name}")
     try:
-        rank = int(report["rank"])
+        shape = report["shape"]
+        rank_raw = report["rank"]
+        required_raw = report["required_full_rank"]
+        full_rank_raw = report["full_rank"]
+        if type(rank_raw) is not int or type(required_raw) is not int:
+            raise TypeError("rank fields must be exact integers")
+        if type(full_rank_raw) is not bool:
+            raise TypeError("full-rank field must be a boolean")
+        rank = rank_raw
+        required = required_raw
         tolerance = float(report["tolerance"])
         retained_singulars = np.asarray(report["singular_values"], dtype=np.float64)
     except (KeyError, TypeError, ValueError) as exc:
@@ -567,13 +580,52 @@ def _rank_from_step(
             f"invalid inherited tracking rank report {name}"
         ) from exc
     singulars = np.linalg.svd(matrix, compute_uv=False)
-    if rank not in (0, 1, 2) or tolerance < 0.0:
+    if (
+        not isinstance(shape, Sequence)
+        or isinstance(shape, (str, bytes))
+        or list(shape) != list(matrix.shape)
+        or required != min(matrix.shape)
+    ):
+        raise V4_4ArtifactError(f"tracking {name} rank shape mismatch")
+    if (
+        rank not in (0, 1, 2)
+        or not math.isfinite(tolerance)
+        or tolerance < 0.0
+        or retained_singulars.shape != singulars.shape
+        or not np.all(np.isfinite(retained_singulars))
+    ):
         raise V4_4ArtifactError(f"invalid inherited tracking rank {name}")
     _close(retained_singulars, singulars, f"tracking {name} singular values")
     if int(np.count_nonzero(singulars > tolerance)) != rank:
         raise V4_4ArtifactError(f"tracking {name} rank/tolerance mismatch")
-    if bool(report.get("full_rank")) != (rank == 2):
+    if full_rank_raw != (rank == required):
         raise V4_4ArtifactError(f"tracking {name} full-rank flag mismatch")
+    expected_condition = (
+        None
+        if retained_singulars.size == 0 or float(retained_singulars[-1]) <= tolerance
+        else float(retained_singulars[0] / retained_singulars[-1])
+    )
+    condition = report.get("condition_number")
+    if expected_condition is None:
+        if condition is not None:
+            raise V4_4ArtifactError(f"tracking {name} condition availability mismatch")
+    else:
+        if condition is None:
+            raise V4_4ArtifactError(f"tracking {name} condition availability mismatch")
+        try:
+            condition_value = float(condition)
+        except (TypeError, ValueError) as exc:
+            raise V4_4ArtifactError(
+                f"tracking {name} condition number is invalid"
+            ) from exc
+        if not math.isfinite(condition_value):
+            raise V4_4ArtifactError(f"tracking {name} condition number is invalid")
+        _close(
+            condition_value,
+            expected_condition,
+            f"tracking {name} condition number",
+            atol=0.0,
+        )
     return rank
 
 
@@ -621,9 +673,48 @@ def _physical_status(rank: int, report: Mapping[str, Any]) -> str:
     if rank == 1:
         return "bounded_rank_deficient"
     condition = report.get("condition_number")
-    if condition is not None and float(condition) >= 1e6:
+    if condition is not None and float(condition) >= NEAR_SINGULAR_CONDITION:
         return "near_singular"
     return "regular"
+
+
+def _assert_live_rank_replay(
+    retained: Mapping[str, Any],
+    live: RankReport,
+    *,
+    name: str,
+) -> None:
+    """Compare consumed rank decisions, not unstable SVD diagnostics."""
+    try:
+        shape = retained["shape"]
+        rank = retained["rank"]
+        required = retained["required_full_rank"]
+        full_rank = retained["full_rank"]
+        tolerance = float(retained["tolerance"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise V4_4ArtifactError(
+            f"invalid live-replay tracking rank report {name}"
+        ) from exc
+    retained_decision = (shape, rank, required, full_rank)
+    live_decision = (
+        list(live.shape),
+        live.rank,
+        live.required_full_rank,
+        live.full_rank,
+    )
+    if retained_decision != live_decision:
+        raise V4_4ArtifactError(f"live tracking {name} rank decision mismatch")
+    if not math.isclose(
+        tolerance,
+        live.tolerance,
+        rel_tol=1e-12,
+        abs_tol=0.0,
+    ):
+        raise V4_4ArtifactError(f"live tracking {name} rank tolerance mismatch")
+    if name == "u_to_x" and _physical_status(int(rank), retained) != _physical_status(
+        live.rank, live.to_dict()
+    ):
+        raise V4_4ArtifactError("live tracking U-to-X physical rank status mismatch")
 
 
 def _verify_step(
@@ -773,13 +864,16 @@ def _verify_live_snapshot(
     ):
         _close(retained, live, f"live tracking {label}")
     retained_ranks = _require_mapping(step.get("rank_reports"), "tracking ranks")
-    live_ranks = {
-        "u_to_q": snapshot.rank_u_to_q.to_dict(),
-        "q_to_x": snapshot.rank_q_to_x.to_dict(),
-        "u_to_x": snapshot.rank_u_to_x.to_dict(),
-    }
-    if strict_json(retained_ranks) != strict_json(live_ranks):
-        raise V4_4ArtifactError("live tracking inherited rank mismatch")
+    for name, live_rank in (
+        ("u_to_q", snapshot.rank_u_to_q),
+        ("q_to_x", snapshot.rank_q_to_x),
+        ("u_to_x", snapshot.rank_u_to_x),
+    ):
+        _assert_live_rank_replay(
+            _require_mapping(retained_ranks.get(name), f"tracking rank report {name}"),
+            live_rank,
+            name=name,
+        )
 
 
 def _metric_values(

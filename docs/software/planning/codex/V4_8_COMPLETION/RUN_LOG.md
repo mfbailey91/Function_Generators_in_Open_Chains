@@ -363,3 +363,82 @@ do not put a package's own eventual commit hash into its self-hashed files.
 - **Next concrete action:** commit and push this evidence-identity checkpoint,
   re-confirm the clean-source production guard, then generate and independently
   verify the registered 768-run tracking smoke package.
+
+## Tracking smoke failed attempt — 2026-12-08 21:46 PST
+
+- **Stage/work package:** V4-406/V4-407 tracking smoke, failed before the first
+  scientific row. This is a source-gate failure, not a completed or
+  inconclusive campaign.
+- **Attempt revision/command:** revision
+  `3ca0cf5cc5469f6db24c50ee4e357008ed9173eb`;
+  `/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_4_velocity_tracking.py --scope smoke`
+  — exit 1 after about six seconds.
+- **Failure:** the first fourbar shard reached retained start
+  `span_j1_095_j2_095__q_0016_0016` and raised
+  `V4_4ArtifactError: live tracking start inherited rank changed`. The package
+  contained zero scientific rows and zero completed shards.
+- **Diagnosis:** retained and live U→Q→X matrices were equal under the frozen
+  replay tolerance and had identical shape, integer rank, required full rank,
+  full-rank flag, rank-tolerance policy, and near-singular status. The exact
+  rank-report dictionary comparison nevertheless rejected last-bit SVD
+  diagnostics: retained `sigma_min=1.006866201874029e-12` versus live
+  `1.0068732805675455e-12`, with both reports rank 2 and near-singular. A full
+  prospective-bank audit of 1,377 rank-report comparisons found zero discrete
+  rank/status/policy mismatches; maximum singular-value absolute drift was
+  `4.44e-16`, tolerance drift `1.97e-31`, and finite condition-number relative
+  drift `1.45e-4` from ill-conditioned amplification. The independent verifier
+  had the same overstrong raw-dictionary comparison.
+- **Failed-attempt retention:** the intact 4 KiB root, containing only
+  `resume.json` and empty directories, was moved without deletion or reuse to
+  `diagnostics/v4_8_failed_attempts/v4_4_velocity_tracking_smoke_20261208_rank_mismatch_3ca0cf5c/`.
+  The ledger SHA-256 remained
+  `17cab2ac17279ee9c85b03022c7fabb498f6a8e699d21077bf876ce8c45f1329`;
+  its identity records no completed shards and the pending first shard has no
+  temp or target file. The canonical smoke root is absent again. Resume is not
+  allowed after a source change and will not be used.
+- **Repair contract:** preserve the existing Q/X/J numerical replay checks and
+  exact rank policy/discrete/status semantics while treating singular values
+  and condition number as recomputed floating diagnostics. Add the real
+  near-singular retained-center regression plus mutations for rank, required
+  rank, full-rank/status, and policy changes. Apply the same semantic replay
+  guard in generation and independent verification; do not change the frozen
+  rank threshold.
+- **Next concrete action:** implement and independently test that narrow source
+  repair, rerun V4.4 quality and relevant integrated gates, commit and push the
+  new source revision, then start a fresh smoke campaign at the canonical root.
+
+## Tracking rank-replay source repair — 2026-12-08 21:57 PST
+
+- **Stage/work package:** V4-406/V4-407 production repair complete in the
+  worktree; fresh smoke retry has not started.
+- **Repair:** generation retains the existing Q/X/J replay checks and now
+  requires exact shape, integer rank, required full rank, full-rank decision,
+  rank-tolerance policy provenance, and U→X physical rank class for all live
+  starts. Numerical rank cutoffs replay with relative tolerance `1e-12` and
+  zero absolute tolerance. Continuous singular-value and condition-number
+  diagnostics are no longer compared byte-for-byte. The independent verifier
+  mirrors the live semantic comparison while still recomputing every stored
+  report from its retained Jacobian and validating shape, required rank,
+  singulars, cutoff-selected rank, full-rank flag, and condition value/status.
+  The inherited `1e6` near-singular threshold and all scientific matrices are
+  unchanged.
+- **Adversarial controls:** the authentic fourbar center start now passes despite
+  its measured SVD diagnostic drift. Mutated component rank, required rank,
+  full-rank decision, numerical cutoff, rank-policy provenance, physical-status
+  threshold crossing, and stored condition value are rejected.
+- **Exact checks:**
+  - `venv/v48-py311/bin/python -m pytest -q tests/v4/test_v4_4_tracking*.py`
+    — 131 passed in 32.54 seconds, exit 0.
+  - `venv/v48-py311/bin/python -m pytest -q tests/v4/test_v4_production_guard.py`
+    — 37 passed in 8.19 seconds, exit 0.
+  - A read-only exact production stream for the first case/fourbar executed 33
+    runs and crossed `span_j1_095_j2_095__q_0016_0016`; it retained 30 `ok`,
+    two `domain_boundary_exit`, and one `path_undefined` outcomes, exit 0.
+  - `venv/v48-py311/bin/python scripts/check_v4_4_quality.py` — exit 0:
+    Ruff clean, 37 files formatted, and strict mypy clean on 16 sources.
+  - Completion package check, strict progress JSON parse, and
+    `git diff --check` — all exit 0.
+- **Production state:** the canonical smoke root remains absent; the failed
+  attempt remains unchanged in ignored diagnostics. No resume will be used.
+- **Next concrete action:** commit and push this repaired source and checkpoint,
+  confirm a clean committed checkout, then begin a fresh 768-run smoke campaign.

@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import gzip
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -90,6 +90,70 @@ def test_authentic_retained_result_passes_full_live_geometry(
     assert summary["run_id"] == authentic_result[1].run_id
     assert summary["retained_step_records"] == len(record["steps"])
     assert summary["failure_code"] == "domain_boundary_exit"
+
+
+@pytest.mark.parametrize(
+    ("report_name", "mutator", "match"),
+    [
+        (
+            "u_to_q",
+            lambda report: report.update({"rank": 1, "full_rank": False}),
+            "u_to_q rank decision",
+        ),
+        (
+            "q_to_x",
+            lambda report: report.__setitem__("required_full_rank", 1),
+            "q_to_x rank decision",
+        ),
+        (
+            "u_to_x",
+            lambda report: report.__setitem__("tolerance", 2.0 * report["tolerance"]),
+            "u_to_x rank tolerance",
+        ),
+    ],
+)
+def test_live_rank_replay_rejects_decision_and_tolerance_mutations(
+    authentic_result: tuple[dict[str, Any], TrackingRunSpec, object, object],
+    report_name: str,
+    mutator: Any,
+    match: str,
+) -> None:
+    record = copy.deepcopy(authentic_result[0])
+    mutator(record["steps"][0]["rank_reports"][report_name])
+    with pytest.raises(V4_4ArtifactError, match=match):
+        _verify(authentic_result, record, deep=True)
+
+
+def test_live_rank_replay_tolerates_diagnostics_but_not_physical_class() -> None:
+    retained = rank_report(np.eye(2)).to_dict()
+    live = rank_report(np.eye(2))
+    diagnostics_only = replace(
+        live,
+        singular_values=tuple(value * (1.0 + 1e-12) for value in live.singular_values),
+        condition_number=(
+            None
+            if live.condition_number is None
+            else live.condition_number * (1.0 + 1e-12)
+        ),
+    )
+    audit._assert_live_rank_replay(retained, diagnostics_only, name="u_to_x")
+
+    retained["condition_number"] = 1e12
+    with pytest.raises(V4_4ArtifactError, match="physical rank status"):
+        audit._assert_live_rank_replay(retained, live, name="u_to_x")
+
+
+def test_stored_rank_condition_remains_independently_verified(
+    authentic_result: tuple[dict[str, Any], TrackingRunSpec, object, object],
+) -> None:
+    record = copy.deepcopy(authentic_result[0])
+    report = record["steps"][0]["rank_reports"]["u_to_x"]
+    report["condition_number"] = 1.0 if report["condition_number"] is None else 1e12
+    with pytest.raises(
+        V4_4ArtifactError,
+        match="condition (availability mismatch|number mismatch)",
+    ):
+        _verify(authentic_result, record)
 
 
 @pytest.mark.parametrize("newline", [False, True])
