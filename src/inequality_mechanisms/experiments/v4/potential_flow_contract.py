@@ -49,6 +49,13 @@ RATE_LIMITS = (1.0, 1.0)
 HORIZON = 20.0
 BASE_DT = 0.01
 REFINEMENT_DT = (0.005, 0.0025)
+ADAPTIVE_NUMERICAL_FAILURE_CODES = (
+    "snapshot_invalid",
+    "inverse_unavailable",
+    "integration_nonfinite",
+)
+ADAPTIVE_EVENT_SENSITIVE_CODES = ("domain_boundary_exit",)
+ADAPTIVE_RUN_KIND = "adaptive_refinement"
 Q_SUCCESS_TOLERANCE_RAD = 1e-3
 X_SUCCESS_TOLERANCE_NORMALIZED = 1e-3
 STATIONARY_GRADIENT_TOLERANCE = 1e-10
@@ -586,6 +593,34 @@ def _validate_experiment(config: Mapping[str, Any], *, root: Path) -> None:
         attempts_per_dt * len(REFINEMENT_DT)
     ):
         raise V4_5ContractError("potential-flow additional refinement count mismatch")
+    adaptive = study_refinement.get("adaptive_selection")
+    if not isinstance(adaptive, Mapping):
+        raise V4_5ContractError("potential-flow adaptive selection is missing")
+    if tuple(adaptive.get("numerical_failure_codes") or ()) != (
+        ADAPTIVE_NUMERICAL_FAILURE_CODES
+    ):
+        raise V4_5ContractError("potential-flow adaptive numerical failures changed")
+    if tuple(adaptive.get("event_sensitive_codes") or ()) != (
+        ADAPTIVE_EVENT_SENSITIVE_CODES
+    ):
+        raise V4_5ContractError("potential-flow adaptive event outcomes changed")
+    disagreement = adaptive.get("coordinate_disagreement")
+    if not isinstance(disagreement, Mapping):
+        raise V4_5ContractError("potential-flow coordinate disagreement is missing")
+    if disagreement.get("terminal_status_mismatch") is not True:
+        raise V4_5ContractError("potential-flow terminal disagreement rule changed")
+    if float(disagreement.get("endpoint_q_max", -1.0)) != 1e-3:
+        raise V4_5ContractError("potential-flow endpoint Q threshold changed")
+    if float(disagreement.get("endpoint_x_over_l_max", -1.0)) != 1e-3:
+        raise V4_5ContractError("potential-flow endpoint X/L threshold changed")
+    if adaptive.get("select_both_coordinate_pair_members") is not True:
+        raise V4_5ContractError("potential-flow coordinate pair selection changed")
+    if tuple(adaptive.get("successor_dt") or ()) != REFINEMENT_DT:
+        raise V4_5ContractError("potential-flow adaptive timesteps changed")
+    if adaptive.get("run_kind") != ADAPTIVE_RUN_KIND:
+        raise V4_5ContractError("potential-flow adaptive run kind changed")
+    if study_refinement.get("adaptive_attempt_count_is_not_predeclared") is not True:
+        raise V4_5ContractError("potential-flow adaptive denominator rule changed")
 
     expected_storage = {
         "field_transport": "gzip_jsonl",
@@ -631,6 +666,9 @@ def potential_flow_experiment_digest(config: Mapping[str, Any]) -> str:
 
 __all__ = [
     "ACTUATOR_WEIGHT",
+    "ADAPTIVE_EVENT_SENSITIVE_CODES",
+    "ADAPTIVE_NUMERICAL_FAILURE_CODES",
+    "ADAPTIVE_RUN_KIND",
     "BASE_DT",
     "CANONICAL_REPO_ROOT",
     "FAILURE_CODES",

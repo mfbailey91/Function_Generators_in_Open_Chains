@@ -208,12 +208,19 @@ smooth trajectories, successive discrepancies must decrease and the finest
 must be no more than `1e-3` in Q norm and `1e-3` in X/L unless event sensitivity
 is explicitly classified.
 
-After primary production, every numerical failure and every Q-versus-covariant
-disagreement is also refined while retaining the original. That adaptive count
-is not predeclared. Instability on an analytical or predeclared calibration
-control changes the timestep globally for the affected policy family before
-production and creates a new contract identity; it never permits per-arm
-tuning.
+After primary production, every `snapshot_invalid`, `inverse_unavailable`, and
+`integration_nonfinite` primary outcome is selected as a numerical failure.
+Every `domain_boundary_exit` primary outcome is also selected, but under a
+separate event-sensitive boundary reason rather than being reclassified as a
+numerical failure. A Q-versus-covariant pair is selected when its terminal
+status differs, its endpoint Q discrepancy exceeds `1e-3`, or its endpoint
+X/L discrepancy exceeds `1e-3`; both members of a selected coordinate pair are
+refined. Reasons are deduplicated and every selected predecessor has successors
+at `dt=0.005` and `dt=0.0025` with run kind `adaptive_refinement`, while the
+original remains retained. The adaptive count is not predeclared. Instability
+on an analytical or predeclared calibration control changes the timestep
+globally for the affected policy family before production and creates a new
+contract identity; it never permits per-arm tuning.
 
 ### 8. Protect evidence and identities
 

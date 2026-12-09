@@ -26,6 +26,9 @@ from inequality_mechanisms.experiments.v4.potential_flow_contract import (
 )
 
 CASE_VIEW_SCHEMA = "v4.5.potential_flow.case_view.v1"
+CASE_FIELD_PAYLOAD_SCHEMA = "v4.5.potential_flow.case_field_payload.v1"
+CASE_TRAJECTORY_PAYLOAD_SCHEMA = "v4.5.potential_flow.case_trajectory_payload.v1"
+CASE_INSPECTOR_PAYLOAD_SCHEMA = "v4.5.potential_flow.case_inspector_payload.v1"
 FIELD_VIEW_SCHEMA = "v4.5.potential_flow.field_view.v1"
 STATUS_VIEW_SCHEMA = "v4.5.potential_flow.status_view.v1"
 TRAJECTORY_VIEW_SCHEMA = "v4.5.potential_flow.trajectory_view.v1"
@@ -36,9 +39,82 @@ PROJECTION_PROFILE = "stored_records_bounded_projection_v1"
 
 MAX_CASE_PAYLOAD_BYTES = 4_250_000
 MAX_FIELD_ROWS_PER_CASE = 2_000
-MAX_TRAJECTORY_RUNS_PER_CASE = 256
+MAX_TRAJECTORY_RUNS_PER_CASE = 600
 MAX_TRAJECTORY_POINTS = 49
 ARROW_FRACTION = 0.08
+
+_FIELD_RECORD_COLUMNS = (
+    "canonical_record_sha256",
+    "case_id",
+    "sample_id",
+    "goal_id",
+    "grid_index",
+    "target_grid_index",
+    "mechanism_id",
+    "potential_id",
+    "policy_id",
+    "status",
+    "failure_code",
+    "failure_message",
+    "u",
+    "q",
+    "x",
+    "q_goal",
+    "x_goal",
+    "source_identity_sha256",
+    "source_revision",
+    "potential",
+    "policy",
+    "geometry",
+)
+_FIELD_CELL_COLUMNS = (
+    "field_id",
+    "mechanism_id",
+    "position",
+    "true_scale_display_delta",
+    "direction_only_display_delta",
+    "direction_status",
+)
+_DISPLAY_STATE_COLUMNS = ("index", "t", "u", "q", "x")
+_COMMAND_SAMPLE_COLUMNS = ("index", "policy", "rank_reports")
+_TRAJECTORY_RECORD_COLUMNS = (
+    "canonical_summary_sha256",
+    "canonical_flattened_records_sha256",
+    "case_id",
+    "mechanism_id",
+    "potential_id",
+    "policy_id",
+    "run_kind",
+    "dt",
+    "start_id",
+    "goal_id",
+    "start_grid_index",
+    "start_u",
+    "start_q",
+    "start_x",
+    "q_goal",
+    "x_goal",
+    "length_scale",
+    "source_identity_sha256",
+    "source_revision",
+    "integration_coordinate",
+    "terminal_code",
+    "terminal_message",
+    "final_t",
+    "final_u",
+    "final_q",
+    "final_x",
+    "completed_steps",
+    "attempted_steps",
+    "metrics",
+    "retained_state_records",
+    "retained_step_records",
+    "display_projection",
+    "display_state_stride",
+    "display_points",
+    "command_samples",
+    "terminal_event",
+)
 
 _TRAJECTORY_RECORD_SCHEMA = "v4.5.potential_flow.trajectory_record.v1"
 _MECHANISM_COLORS = {
@@ -61,9 +137,97 @@ class PotentialFlowVisualizationError(ValueError):
 
 
 def _digest(payload: Any) -> str:
-    return hashlib.sha256(
-        strict_json(payload, indent=None).encode("utf-8")
-    ).hexdigest()
+    return hashlib.sha256(strict_json(payload, indent=None).encode("utf-8")).hexdigest()
+
+
+def _compact_policy(policy: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        key: policy.get(key)
+        for key in (
+            "policy_id",
+            "integration_coordinate",
+            "status",
+            "available",
+            "actuator_rate_status",
+            "raw_coordinate_rate",
+            "raw_u_dot",
+            "q_dot",
+            "x_dot",
+            "applied_scale",
+            "peak_rate_utilization",
+            "potential_derivative",
+            "predicted_potential_derivative",
+            "descent_identity_residual",
+        )
+    }
+
+
+def _encode_record_table(
+    records: Mapping[str, Mapping[str, Any]],
+    *,
+    columns: Sequence[str],
+    identity_name: str,
+) -> dict[str, Any]:
+    expected = set(columns) | {identity_name}
+    rows: dict[str, list[Any]] = {}
+    for identity, record in records.items():
+        if set(record) != expected or record.get(identity_name) != identity:
+            raise PotentialFlowVisualizationError(
+                f"{identity_name} record columns changed"
+            )
+        rows[identity] = [record[column] for column in columns]
+    return {
+        "identity_column": identity_name,
+        "columns": list(columns),
+        "rows": rows,
+    }
+
+
+def _decode_record_table_row(table: Mapping[str, Any], identity: str) -> dict[str, Any]:
+    identity_column = table.get("identity_column")
+    columns = table.get("columns")
+    rows = table.get("rows")
+    if (
+        not isinstance(identity_column, str)
+        or not isinstance(columns, Sequence)
+        or isinstance(columns, (str, bytes))
+        or not isinstance(rows, Mapping)
+    ):
+        raise PotentialFlowVisualizationError("stored record table is invalid")
+    values = rows.get(identity)
+    if (
+        not isinstance(values, Sequence)
+        or isinstance(values, (str, bytes))
+        or len(values) != len(columns)
+        or any(not isinstance(column, str) for column in columns)
+    ):
+        raise PotentialFlowVisualizationError(
+            f"stored {identity_column} {identity!r} is missing or invalid"
+        )
+    return {
+        identity_column: identity,
+        **dict(zip(columns, values, strict=True)),
+    }
+
+
+def _identity_coverage(
+    records: Mapping[str, Mapping[str, Any]], *, digest_key: str
+) -> dict[str, Any]:
+    identities = [
+        [identity, record[digest_key]] for identity, record in records.items()
+    ]
+    return {
+        "count": len(identities),
+        "identity_digest_pairs_sha256": _digest(identities),
+    }
+
+
+def _ensure_bounded_chunk(chunk: Mapping[str, Any], *, label: str) -> None:
+    size = len(strict_json(chunk, indent=None).encode("utf-8"))
+    if size > MAX_CASE_PAYLOAD_BYTES:
+        raise PotentialFlowVisualizationError(
+            f"{label} exceeds the frozen 4.25 MB chunk ceiling ({size} bytes)"
+        )
 
 
 def _finite_vector(value: Any, *, label: str) -> tuple[float, ...]:
@@ -159,27 +323,7 @@ def _compact_field(row: Mapping[str, Any], *, case_id: str) -> dict[str, Any]:
     potential = row.get("potential")
     if potential is not None and not isinstance(potential, Mapping):
         raise PotentialFlowVisualizationError("field potential is invalid")
-    compact_policy = None
-    if policy is not None:
-        compact_policy = {
-            key: policy.get(key)
-            for key in (
-                "policy_id",
-                "integration_coordinate",
-                "status",
-                "available",
-                "actuator_rate_status",
-                "raw_coordinate_rate",
-                "raw_u_dot",
-                "q_dot",
-                "x_dot",
-                "applied_scale",
-                "peak_rate_utilization",
-                "potential_derivative",
-                "predicted_potential_derivative",
-                "descent_identity_residual",
-            )
-        }
+    compact_policy = None if policy is None else _compact_policy(policy)
     compact_potential = None
     if potential is not None:
         compact_potential = {
@@ -258,7 +402,13 @@ def _build_field_views(
     views: dict[str, dict[str, Any]] = {}
     for (potential_id, policy_id), rows in sorted(grouped.items()):
         for coordinate in ("u", "q", "x"):
-            prepared = [(_field_coordinate(row, coordinate), row) for row in rows]
+            prepared = sorted(
+                [(_field_coordinate(row, coordinate), row) for row in rows],
+                key=lambda item: (
+                    tuple(item[1]["grid_index"]),
+                    FROZEN_MECHANISM_IDS.index(str(item[1]["mechanism_id"])),
+                ),
+            )
             positions = [item[0][0] for item in prepared]
             base_axes = _axis_bounds(positions)
             min_span = min(
@@ -274,12 +424,10 @@ def _build_field_views(
                 default=0.0,
             )
             conversion = (
-                0.0
-                if max_rate == 0.0
-                else ARROW_FRACTION * min_span / max_rate
+                0.0 if max_rate == 0.0 else ARROW_FRACTION * min_span / max_rate
             )
             direction_length = ARROW_FRACTION * min_span
-            cells: list[dict[str, Any]] = []
+            cells: list[list[Any]] = []
             endpoints: list[Sequence[float]] = list(positions)
             for (position, vector), row in prepared:
                 magnitude = None if vector is None else _vector_norm(vector)
@@ -306,18 +454,14 @@ def _build_field_views(
                         [position[0] + true_delta[0], position[1] + true_delta[1]]
                     )
                 cells.append(
-                    {
-                        "field_id": row["field_id"],
-                        "mechanism_id": row["mechanism_id"],
-                        "grid_index": list(row["grid_index"]),
-                        "status": row["status"],
-                        "position": list(position),
-                        "raw_vector": None if vector is None else list(vector),
-                        "raw_magnitude": magnitude,
-                        "true_scale_display_delta": true_delta,
-                        "direction_only_display_delta": direction_delta,
-                        "direction_status": direction_status,
-                    }
+                    [
+                        row["field_id"],
+                        row["mechanism_id"],
+                        list(position),
+                        true_delta,
+                        direction_delta,
+                        direction_status,
+                    ]
                 )
             view_id = f"{potential_id}|{policy_id}|{coordinate}"
             views[view_id] = {
@@ -340,13 +484,8 @@ def _build_field_views(
                     ),
                     "fixed_display_length": direction_length,
                 },
-                "cells": sorted(
-                    cells,
-                    key=lambda cell: (
-                        tuple(cell["grid_index"]),
-                        FROZEN_MECHANISM_IDS.index(str(cell["mechanism_id"])),
-                    ),
-                ),
+                "cell_columns": list(_FIELD_CELL_COLUMNS),
+                "cells": cells,
             }
     return views
 
@@ -367,9 +506,7 @@ def _build_status_views(
         field_ids: dict[str, list[list[str | None]]] = {}
         for mechanism in FROZEN_MECHANISM_IDS:
             matrix = [["missing" for _i in axis_i] for _j in axis_j]
-            ids: list[list[str | None]] = [
-                [None for _i in axis_i] for _j in axis_j
-            ]
+            ids: list[list[str | None]] = [[None for _i in axis_i] for _j in axis_j]
             for row in rows:
                 if row["mechanism_id"] != mechanism:
                     continue
@@ -414,12 +551,13 @@ class _TrajectoryAccumulator:
     expected_states: int
     expected_steps: int
     stride: int
+    retain_sampled_path: bool
     digest: Any = field(default_factory=hashlib.sha256)
     observed_states: int = 0
     observed_steps: int = 0
     observed_events: int = 0
-    points: list[dict[str, Any]] = field(default_factory=list)
-    command_samples: list[dict[str, Any]] = field(default_factory=list)
+    points: list[list[Any]] = field(default_factory=list)
+    command_samples: list[list[Any]] = field(default_factory=list)
     terminal_event: dict[str, Any] | None = None
 
     def update_digest(self, record: Mapping[str, Any]) -> None:
@@ -459,7 +597,8 @@ def _summary_projection(
         "length_scale": _required_float(
             spec, "length_scale", label="trajectory length scale"
         ),
-        "source_identity": dict(source),
+        "source_identity_sha256": _digest(source),
+        "source_revision": source.get("source_revision"),
         "integration_coordinate": str(payload.get("integration_coordinate")),
         "terminal_code": str(payload.get("terminal_code")),
         "terminal_message": payload.get("terminal_message"),
@@ -501,6 +640,7 @@ def _new_accumulator(record: Mapping[str, Any]) -> _TrajectoryAccumulator:
         expected_states=expected_states,
         expected_steps=expected_steps,
         stride=stride,
+        retain_sampled_path=str(record["run_kind"]) != "adaptive_refinement",
     )
     result.update_digest(record)
     return result
@@ -521,6 +661,9 @@ def _finish_accumulator(current: _TrajectoryAccumulator) -> dict[str, Any]:
         "canonical_flattened_records_sha256": current.digest.hexdigest(),
         "retained_state_records": current.expected_states,
         "retained_step_records": current.expected_steps,
+        "display_projection": (
+            "sampled_path" if current.retain_sampled_path else "summary_only"
+        ),
         "display_state_stride": current.stride,
         "display_points": current.points,
         "command_samples": current.command_samples,
@@ -568,30 +711,28 @@ def _project_trajectory_records(
                 or index == current.expected_states - 1
                 or index % current.stride == 0
             )
-            if retain:
+            if retain and current.retain_sampled_path:
                 current.points.append(
-                    {
-                        "index": index,
-                        "t": _required_float(payload, "t", label="state time"),
-                        "u": list(_finite_vector(payload.get("u"), label="state U")),
-                        "q": list(_finite_vector(payload.get("q"), label="state Q")),
-                        "x": list(_finite_vector(payload.get("x"), label="state X")),
-                    }
+                    [
+                        index,
+                        _required_float(payload, "t", label="state time"),
+                        list(_finite_vector(payload.get("u"), label="state U")),
+                        list(_finite_vector(payload.get("q"), label="state Q")),
+                        list(_finite_vector(payload.get("x"), label="state X")),
+                    ]
                 )
         elif kind == "step":
             index = int(payload.get("index", -1))
             current.observed_steps += 1
-            if index == 0 or index == current.expected_steps - 1:
+            if current.retain_sampled_path and (
+                index == 0 or index == current.expected_steps - 1
+            ):
                 policy = payload.get("policy")
                 ranks = payload.get("rank_reports")
                 if not isinstance(policy, Mapping) or not isinstance(ranks, Mapping):
                     raise PotentialFlowVisualizationError("trajectory step is invalid")
                 current.command_samples.append(
-                    {
-                        "index": index,
-                        "policy": dict(policy),
-                        "rank_reports": dict(ranks),
-                    }
+                    [index, _compact_policy(policy), dict(ranks)]
                 )
         elif kind == "terminal_event":
             current.observed_events += 1
@@ -625,6 +766,8 @@ def _build_trajectory_views(
 ) -> dict[str, dict[str, Any]]:
     grouped: dict[tuple[Any, ...], dict[str, Mapping[str, Any]]] = defaultdict(dict)
     for run in runs.values():
+        if run["display_projection"] != "sampled_path":
+            continue
         mechanism = str(run["mechanism_id"])
         key = _trajectory_group_key(run)
         if mechanism in grouped[key]:
@@ -638,9 +781,10 @@ def _build_trajectory_views(
             )
         axes: dict[str, dict[str, list[float]]] = {}
         traces: dict[str, dict[str, Any]] = {}
+        coordinate_index = {"u": 2, "q": 3, "x": 4}
         for coordinate in ("u", "q", "x"):
             points = [
-                point[coordinate]
+                point[coordinate_index[coordinate]]
                 for run in arms.values()
                 for point in run["display_points"]
             ]
@@ -653,10 +797,6 @@ def _build_trajectory_views(
                 "dt": run["dt"],
                 "retained_state_records": run["retained_state_records"],
                 "display_state_stride": run["display_state_stride"],
-                "t": [point["t"] for point in run["display_points"]],
-                "u": [point["u"] for point in run["display_points"]],
-                "q": [point["q"] for point in run["display_points"]],
-                "x": [point["x"] for point in run["display_points"]],
             }
         view_id = "|".join(str(item) for item in key)
         views[view_id] = {
@@ -789,9 +929,7 @@ def _build_refinement_view(
     }
 
 
-def _selection_id(
-    grid: Sequence[int], potential_id: str, policy_id: str
-) -> str:
+def _selection_id(grid: Sequence[int], potential_id: str, policy_id: str) -> str:
     return f"{int(grid[0])},{int(grid[1])}|{potential_id}|{policy_id}"
 
 
@@ -870,7 +1008,7 @@ def build_case_view_payload(
     *,
     refinement_records: Iterable[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
-    """Build one bounded case projection from one-pass canonical streams."""
+    """Build three independently bounded chunks from one-pass canonical streams."""
     fields: dict[str, dict[str, Any]] = {}
     for raw in field_rows:
         compact = _compact_field(raw, case_id=case_id)
@@ -884,9 +1022,7 @@ def build_case_view_payload(
         raise PotentialFlowVisualizationError("case view has no canonical fields")
     fields = dict(sorted(fields.items()))
     runs = dict(
-        sorted(
-            _project_trajectory_records(trajectory_records, case_id=case_id).items()
-        )
+        sorted(_project_trajectory_records(trajectory_records, case_id=case_id).items())
     )
     field_views = _build_field_views(fields)
     status_views = _build_status_views(fields)
@@ -894,7 +1030,108 @@ def build_case_view_payload(
     coordinate_views = _build_coordinate_views(runs)
     refinement_view = _build_refinement_view(refinement_records, case_id=case_id)
     inspector = _build_inspector(fields, runs)
-    payload: dict[str, Any] = {
+    field_coverage = _identity_coverage(fields, digest_key="canonical_record_sha256")
+    run_coverage = _identity_coverage(
+        runs, digest_key="canonical_flattened_records_sha256"
+    )
+    field_payload: dict[str, Any] = {
+        "schema_version": CASE_FIELD_PAYLOAD_SCHEMA,
+        "projection_profile": PROJECTION_PROFILE,
+        "case_id": case_id,
+        "source_coverage": field_coverage,
+        "records": _encode_record_table(
+            fields,
+            columns=_FIELD_RECORD_COLUMNS,
+            identity_name="field_id",
+        ),
+        "views": {
+            "vector_fields": field_views,
+            "status_maps": status_views,
+        },
+    }
+    refinement_hashes = [
+        row["canonical_record_sha256"] for row in refinement_view["records"]
+    ]
+    trajectory_payload: dict[str, Any] = {
+        "schema_version": CASE_TRAJECTORY_PAYLOAD_SCHEMA,
+        "projection_profile": PROJECTION_PROFILE,
+        "case_id": case_id,
+        "source_coverage": {
+            **run_coverage,
+            "refinement_count": len(refinement_hashes),
+            "refinement_records_sha256": _digest(refinement_hashes),
+        },
+        "records": {
+            **_encode_record_table(
+                runs,
+                columns=_TRAJECTORY_RECORD_COLUMNS,
+                identity_name="run_id",
+            ),
+            "display_state_columns": list(_DISPLAY_STATE_COLUMNS),
+            "command_sample_columns": list(_COMMAND_SAMPLE_COLUMNS),
+        },
+        "views": {
+            "trajectories": trajectory_views,
+            "coordinate_controls": coordinate_views,
+            "refinement": refinement_view,
+        },
+    }
+    inspector_payload: dict[str, Any] = {
+        "schema_version": CASE_INSPECTOR_PAYLOAD_SCHEMA,
+        "projection_profile": PROJECTION_PROFILE,
+        "case_id": case_id,
+        "source_coverage": {
+            "field_count": len(fields),
+            "field_ids_sha256": _digest(list(fields)),
+            "run_count": len(runs),
+            "run_ids_sha256": _digest(list(runs)),
+        },
+        "inspector": inspector,
+    }
+    return assemble_case_view_payload(
+        case_id,
+        field_payload=field_payload,
+        trajectory_payload=trajectory_payload,
+        inspector_payload=inspector_payload,
+    )
+
+
+def assemble_case_view_payload(
+    case_id: str,
+    *,
+    field_payload: Mapping[str, Any],
+    trajectory_payload: Mapping[str, Any],
+    inspector_payload: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Bind independently stored chunks into one non-serialized verifier bundle."""
+    chunks = {
+        "fields": dict(field_payload),
+        "trajectories": dict(trajectory_payload),
+        "inspector": dict(inspector_payload),
+    }
+    expected_schemas = {
+        "fields": CASE_FIELD_PAYLOAD_SCHEMA,
+        "trajectories": CASE_TRAJECTORY_PAYLOAD_SCHEMA,
+        "inspector": CASE_INSPECTOR_PAYLOAD_SCHEMA,
+    }
+    for name, chunk in chunks.items():
+        if (
+            chunk.get("schema_version") != expected_schemas[name]
+            or chunk.get("case_id") != case_id
+            or chunk.get("projection_profile") != PROJECTION_PROFILE
+        ):
+            raise PotentialFlowVisualizationError(f"{name} view chunk identity changed")
+        _ensure_bounded_chunk(chunk, label=f"case {case_id} {name} chunk")
+    field_source = chunks["fields"].get("source_coverage")
+    run_source = chunks["trajectories"].get("source_coverage")
+    inspector_source = chunks["inspector"].get("source_coverage")
+    if (
+        not isinstance(field_source, Mapping)
+        or not isinstance(run_source, Mapping)
+        or not isinstance(inspector_source, Mapping)
+    ):
+        raise PotentialFlowVisualizationError("view source coverage is missing")
+    catalog = {
         "schema_version": CASE_VIEW_SCHEMA,
         "projection_profile": PROJECTION_PROFILE,
         "case_id": case_id,
@@ -906,35 +1143,29 @@ def build_case_view_payload(
             "direction_only": "separate per-vector normalized view",
             "trajectory_axes": "shared across all three mechanisms per task",
             "max_trajectory_points_per_run": MAX_TRAJECTORY_POINTS,
+            "adaptive_trajectory_projection": (
+                "all summaries/failures/digests/inspector IDs retained; "
+                "sampled paths omitted deterministically"
+            ),
         },
+        "chunk_paths": {
+            "fields": "fields.json",
+            "trajectories": "trajectories.json",
+            "inspector": "inspector.json",
+        },
+        "chunk_sha256": {name: _digest(chunk) for name, chunk in chunks.items()},
         "source_coverage": {
-            "field_ids": list(fields),
-            "run_ids": list(runs),
-            "field_record_sha256": {
-                field_id: row["canonical_record_sha256"]
-                for field_id, row in fields.items()
-            },
-            "run_record_sha256": {
-                run_id: row["canonical_flattened_records_sha256"]
-                for run_id, row in runs.items()
-            },
+            "fields": dict(field_source),
+            "trajectories": dict(run_source),
+            "inspector": dict(inspector_source),
         },
-        "records": {"fields": fields, "trajectories": runs},
-        "views": {
-            "vector_fields": field_views,
-            "status_maps": status_views,
-            "trajectories": trajectory_views,
-            "coordinate_controls": coordinate_views,
-            "refinement": refinement_view,
-        },
-        "inspector": inspector,
     }
-    encoded = strict_json(payload, indent=None).encode("utf-8")
-    if len(encoded) > MAX_CASE_PAYLOAD_BYTES:
-        raise PotentialFlowVisualizationError(
-            "case view payload exceeds the frozen 4.25 MB ceiling"
-        )
-    return payload
+    return {
+        "schema_version": CASE_VIEW_SCHEMA,
+        "case_id": case_id,
+        "catalog": catalog,
+        "chunks": chunks,
+    }
 
 
 def verify_potential_flow_view_payload(
@@ -972,7 +1203,9 @@ def verify_potential_flow_view_payload(
     return {
         "n_fields": len(canonical_fields_by_id),
         "n_runs": len(canonical_runs_by_id),
-        "n_inspector_selections": len(expected["inspector"]["selections"]),
+        "n_inspector_selections": len(
+            expected["chunks"]["inspector"]["inspector"]["selections"]
+        ),
     }
 
 
@@ -990,19 +1223,18 @@ def _svg_xy(
     return x, y
 
 
-def vector_field_svg(
-    view: Mapping[str, Any], *, direction_only: bool = False
-) -> str:
+def vector_field_svg(view: Mapping[str, Any], *, direction_only: bool = False) -> str:
     """Render stored display deltas; never recompute a scientific field."""
     axes = view.get("axes")
     cells = view.get("cells")
-    if not isinstance(axes, Mapping) or not isinstance(cells, Sequence):
+    columns = view.get("cell_columns")
+    if (
+        not isinstance(axes, Mapping)
+        or not isinstance(cells, Sequence)
+        or columns != list(_FIELD_CELL_COLUMNS)
+    ):
         raise PotentialFlowVisualizationError("vector-field view is invalid")
-    delta_key = (
-        "direction_only_display_delta"
-        if direction_only
-        else "true_scale_display_delta"
-    )
+    delta_index = 4 if direction_only else 3
     label = (
         view["direction_only"]["label"]
         if direction_only
@@ -1010,19 +1242,23 @@ def vector_field_svg(
     )
     lines: list[str] = []
     for cell in cells:
-        if not isinstance(cell, Mapping):
+        if (
+            not isinstance(cell, Sequence)
+            or isinstance(cell, (str, bytes))
+            or len(cell) != len(_FIELD_CELL_COLUMNS)
+        ):
             raise PotentialFlowVisualizationError("field view cell is invalid")
-        delta = cell.get(delta_key)
+        delta = cell[delta_index]
         if delta is None:
             continue
-        position = _finite_vector(cell.get("position"), label="display position")
+        position = _finite_vector(cell[2], label="display position")
         display_delta = _finite_vector(delta, label="display delta")
         start = _svg_xy(position, axes)
         end = _svg_xy(
             [position[0] + display_delta[0], position[1] + display_delta[1]],
             axes,
         )
-        color = _MECHANISM_COLORS[str(cell["mechanism_id"])]
+        color = _MECHANISM_COLORS[str(cell[1])]
         lines.append(
             f'<line x1="{start[0]:.4f}" y1="{start[1]:.4f}" '
             f'x2="{end[0]:.4f}" y2="{end[1]:.4f}" '
@@ -1035,12 +1271,17 @@ def vector_field_svg(
         'stroke="#777"/>'
         + "".join(lines)
         + f'<text x="180" y="350" text-anchor="middle">'
-        f'{html.escape(str(view["coordinate"]))} · {html.escape(str(label))}</text>'
+        f"{html.escape(str(view['coordinate']))} · {html.escape(str(label))}</text>"
         "</svg>"
     )
 
 
-def trajectory_svg(view: Mapping[str, Any], *, coordinate: str) -> str:
+def trajectory_svg(
+    view: Mapping[str, Any],
+    *,
+    coordinate: str,
+    trajectory_records: Mapping[str, Any] | None = None,
+) -> str:
     """Render stored, deterministically sampled trajectory points on common axes."""
     name = coordinate.upper()
     common_axes = view.get("common_axes")
@@ -1050,21 +1291,41 @@ def trajectory_svg(view: Mapping[str, Any], *, coordinate: str) -> str:
         or not isinstance(common_axes, Mapping)
         or not isinstance(traces, Mapping)
         or not isinstance(common_axes.get(name), Mapping)
+        or not isinstance(trajectory_records, Mapping)
+        or trajectory_records.get("display_state_columns")
+        != list(_DISPLAY_STATE_COLUMNS)
     ):
         raise PotentialFlowVisualizationError("trajectory view is invalid")
     axes = common_axes[name]
+    point_index = {"u": 2, "q": 3, "x": 4}[coordinate.lower()]
     polylines: list[str] = []
     for mechanism in FROZEN_MECHANISM_IDS:
         trace = traces.get(mechanism)
         if not isinstance(trace, Mapping):
             raise PotentialFlowVisualizationError("trajectory arm is missing")
-        points = trace.get(coordinate.lower())
-        if not isinstance(points, Sequence):
+        run_id = trace.get("run_id")
+        if not isinstance(run_id, str):
+            raise PotentialFlowVisualizationError("trajectory run ID is missing")
+        run = _decode_record_table_row(trajectory_records, run_id)
+        display_points = run.get("display_points")
+        if not isinstance(display_points, Sequence):
             raise PotentialFlowVisualizationError("trajectory points are invalid")
-        projected = [
-            _svg_xy(_finite_vector(point, label="trajectory point"), axes)
-            for point in points
-        ]
+        projected: list[tuple[float, float]] = []
+        for point in display_points:
+            if (
+                not isinstance(point, Sequence)
+                or isinstance(point, (str, bytes))
+                or len(point) != len(_DISPLAY_STATE_COLUMNS)
+            ):
+                raise PotentialFlowVisualizationError(
+                    "trajectory display point is invalid"
+                )
+            projected.append(
+                _svg_xy(
+                    _finite_vector(point[point_index], label="trajectory point"),
+                    axes,
+                )
+            )
         if not projected:
             continue
         text = " ".join(f"{x:.4f},{y:.4f}" for x, y in projected)
@@ -1118,7 +1379,7 @@ def status_view_svg(view: Mapping[str, Any]) -> str:
                 )
         rectangles.append(
             f'<text x="{x_offset + 125:.4f}" y="310" text-anchor="middle">'
-            f'{html.escape(mechanism)}</text>'
+            f"{html.escape(mechanism)}</text>"
         )
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" '
@@ -1156,36 +1417,74 @@ _VIEW_JS = r"""
     if(!value) throw new Error("missing stored "+label+" "+id);
     return value;
   }
+  function storedRow(table,id,label){
+    const values=requireStored(table && table.rows,id,label);
+    if(!Array.isArray(table.columns) || !Array.isArray(values) ||
+       values.length!==table.columns.length){
+      throw new Error("invalid stored "+label+" "+id);
+    }
+    const record={}; record[table.identity_column]=id;
+    for(let index=0;index<table.columns.length;index+=1){
+      record[table.columns[index]]=values[index];
+    }
+    return record;
+  }
   function selectStoredPacket(data,selectionId){
-    const selection=requireStored(data.inspector.selections,selectionId,"selection");
+    const inspector=data.inspector && data.inspector.inspector;
+    const selection=requireStored(
+      inspector && inspector.selections,selectionId,"selection");
     const arms={};
-    for(const mechanism of data.inspector.mechanism_ids){
+    for(const mechanism of inspector.mechanism_ids){
       const fieldId=requireStored(
         selection.field_ids_by_mechanism,mechanism,"field id");
-      const field=requireStored(data.records.fields,fieldId,"field");
+      const field=storedRow(data.fields.records,fieldId,"field");
       const runIds=selection.trajectory_run_ids_by_mechanism[mechanism] || [];
       const trajectories=runIds.map(runId=>
-        requireStored(data.records.trajectories,runId,"trajectory"));
+        storedRow(data.trajectories.records,runId,"trajectory"));
       arms[mechanism]={field_id:fieldId,field,run_ids:runIds,trajectories};
     }
     return {selection_id:selectionId,grid_index:selection.grid_index,
       potential_id:selection.potential_id,policy_id:selection.policy_id,arms};
   }
+  async function loadStoredChunks(catalog){
+    const names=["fields","trajectories","inspector"];
+    const chunks=await Promise.all(names.map(async name=>{
+      const response=await fetch(catalog.chunk_paths[name],{cache:"no-store"});
+      if(!response.ok) throw new Error(
+        "cannot load stored "+name+" chunk: HTTP "+response.status);
+      return response.json();
+    }));
+    return {catalog,fields:chunks[0],trajectories:chunks[1],inspector:chunks[2]};
+  }
   function render(){
-    const source=document.getElementById("potential-flow-data");
+    const source=document.getElementById("potential-flow-catalog");
     const select=document.getElementById("inspector-selection");
     const output=document.getElementById("inspector-output");
     if(!source || !select || !output) return;
-    const data=JSON.parse(source.textContent);
-    function update(){
-      try{ output.textContent=JSON.stringify(
-        selectStoredPacket(data,select.value),null,2); }
-      catch(error){ output.textContent=JSON.stringify({status:"selection_error",
-        detail:String(error && error.message || error)},null,2); }
-    }
-    select.addEventListener("change",update); update();
+    const catalog=JSON.parse(source.textContent);
+    loadStoredChunks(catalog).then(data=>{
+      const inspector=data.inspector.inspector;
+      select.textContent="";
+      for(const selectionId of inspector.selection_ids){
+        const option=document.createElement("option");
+        option.value=selectionId; option.textContent=selectionId;
+        select.appendChild(option);
+      }
+      select.value=inspector.default_selection_id || "";
+      select.disabled=false;
+      function update(){
+        try{ output.textContent=JSON.stringify(
+          selectStoredPacket(data,select.value),null,2); }
+        catch(error){ output.textContent=JSON.stringify({status:"selection_error",
+          detail:String(error && error.message || error)},null,2); }
+      }
+      select.addEventListener("change",update); update();
+    }).catch(error=>{
+      output.textContent=JSON.stringify({status:"chunk_load_error",
+        detail:String(error && error.message || error)},null,2);
+    });
   }
-  root.V45PotentialFlow={selectStoredPacket};
+  root.V45PotentialFlow={loadStoredChunks,selectStoredPacket};
   if(typeof document!=="undefined") render();
 })(typeof globalThis!=="undefined"?globalThis:this);
 """.strip()
@@ -1200,22 +1499,52 @@ def potential_flow_view_assets() -> dict[str, str]:
 
 
 def case_view_html(payload: Mapping[str, Any]) -> str:
-    """Render a bounded offline case page with inert canonical JSON."""
+    """Render a bounded offline case page bound to three stored JSON chunks."""
     if payload.get("schema_version") != CASE_VIEW_SCHEMA:
         raise PotentialFlowVisualizationError("case view schema changed")
-    case_id = html.escape(str(payload.get("case_id")))
-    views = payload.get("views")
-    inspector = payload.get("inspector")
-    if not isinstance(views, Mapping) or not isinstance(inspector, Mapping):
+    raw_case_id = payload.get("case_id")
+    catalog = payload.get("catalog")
+    chunks = payload.get("chunks")
+    if (
+        not isinstance(raw_case_id, str)
+        or not isinstance(catalog, Mapping)
+        or not isinstance(chunks, Mapping)
+        or not all(
+            isinstance(chunks.get(name), Mapping)
+            for name in (
+                "fields",
+                "trajectories",
+                "inspector",
+            )
+        )
+    ):
         raise PotentialFlowVisualizationError("case view is incomplete")
-    field_views = views.get("vector_fields")
-    status_views = views.get("status_maps")
-    trajectory_views = views.get("trajectories")
+    rebound = assemble_case_view_payload(
+        raw_case_id,
+        field_payload=chunks["fields"],
+        trajectory_payload=chunks["trajectories"],
+        inspector_payload=chunks["inspector"],
+    )
+    if strict_json(payload, indent=None) != strict_json(rebound, indent=None):
+        raise PotentialFlowVisualizationError("case view catalog binding changed")
+    case_id = html.escape(raw_case_id)
+    field_chunk = chunks["fields"]
+    trajectory_chunk = chunks["trajectories"]
+    inspector_chunk = chunks["inspector"]
+    field_views = field_chunk.get("views", {}).get("vector_fields")
+    status_views = field_chunk.get("views", {}).get("status_maps")
+    trajectory_views = trajectory_chunk.get("views", {}).get("trajectories")
+    trajectory_records = trajectory_chunk.get("records")
+    inspector = inspector_chunk.get("inspector")
     if not isinstance(field_views, Mapping):
         raise PotentialFlowVisualizationError("case field views are invalid")
     if not isinstance(status_views, Mapping):
         raise PotentialFlowVisualizationError("case status views are invalid")
-    if not isinstance(trajectory_views, Mapping):
+    if (
+        not isinstance(trajectory_views, Mapping)
+        or not isinstance(trajectory_records, Mapping)
+        or not isinstance(inspector, Mapping)
+    ):
         raise PotentialFlowVisualizationError("case view sections are invalid")
     field = next(iter(field_views.values()), None)
     status = next(iter(status_views.values()), None)
@@ -1227,17 +1556,22 @@ def case_view_html(payload: Mapping[str, Any]) -> str:
         if trajectory is None
         else '<div class="grid">'
         + "".join(
-            trajectory_svg(trajectory, coordinate=coordinate)
+            trajectory_svg(
+                trajectory,
+                coordinate=coordinate,
+                trajectory_records=trajectory_records,
+            )
             for coordinate in ("u", "q", "x")
         )
         + "</div>"
     )
-    options = "".join(
-        f'<option value="{html.escape(str(selection_id))}">'
-        f'{html.escape(str(selection_id))}</option>'
-        for selection_id in inspector.get("selection_ids", [])
+    encoded = _script_json(catalog)
+    coordinate_text = html.escape(
+        strict_json(trajectory_chunk["views"].get("coordinate_controls"), indent=2)
     )
-    encoded = _script_json(payload)
+    refinement_text = html.escape(
+        strict_json(trajectory_chunk["views"].get("refinement"), indent=2)
+    )
     page = f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"/>
 <title>V4.5 flow · {case_id}</title>
@@ -1254,13 +1588,14 @@ normalized and do not encode magnitude. Browser code only selects stored IDs.</p
 <figcaption>Direction-only normalized view</figcaption></figure></div>
 <h2>Status map</h2>{status_view_svg(status)}
 <h2>Q baseline versus covariant control</h2>
-<pre>{html.escape(strict_json(views.get("coordinate_controls"), indent=2))}</pre>
+<pre>{coordinate_text}</pre>
 <h2>Timestep refinement</h2>
-<pre>{html.escape(strict_json(views.get("refinement"), indent=2))}</pre>
+<pre>{refinement_text}</pre>
 <h2>Bounded three-arm inspector</h2>
-<label>Stored selection <select id="inspector-selection">{options}</select></label>
+<label>Stored selection <select id="inspector-selection" disabled>
+<option>Loading stored chunks…</option></select></label>
 <pre id="inspector-output"></pre>
-<script id="potential-flow-data" type="application/json">{encoded}</script>
+<script id="potential-flow-catalog" type="application/json">{encoded}</script>
 <script src="../../assets/potential_flow.js"></script></body></html>"""
     if len(page.encode("utf-8")) > 5_000_000:
         raise PotentialFlowVisualizationError("case HTML exceeds 5 MB ceiling")
@@ -1277,8 +1612,12 @@ def potential_flow_view_shard_paths(
         "view::index": "views/index.html",
     }
     for case_id in flow_case_ids(config, scope):
-        paths[f"view::case::{case_id}::payload"] = (
-            f"views/cases/{case_id}/payload.json"
+        paths[f"view::case::{case_id}::fields"] = f"views/cases/{case_id}/fields.json"
+        paths[f"view::case::{case_id}::trajectories"] = (
+            f"views/cases/{case_id}/trajectories.json"
+        )
+        paths[f"view::case::{case_id}::inspector"] = (
+            f"views/cases/{case_id}/inspector.json"
         )
         paths[f"view::case::{case_id}::html"] = f"views/cases/{case_id}/index.html"
     return paths
@@ -1292,10 +1631,10 @@ def _view_index_html(case_ids: Sequence[str]) -> str:
     )
     return (
         '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/>'
-        '<title>V4.5 potential-flow views</title>'
+        "<title>V4.5 potential-flow views</title>"
         '<link rel="stylesheet" href="assets/potential_flow.css"/></head><body>'
-        '<h1>V4.5 potential-flow canonical views</h1>'
-        '<p>Every page displays bounded projections of stored canonical records. '
+        "<h1>V4.5 potential-flow canonical views</h1>"
+        "<p>Every page displays bounded projections of stored canonical records. "
         "Null, failed, unavailable, stalled, and timed-out outcomes remain visible."
         f"</p><ul>{links}</ul></body></html>"
     )
@@ -1318,9 +1657,19 @@ def build_potential_flow_view_shards(
     }
     for case_id in cases:
         payload = case_payloads[case_id]
-        if payload.get("case_id") != case_id:
+        chunks = payload.get("chunks")
+        if payload.get("case_id") != case_id or not isinstance(chunks, Mapping):
             raise PotentialFlowVisualizationError("view payload case identity changed")
-        result[f"view::case::{case_id}::payload"] = ("json", dict(payload))
+        for name in ("fields", "trajectories", "inspector"):
+            chunk = chunks.get(name)
+            if not isinstance(chunk, Mapping):
+                raise PotentialFlowVisualizationError(
+                    f"view payload lacks {name} chunk"
+                )
+            result[f"view::case::{case_id}::{name}"] = (
+                "json",
+                dict(chunk),
+            )
         result[f"view::case::{case_id}::html"] = (
             "text",
             case_view_html(payload),
@@ -1331,6 +1680,9 @@ def build_potential_flow_view_shards(
 
 
 __all__ = [
+    "CASE_FIELD_PAYLOAD_SCHEMA",
+    "CASE_INSPECTOR_PAYLOAD_SCHEMA",
+    "CASE_TRAJECTORY_PAYLOAD_SCHEMA",
     "CASE_VIEW_SCHEMA",
     "COORDINATE_VIEW_SCHEMA",
     "FIELD_VIEW_SCHEMA",
@@ -1342,6 +1694,7 @@ __all__ = [
     "STATUS_VIEW_SCHEMA",
     "TRAJECTORY_VIEW_SCHEMA",
     "PotentialFlowVisualizationError",
+    "assemble_case_view_payload",
     "build_case_view_payload",
     "build_potential_flow_view_shards",
     "case_view_html",

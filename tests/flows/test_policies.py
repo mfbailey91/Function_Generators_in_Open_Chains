@@ -41,9 +41,7 @@ def test_identity_phi_q_has_declared_field_for_all_policies() -> None:
         assert field.status == POLICY_STATUS_AVAILABLE
         np.testing.assert_allclose(_required_vector(field.q_dot), (-1.0, 2.0))
         np.testing.assert_allclose(_required_vector(field.x_dot), (-1.0, 2.0))
-        np.testing.assert_allclose(
-            _required_vector(field.raw_u_dot), (-1.0, 2.0)
-        )
+        np.testing.assert_allclose(_required_vector(field.raw_u_dot), (-1.0, 2.0))
         assert field.applied_scale == 1.0
         assert field.potential_derivative == pytest.approx(-5.0)
         assert field.predicted_potential_derivative == pytest.approx(-5.0)
@@ -66,9 +64,7 @@ def test_signed_anisotropic_fields_match_closed_form() -> None:
     assert _required_scalar(u_field.potential_derivative) <= 0.0
 
     q_field = evaluate_flow_policy(snapshot, potential, "q_euclidean")
-    covariant = evaluate_flow_policy(
-        snapshot, potential, "u_covariant_q_control"
-    )
+    covariant = evaluate_flow_policy(snapshot, potential, "u_covariant_q_control")
     np.testing.assert_allclose(_required_vector(q_field.q_dot), -h)
     np.testing.assert_allclose(
         _required_vector(covariant.raw_u_dot), np.linalg.solve(a, -h)
@@ -94,9 +90,7 @@ def test_cartesian_u_field_matches_composite_mobility_identity() -> None:
     )
     field = evaluate_flow_policy(snapshot, potential, "u_euclidean")
     j_xu = c @ a
-    expected_x_dot = -j_xu @ j_xu.T @ (
-        np.asarray(snapshot.x) - x_goal
-    ) / length**2
+    expected_x_dot = -j_xu @ j_xu.T @ (np.asarray(snapshot.x) - x_goal) / length**2
     np.testing.assert_allclose(
         _required_vector(field.x_dot), expected_x_dot, atol=2e-16
     )
@@ -121,9 +115,7 @@ def test_rank_loss_keeps_bounded_forward_field_but_rejects_covariance(
     assert forward.potential_derivative is not None
     assert forward.potential_derivative <= 1e-15
 
-    covariance = evaluate_flow_policy(
-        snapshot, potential, "u_covariant_q_control"
-    )
+    covariance = evaluate_flow_policy(snapshot, potential, "u_covariant_q_control")
     assert covariance.available is False
     assert covariance.status == POLICY_STATUS_COVARIANCE_UNAVAILABLE
     assert covariance.raw_u_dot is None
@@ -148,9 +140,7 @@ def test_nonsquare_covariance_is_typed_unsupported() -> None:
     a = np.asarray(((1.0, 0.0, 0.2), (0.0, 1.0, -0.1)))
     snapshot = linear_snapshot((0.2, -0.1, 0.4), a, np.eye(2))
     potential = evaluate_phi_q(snapshot.q, (0.0, 0.0))
-    field = evaluate_flow_policy(
-        snapshot, potential, "u_covariant_q_control"
-    )
+    field = evaluate_flow_policy(snapshot, potential, "u_covariant_q_control")
     assert field.available is False
     assert field.status == POLICY_STATUS_UNSUPPORTED_COVARIANCE_SHAPE
     assert field.raw_coordinate_rate is None
@@ -166,9 +156,7 @@ def test_covariance_uses_inherited_rank_decision_not_fresh_invertibility() -> No
         rank_u_to_q=inherited_deficient,
     )
     potential = evaluate_phi_q(snapshot.q, (0.0, 0.0))
-    field = evaluate_flow_policy(
-        snapshot, potential, "u_covariant_q_control"
-    )
+    field = evaluate_flow_policy(snapshot, potential, "u_covariant_q_control")
     assert field.status == POLICY_STATUS_COVARIANCE_UNAVAILABLE
     assert field.raw_u_dot is None
 
@@ -187,9 +175,7 @@ def test_covariant_policy_never_calls_pseudoinverse(
         pytest.fail("covariant control must not use a pseudoinverse")
 
     monkeypatch.setattr(np.linalg, "pinv", forbidden)
-    field = evaluate_flow_policy(
-        snapshot, potential, "u_covariant_q_control"
-    )
+    field = evaluate_flow_policy(snapshot, potential, "u_covariant_q_control")
     assert field.available is True
 
 
@@ -203,9 +189,7 @@ def test_weighted_u_policy_and_rate_utilization_are_unscaled() -> None:
         actuator_weight=((2.0, 0.0), (0.0, 4.0)),
         rate_limits=(0.25, 0.5),
     )
-    np.testing.assert_allclose(
-        _required_vector(field.raw_u_dot), (-0.5, 0.5)
-    )
+    np.testing.assert_allclose(_required_vector(field.raw_u_dot), (-0.5, 0.5))
     assert field.peak_rate_utilization == pytest.approx(2.0)
     assert field.commanded_u_dot == field.raw_u_dot
     assert field.applied_scale == 1.0

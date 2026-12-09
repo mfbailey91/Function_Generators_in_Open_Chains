@@ -21,6 +21,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from inequality_mechanisms.analysis.v4.potential_flow import (
+    assess_stored_flow_refinement_summaries,
+)
 from inequality_mechanisms.audits.v4_4_artifact import (
     inventory_digest,
     read_json_text,
@@ -42,13 +45,18 @@ from inequality_mechanisms.audits.v4_production_guard import (
     sha256_file,
 )
 from inequality_mechanisms.experiments.v4.potential_flow import (
+    AdaptiveFlowRefinementPlan,
     PotentialFlowCaseBank,
+    RetainedFlowArm,
+    build_adaptive_potential_flow_refinement_plan,
     evaluate_potential_flow_field,
+    iter_adaptive_potential_flow_run_specs,
     iter_potential_flow_field_specs,
     iter_potential_flow_run_specs,
     load_configured_potential_flow_case_banks,
     resolve_potential_flow_arms,
     run_retained_potential_flow,
+    select_adaptive_potential_flow_predecessors,
 )
 from inequality_mechanisms.experiments.v4.potential_flow_contract import (
     POTENTIAL_FLOW_SMOKE_ROOT,
@@ -74,7 +82,12 @@ POTENTIAL_FLOW_MANIFEST_SCHEMA = "v4.5.potential_flow.manifest.v1"
 POTENTIAL_FLOW_TASK_BANK_SCHEMA = "v4.5.potential_flow.task_bank.v1"
 POTENTIAL_FLOW_TRAJECTORY_RECORD_SCHEMA = "v4.5.potential_flow.trajectory_record.v1"
 POTENTIAL_FLOW_AGGREGATE_SCHEMA = "v4.5.potential_flow.aggregate.v1"
+POTENTIAL_FLOW_PAIRED_READOUT_SCHEMA = "v4.5.potential_flow.paired_readout.v1"
 POTENTIAL_FLOW_REFINEMENT_SCHEMA = "v4.5.potential_flow.refinement.v1"
+POTENTIAL_FLOW_ADAPTIVE_SELECTION_ARTIFACT_SCHEMA = (
+    "v4.5.potential_flow.adaptive_selection_artifact.v1"
+)
+POTENTIAL_FLOW_ADAPTIVE_REFINEMENT_SCHEMA = "v4.5.potential_flow.adaptive_refinement.v1"
 POTENTIAL_FLOW_VALIDATION_SCHEMA = "v4.5.potential_flow.validation.v1"
 
 MAX_POTENTIAL_FLOW_JSONL_RECORD_BYTES = 1_000_000
@@ -85,6 +98,8 @@ MAX_POTENTIAL_FLOW_PACKAGE_ENTRIES = MAX_PRODUCTION_PACKAGE_ENTRIES
 _SCOPES = ("smoke", "study")
 _FINAL_SHARD_ID = "final::manifest"
 _REFINEMENT_SHARD_ID = "metadata::refinement"
+_ADAPTIVE_SELECTION_SHARD_ID = "metadata::adaptive_selection"
+_ADAPTIVE_REFINEMENT_SHARD_ID = "metadata::adaptive_refinement"
 
 
 class V4_5ArtifactError(ValueError):
@@ -120,6 +135,16 @@ def _data_shards(config: Mapping[str, Any], *, scope: str) -> dict[str, str]:
             shards[f"primary::{case_id}::{mechanism_id}"] = (
                 f"cases/{case_id}/mechanisms/{mechanism_id}/primary.jsonl.gz"
             )
+            if scope == "study":
+                for potential_id in potential_ids(config):
+                    for policy_id in policy_ids(config):
+                        shards[
+                            "adaptive::"
+                            f"{case_id}::{mechanism_id}::{potential_id}::{policy_id}"
+                        ] = (
+                            f"cases/{case_id}/mechanisms/{mechanism_id}/adaptive/"
+                            f"{potential_id}/{policy_id}.jsonl.gz"
+                        )
     return shards
 
 
@@ -146,6 +171,7 @@ def expected_potential_flow_shards(
             "metadata::contract": "contract.json",
             "metadata::identity": "production_identity.json",
             "metadata::index": "index.html",
+            "metadata::paired": "paired_readout.jsonl.gz",
             "metadata::readme": "README.md",
             "metadata::selection": "selection.json",
             "metadata::source": "source_lock.json",
@@ -155,6 +181,8 @@ def expected_potential_flow_shards(
     )
     if scope == "study":
         shards[_REFINEMENT_SHARD_ID] = "refinement.json"
+        shards[_ADAPTIVE_SELECTION_SHARD_ID] = "adaptive_selection.json"
+        shards[_ADAPTIVE_REFINEMENT_SHARD_ID] = "adaptive_refinement.jsonl.gz"
     shards[_FINAL_SHARD_ID] = "manifest.json"
     return shards
 
@@ -206,6 +234,15 @@ def potential_flow_task_bank(
             "trajectory_layout": (
                 "one bounded attempt summary followed by separate state, step, "
                 "and terminal-event records"
+            ),
+            "adaptive_partition_layout": (
+                "one shard per case, mechanism, potential, and policy"
+            ),
+            "max_adaptive_attempts_per_shard": (
+                len(trajectory_start_indices(config))
+                * len(config["study"]["refinement"]["dt"])
+                if scope == "study"
+                else 0
             ),
         },
         "data_shards": [
@@ -525,8 +562,11 @@ def _iter_gzip_records(
     max_records: int,
     max_record_bytes: int = MAX_POTENTIAL_FLOW_JSONL_RECORD_BYTES,
 ) -> Iterator[dict[str, Any]]:
-    if max_records < 1 or max_record_bytes < 1:
-        raise ValueError("potential-flow JSONL bounds must be positive")
+    if max_records < 0 or max_record_bytes < 1:
+        raise ValueError(
+            "potential-flow JSONL record count must be nonnegative and byte "
+            "bound positive"
+        )
     if not path.is_file() or path.is_symlink():
         raise V4_5ArtifactError(f"potential-flow JSONL shard is not regular: {path}")
     count = 0
@@ -626,6 +666,101 @@ def _selected_trajectory_shards(
                 yield partition, case_id, mechanism_id
 
 
+def _stored_adaptive_run_ids(
+    root: Path,
+    *,
+    config: Mapping[str, Any],
+) -> dict[str, tuple[str, ...]]:
+    payload = _read_json(
+        root / "adaptive_selection.json",
+        label="potential-flow adaptive selection",
+    )
+    if (
+        not isinstance(payload, Mapping)
+        or payload.get("schema_version")
+        != POTENTIAL_FLOW_ADAPTIVE_SELECTION_ARTIFACT_SCHEMA
+    ):
+        raise V4_5ArtifactError("stored adaptive selection schema changed")
+    plans = payload.get("plans")
+    partition_counts = payload.get("partition_attempt_counts")
+    if not isinstance(plans, list) or not isinstance(partition_counts, Mapping):
+        raise V4_5ArtifactError("stored adaptive selection is invalid")
+    expected_shards = {
+        shard_id
+        for shard_id in _data_shards(config, scope="study")
+        if shard_id.startswith("adaptive::")
+    }
+    grouped: dict[str, list[str]] = {shard_id: [] for shard_id in expected_shards}
+    seen: set[str] = set()
+    for row in plans:
+        if not isinstance(row, Mapping):
+            raise V4_5ArtifactError("stored adaptive plan is invalid")
+        try:
+            shard_id = _adaptive_shard_id(
+                case_id=str(row["case_id"]),
+                mechanism_id=str(row["mechanism_id"]),
+                potential_id=str(row["potential_id"]),
+                policy_id=str(row["policy_id"]),
+            )
+        except KeyError as exc:
+            raise V4_5ArtifactError("stored adaptive plan identity is missing") from exc
+        successor_ids = row.get("successor_run_ids")
+        if (
+            shard_id not in grouped
+            or not isinstance(successor_ids, list)
+            or len(successor_ids) != 2
+            or any(
+                not isinstance(run_id, str) or not run_id for run_id in successor_ids
+            )
+        ):
+            raise V4_5ArtifactError("stored adaptive successor identity changed")
+        for run_id in successor_ids:
+            if run_id in seen:
+                raise V4_5ArtifactError("stored adaptive successor is duplicated")
+            seen.add(run_id)
+            grouped[shard_id].append(run_id)
+    observed_counts = {key: len(value) for key, value in grouped.items()}
+    try:
+        declared_counts = {
+            str(key): int(value) for key, value in partition_counts.items()
+        }
+    except (TypeError, ValueError) as exc:
+        raise V4_5ArtifactError("stored adaptive partition counts are invalid") from exc
+    if declared_counts != observed_counts:
+        raise V4_5ArtifactError("stored adaptive partition counts changed")
+    if int(payload.get("expected_adaptive_attempts", -1)) != len(seen):
+        raise V4_5ArtifactError("stored adaptive attempt count changed")
+    return {key: tuple(value) for key, value in grouped.items()}
+
+
+def _stored_adaptive_summaries(
+    root: Path,
+    *,
+    config: Mapping[str, Any],
+    shards: Mapping[str, str],
+) -> list[dict[str, Any]]:
+    summaries: list[dict[str, Any]] = []
+    for shard_id, run_ids in sorted(
+        _stored_adaptive_run_ids(root, config=config).items()
+    ):
+        parts = shard_id.split("::")
+        if len(parts) != 5:
+            raise V4_5ArtifactError("stored adaptive shard identity changed")
+        _, case_id, mechanism_id, _potential_id, _policy_id = parts
+        summaries.extend(
+            _validate_trajectory_shard(
+                root / shards[shard_id],
+                case_id=case_id,
+                mechanism_id=mechanism_id,
+                scope="study",
+                partition="adaptive",
+                config=config,
+                expected_run_ids=run_ids,
+            )
+        )
+    return summaries
+
+
 def iter_potential_flow_trajectory_records(
     package_root: Path,
     *,
@@ -667,6 +802,53 @@ def iter_potential_flow_trajectory_records(
                 partition=partition,
             ),
         )
+    if scope == "study":
+        selected_cases = set(
+            _selected_ids(
+                flow_case_ids(config, scope), case_ids, label="trajectory case"
+            )
+        )
+        selected_mechanisms = set(
+            _selected_ids(
+                tuple(str(item) for item in config["common"]["mechanisms"]),
+                mechanism_ids,
+                label="trajectory mechanism",
+            )
+        )
+        for shard_id, run_ids in sorted(
+            _stored_adaptive_run_ids(root, config=config).items()
+        ):
+            _, case_id, mechanism_id, potential_id, policy_id = shard_id.split("::")
+            if case_id not in selected_cases or mechanism_id not in selected_mechanisms:
+                continue
+            path = (
+                root
+                / "cases"
+                / case_id
+                / "mechanisms"
+                / mechanism_id
+                / "adaptive"
+                / potential_id
+                / f"{policy_id}.jsonl.gz"
+            )
+            _validate_trajectory_shard(
+                path,
+                case_id=case_id,
+                mechanism_id=mechanism_id,
+                scope=scope,
+                partition="adaptive",
+                config=config,
+                expected_run_ids=run_ids,
+            )
+            yield from _iter_gzip_records(
+                path,
+                max_records=_trajectory_record_ceiling(
+                    config,
+                    scope=scope,
+                    partition="adaptive",
+                    expected_attempts=len(run_ids),
+                ),
+            )
 
 
 def iter_potential_flow_trajectory_summaries(
@@ -701,6 +883,41 @@ def iter_potential_flow_trajectory_summaries(
             partition=partition,
             config=config,
         )
+    if scope == "study":
+        selected_cases = set(
+            _selected_ids(
+                flow_case_ids(config, scope), case_ids, label="trajectory case"
+            )
+        )
+        selected_mechanisms = set(
+            _selected_ids(
+                tuple(str(item) for item in config["common"]["mechanisms"]),
+                mechanism_ids,
+                label="trajectory mechanism",
+            )
+        )
+        for shard_id, run_ids in sorted(
+            _stored_adaptive_run_ids(root, config=config).items()
+        ):
+            _, case_id, mechanism_id, potential_id, policy_id = shard_id.split("::")
+            if case_id not in selected_cases or mechanism_id not in selected_mechanisms:
+                continue
+            yield from _validate_trajectory_shard(
+                root
+                / "cases"
+                / case_id
+                / "mechanisms"
+                / mechanism_id
+                / "adaptive"
+                / potential_id
+                / f"{policy_id}.jsonl.gz",
+                case_id=case_id,
+                mechanism_id=mechanism_id,
+                scope=scope,
+                partition="adaptive",
+                config=config,
+                expected_run_ids=run_ids,
+            )
 
 
 def _field_records(
@@ -745,7 +962,7 @@ def _run_grid(spec: FlowRunSpec) -> tuple[int, int]:
 
 def _run_kind(spec: FlowRunSpec) -> str:
     value = spec.source_identity.get("run_kind")
-    if value not in {"primary", "retained_refinement"}:
+    if value not in {"primary", "retained_refinement", "adaptive_refinement"}:
         raise V4_5ArtifactError("potential-flow run kind is invalid")
     return str(value)
 
@@ -886,8 +1103,60 @@ def _trajectory_records(
         )
 
 
+def _adaptive_trajectory_records(
+    plans: Sequence[AdaptiveFlowRefinementPlan],
+    retained_by_predecessor: Mapping[str, RetainedFlowArm],
+    live_arms: Mapping[str, Mapping[str, Any]],
+    *,
+    case_id: str,
+    mechanism_id: str,
+    potential_id: str,
+    policy_id: str,
+) -> Iterator[dict[str, Any]]:
+    expected_ids: list[str] = []
+    selected: list[tuple[RetainedFlowArm, FlowRunSpec]] = []
+    for plan in plans:
+        predecessor = plan.selection.predecessor_run_id
+        retained = retained_by_predecessor.get(predecessor)
+        if retained is None:
+            raise V4_5ArtifactError("adaptive retained predecessor is missing")
+        for spec in plan.successor_specs:
+            if (
+                spec.case_id != case_id
+                or spec.mechanism_id != mechanism_id
+                or spec.potential_id != potential_id
+                or spec.policy_id != policy_id
+            ):
+                continue
+            if _run_kind(spec) != "adaptive_refinement" or (
+                spec.source_identity.get("predecessor_run_id") != predecessor
+            ):
+                raise V4_5ArtifactError("adaptive successor provenance changed")
+            expected_ids.append(spec.run_id)
+            selected.append((retained, spec))
+    if len(expected_ids) != len(set(expected_ids)):
+        raise V4_5ArtifactError("adaptive shard has duplicate planned run IDs")
+    seen: list[str] = []
+    for retained, spec in selected:
+        result = run_retained_potential_flow(
+            live_arms[case_id][mechanism_id],
+            retained,
+            spec,
+        )
+        if result.spec != spec:
+            raise V4_5ArtifactError("adaptive runner changed its run identity")
+        seen.append(result.spec.run_id)
+        yield from trajectory_records(result)
+    if seen != expected_ids:
+        raise V4_5ArtifactError("adaptive shard execution order changed")
+
+
 def _trajectory_record_ceiling(
-    config: Mapping[str, Any], *, scope: str, partition: str
+    config: Mapping[str, Any],
+    *,
+    scope: str,
+    partition: str,
+    expected_attempts: int | None = None,
 ) -> int:
     horizon = float(config["common"]["horizon"])
     base_dt = float(config["common"]["base_dt"])
@@ -903,6 +1172,11 @@ def _trajectory_record_ceiling(
             config, scope=scope, partition=partition
         )
         return attempts * records_per_attempt(base_dt)
+    if partition == "adaptive":
+        if scope != "study" or expected_attempts is None or expected_attempts < 0:
+            raise ValueError("adaptive record ceiling requires an expected count")
+        finest_dt = min(float(item) for item in config["study"]["refinement"]["dt"])
+        return expected_attempts * records_per_attempt(finest_dt)
     refinement_dt = tuple(float(item) for item in config["study"]["refinement"]["dt"])
     per_dt = n_policies * n_potentials
     return per_dt * sum(records_per_attempt(dt) for dt in (base_dt, *refinement_dt))
@@ -916,6 +1190,7 @@ def _validate_trajectory_shard(
     scope: str,
     partition: str,
     config: Mapping[str, Any],
+    expected_run_ids: Sequence[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Validate bounded record ordering and return only small summaries."""
     summaries: list[dict[str, Any]] = []
@@ -942,7 +1217,12 @@ def _validate_trajectory_shard(
     for record in _iter_gzip_records(
         path,
         max_records=_trajectory_record_ceiling(
-            config, scope=scope, partition=partition
+            config,
+            scope=scope,
+            partition=partition,
+            expected_attempts=(
+                None if expected_run_ids is None else len(expected_run_ids)
+            ),
         ),
     ):
         if record.get("schema_version") != POTENTIAL_FLOW_TRAJECTORY_RECORD_SCHEMA:
@@ -978,6 +1258,20 @@ def _validate_trajectory_shard(
                 raise V4_5ArtifactError(
                     "potential-flow summary record counts are invalid"
                 )
+            if expected_run_ids is not None:
+                index = len(summaries)
+                if index >= len(expected_run_ids) or run_id != expected_run_ids[index]:
+                    raise V4_5ArtifactError("adaptive trajectory run order changed")
+                spec = payload.get("spec")
+                source = (
+                    spec.get("source_identity") if isinstance(spec, Mapping) else None
+                )
+                if (
+                    record.get("run_kind") != "adaptive_refinement"
+                    or not isinstance(source, Mapping)
+                    or source.get("run_kind") != "adaptive_refinement"
+                ):
+                    raise V4_5ArtifactError("adaptive trajectory provenance changed")
             summaries.append(dict(payload))
             continue
         if current_id != run_id:
@@ -999,7 +1293,11 @@ def _validate_trajectory_shard(
         else:
             raise V4_5ArtifactError(f"unknown trajectory record kind {kind!r}")
     finish_run()
-    expected = _expected_partition_attempts(config, scope=scope, partition=partition)
+    expected = (
+        len(expected_run_ids)
+        if expected_run_ids is not None
+        else _expected_partition_attempts(config, scope=scope, partition=partition)
+    )
     if len(summaries) != expected:
         raise V4_5ArtifactError(
             f"potential-flow {partition} shard expected {expected} summaries, "
@@ -1041,6 +1339,7 @@ def _pending_data_is_valid(
     path: Path,
     *,
     shard_id: str,
+    root: Path,
     scope: str,
     config: Mapping[str, Any],
 ) -> bool:
@@ -1051,6 +1350,25 @@ def _pending_data_is_valid(
             scope=scope,
             config=config,
         )
+    if shard_id.startswith("adaptive::") and scope == "study":
+        parts = shard_id.split("::")
+        if len(parts) != 5:
+            return False
+        _, case_id, mechanism_id, _potential_id, _policy_id = parts
+        try:
+            run_ids = _stored_adaptive_run_ids(root, config=config)[shard_id]
+            _validate_trajectory_shard(
+                path,
+                case_id=case_id,
+                mechanism_id=mechanism_id,
+                scope=scope,
+                partition="adaptive",
+                config=config,
+                expected_run_ids=run_ids,
+            )
+        except (KeyError, V4_5ArtifactError):
+            return False
+        return True
     identity = _trajectory_shard_identity(shard_id)
     if identity is None:
         return False
@@ -1081,6 +1399,23 @@ def _metadata_matches(path: Path, *, kind: str, payload: Any) -> bool:
     try:
         if not path.is_file() or path.is_symlink():
             return False
+        if kind == "gzip":
+            if (
+                not isinstance(payload, Sequence)
+                or isinstance(payload, (str, bytes))
+                or path.stat().st_size > MAX_POTENTIAL_FLOW_SHARD_BYTES
+            ):
+                return False
+            with gzip.open(path, "rb") as stream:
+                for record in payload:
+                    expected_line = (strict_json(record, indent=None) + "\n").encode(
+                        "utf-8"
+                    )
+                    if len(expected_line) > MAX_POTENTIAL_FLOW_JSONL_RECORD_BYTES:
+                        return False
+                    if stream.readline(len(expected_line) + 1) != expected_line:
+                        return False
+                return stream.read(1) == b""
         if kind == "json":
             expected = (strict_json(payload) + "\n").encode("utf-8")
         elif kind == "compact_json":
@@ -1095,7 +1430,7 @@ def _metadata_matches(path: Path, *, kind: str, payload: Any) -> bool:
             return False
         with path.open("rb") as stream:
             return stream.read(len(expected) + 1) == expected
-    except (OSError, TypeError, ValueError):
+    except (EOFError, OSError, TypeError, ValueError):
         return False
 
 
@@ -1162,6 +1497,50 @@ def _pending_metadata_is_valid(
             shards=shards,
         )
         return _metadata_matches(path, kind="json", payload=payload)
+    if (
+        shard_id
+        in {
+            _ADAPTIVE_SELECTION_SHARD_ID,
+            _ADAPTIVE_REFINEMENT_SHARD_ID,
+        }
+        and scope == "study"
+    ):
+        primary_summaries = _primary_summaries(
+            root,
+            config=config,
+            shards=shards,
+        )
+        banks = load_configured_potential_flow_case_banks("study", config=config)
+        plans, _retained = _adaptive_plans(
+            banks,
+            primary_summaries,
+            config=config,
+            contract=contract,
+        )
+        if shard_id == _ADAPTIVE_SELECTION_SHARD_ID:
+            selection_payload = _adaptive_selection_payload(
+                root,
+                plans,
+                config=config,
+                contract=contract,
+                shards=shards,
+                identity=identity,
+                mission_id=mission_id,
+            )
+            return _metadata_matches(
+                path,
+                kind="compact_json",
+                payload=selection_payload,
+            )
+        report_payload = _adaptive_refinement_records(
+            root,
+            plans,
+            primary_summaries,
+            config=config,
+            contract=contract,
+            shards=shards,
+        )
+        return _metadata_matches(path, kind="gzip", payload=report_payload)
     payloads = _expected_metadata_payloads(
         root,
         config=config,
@@ -1247,7 +1626,11 @@ def _inspect_pending(
         if not target.is_file() or target.is_symlink():
             raise V4_5ArtifactError("potential-flow pending target is not regular")
         valid = _pending_data_is_valid(
-            target, shard_id=shard_id, scope=scope, config=config
+            target,
+            shard_id=shard_id,
+            root=root,
+            scope=scope,
+            config=config,
         )
         if not valid and shard_id.startswith("metadata::"):
             valid = _pending_metadata_is_valid(
@@ -1284,7 +1667,11 @@ def _inspect_pending(
             temp, max_bytes=_relative_ceiling(str(pending["path"]))
         )
         temp_valid = _pending_data_is_valid(
-            temp, shard_id=shard_id, scope=scope, config=config
+            temp,
+            shard_id=shard_id,
+            root=root,
+            scope=scope,
+            config=config,
         )
         if not temp_valid and shard_id.startswith("metadata::"):
             temp_valid = _pending_metadata_is_valid(
@@ -1394,22 +1781,6 @@ def _refinement_key(summary: Mapping[str, Any]) -> tuple[str, ...]:
     )
 
 
-def _refinement_contract(summary: Mapping[str, Any]) -> dict[str, Any]:
-    raw = summary.get("spec")
-    if not isinstance(raw, Mapping):
-        raise V4_5ArtifactError("potential-flow refinement summary lacks a spec")
-    spec = dict(raw)
-    spec.pop("run_id", None)
-    spec.pop("dt", None)
-    source = spec.get("source_identity")
-    if not isinstance(source, Mapping):
-        raise V4_5ArtifactError("potential-flow refinement source identity is invalid")
-    normalized_source = dict(source)
-    normalized_source.pop("run_kind", None)
-    spec["source_identity"] = normalized_source
-    return spec
-
-
 def _refinement_report(
     root: Path,
     *,
@@ -1466,51 +1837,14 @@ def _refinement_report(
         if set(by_dt) != set(expected_dt):
             raise V4_5ArtifactError("retained refinement timestep bank is incomplete")
         coarse, half, fine = (by_dt[dt] for dt in expected_dt)
-        if not (
-            _refinement_contract(coarse)
-            == _refinement_contract(half)
-            == _refinement_contract(fine)
-        ):
-            raise V4_5ArtifactError("retained refinement scientific contract changed")
-        spec = coarse["spec"]
-        if not isinstance(spec, Mapping):
-            raise V4_5ArtifactError("retained refinement spec is invalid")
-        length_scale = float(spec["length_scale"])
-        q_coarse = _norm_difference(coarse["final_q"], half["final_q"])
-        q_fine = _norm_difference(half["final_q"], fine["final_q"])
-        x_coarse = _norm_difference(coarse["final_x"], half["final_x"]) / length_scale
-        x_fine = _norm_difference(half["final_x"], fine["final_x"]) / length_scale
-        terminal_codes = [str(item["terminal_code"]) for item in (coarse, half, fine)]
-        event_sensitive = len(set(terminal_codes)) != 1
-        q_decreased = q_fine <= q_coarse + floor
-        x_decreased = x_fine <= x_coarse + floor
-        q_within = q_fine <= q_limit
-        x_within = x_fine <= x_limit
-        valid = (
-            not event_sensitive
-            and q_decreased
-            and x_decreased
-            and q_within
-            and x_within
+        assessment = assess_stored_flow_refinement_summaries(
+            coarse,
+            half,
+            fine,
+            roundoff_floor=floor,
+            q_tolerance=q_limit,
+            x_normalized_tolerance=x_limit,
         )
-        classification = (
-            "event_sensitive"
-            if event_sensitive
-            else "converged"
-            if valid
-            else "refinement_diverged"
-        )
-        coarse_metrics = coarse["metrics"]
-        half_metrics = half["metrics"]
-        fine_metrics = fine["metrics"]
-        if not all(
-            isinstance(item, Mapping)
-            for item in (coarse_metrics, half_metrics, fine_metrics)
-        ):
-            raise V4_5ArtifactError("retained refinement metrics are invalid")
-        assert isinstance(coarse_metrics, Mapping)
-        assert isinstance(half_metrics, Mapping)
-        assert isinstance(fine_metrics, Mapping)
         records.append(
             {
                 "case_id": key[0],
@@ -1518,56 +1852,7 @@ def _refinement_report(
                 "start_id": key[2],
                 "potential_id": key[3],
                 "policy_id": key[4],
-                "schema_version": POTENTIAL_FLOW_REFINEMENT_SCHEMA,
-                "run_ids": [
-                    str(coarse["run_id"]),
-                    str(half["run_id"]),
-                    str(fine["run_id"]),
-                ],
-                "dt": list(expected_dt),
-                "terminal_codes": terminal_codes,
-                "terminal_status_stable": not event_sensitive,
-                "event_sensitive": event_sensitive,
-                "endpoint_q_coarse_half": q_coarse,
-                "endpoint_q_half_quarter": q_fine,
-                "endpoint_x_normalized_coarse_half": x_coarse,
-                "endpoint_x_normalized_half_quarter": x_fine,
-                "q_successive_error_ratio": (
-                    None if q_fine <= floor else q_coarse / q_fine
-                ),
-                "x_successive_error_ratio": (
-                    None if x_fine <= floor else x_coarse / x_fine
-                ),
-                "terminal_time_coarse_half": abs(
-                    float(coarse["final_t"]) - float(half["final_t"])
-                ),
-                "terminal_time_half_quarter": abs(
-                    float(half["final_t"]) - float(fine["final_t"])
-                ),
-                "path_differences_coarse_half": [
-                    abs(float(coarse_metrics[name]) - float(half_metrics[name]))
-                    for name in ("path_length_u", "path_length_q", "path_length_x")
-                ],
-                "path_differences_half_quarter": [
-                    abs(float(half_metrics[name]) - float(fine_metrics[name]))
-                    for name in ("path_length_u", "path_length_q", "path_length_x")
-                ],
-                "potential_increase_counts": [
-                    int(item["metrics"]["potential_increase_count"])
-                    for item in (coarse, half, fine)
-                ],
-                "max_realization_residuals": [
-                    float(item["metrics"]["max_coordinate_realization_residual"])
-                    for item in (coarse, half, fine)
-                ],
-                "successive_q_discrepancy_decreased": q_decreased,
-                "successive_x_discrepancy_decreased": x_decreased,
-                "finest_q_within_tolerance": q_within,
-                "finest_x_within_tolerance": x_within,
-                "expected_first_order": False,
-                "first_order_pass": True,
-                "retained_convergence_pass": None if event_sensitive else valid,
-                "classification": classification,
+                **assessment,
             }
         )
     expected_groups = (
@@ -1596,6 +1881,41 @@ def _refinement_report(
     }
 
 
+def _assert_retained_refinement_gate(report: Mapping[str, Any]) -> None:
+    """Block the primary study bank on an unresolved retained ODE failure."""
+    counts = report.get("classification_counts")
+    if not isinstance(counts, Mapping):
+        raise V4_5ArtifactError(
+            "retained refinement report lacks classification counts"
+        )
+    allowed = {"converged", "event_sensitive", "refinement_diverged"}
+    if not set(counts).issubset(allowed):
+        raise V4_5ArtifactError(
+            "retained refinement report contains an unknown classification"
+        )
+    try:
+        divergent = int(counts.get("refinement_diverged", 0))
+        converged = int(counts.get("converged", 0))
+        event_sensitive = int(counts.get("event_sensitive", 0))
+        expected = int(report["expected_groups"])
+        observed = int(report["observed_groups"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise V4_5ArtifactError(
+            "retained refinement report counts are invalid"
+        ) from exc
+    if min(divergent, converged, event_sensitive, expected, observed) < 0:
+        raise V4_5ArtifactError("retained refinement report counts must be nonnegative")
+    if observed != expected or divergent + converged + event_sensitive != expected:
+        raise V4_5ArtifactError(
+            "retained refinement report classification coverage changed"
+        )
+    if divergent:
+        raise V4_5ArtifactError(
+            "retained refinement gate failed for "
+            f"{divergent} strata; the primary study bank was not started"
+        )
+
+
 def _all_summaries(
     root: Path,
     *,
@@ -1622,6 +1942,577 @@ def _all_summaries(
                     )
                 )
     return summaries
+
+
+def _primary_summaries(
+    root: Path,
+    *,
+    config: Mapping[str, Any],
+    shards: Mapping[str, str],
+) -> list[dict[str, Any]]:
+    summaries = _all_summaries(
+        root,
+        config=config,
+        scope="study",
+        shards=shards,
+    )
+    primary: list[dict[str, Any]] = []
+    for summary in summaries:
+        spec = summary.get("spec")
+        source = spec.get("source_identity") if isinstance(spec, Mapping) else None
+        if isinstance(source, Mapping) and source.get("run_kind") == "primary":
+            primary.append(summary)
+    expected = expected_primary_trajectory_attempts(config, "study")
+    if len(primary) != expected:
+        raise V4_5ArtifactError(
+            "adaptive selection requires the complete primary summary bank"
+        )
+    return primary
+
+
+def _adaptive_plans(
+    banks: Sequence[PotentialFlowCaseBank],
+    primary_summaries: Sequence[Mapping[str, Any]],
+    *,
+    config: Mapping[str, Any],
+    contract: Mapping[str, Any],
+) -> tuple[
+    tuple[AdaptiveFlowRefinementPlan, ...],
+    dict[str, RetainedFlowArm],
+]:
+    primary_specs: dict[str, FlowRunSpec] = {}
+    for _retained, spec in iter_potential_flow_run_specs(
+        banks,
+        scope="study",
+        config=config,
+        contract=contract,
+        include_refinement=False,
+    ):
+        if _run_kind(spec) != "primary":
+            raise V4_5ArtifactError(
+                "adaptive source iterator emitted a non-primary run"
+            )
+        if spec.run_id in primary_specs:
+            raise V4_5ArtifactError("adaptive source iterator duplicated a run ID")
+        primary_specs[spec.run_id] = spec
+    stored_ids = {str(summary["run_id"]) for summary in primary_summaries}
+    if len(stored_ids) != len(primary_summaries) or stored_ids != set(primary_specs):
+        raise V4_5ArtifactError(
+            "stored primary summaries disagree with the declared adaptive source bank"
+        )
+    selections = select_adaptive_potential_flow_predecessors(
+        primary_summaries,
+        config=config,
+        contract=contract,
+        require_complete_bank=True,
+    )
+    plans = build_adaptive_potential_flow_refinement_plan(
+        selections,
+        primary_specs_by_run_id=primary_specs,
+        config=config,
+        contract=contract,
+    )
+    selected_ids = {plan.selection.predecessor_run_id for plan in plans}
+    if len(selected_ids) != len(plans) or not selected_ids.issubset(primary_specs):
+        raise V4_5ArtifactError("adaptive predecessor identity changed")
+    retained_by_predecessor: dict[str, RetainedFlowArm] = {}
+    successor_ids: set[str] = set()
+    for retained, spec in iter_adaptive_potential_flow_run_specs(banks, plans):
+        predecessor = spec.source_identity.get("predecessor_run_id")
+        if not isinstance(predecessor, str) or predecessor not in selected_ids:
+            raise V4_5ArtifactError("adaptive retained resolution changed")
+        existing = retained_by_predecessor.setdefault(predecessor, retained)
+        if existing != retained or spec.run_id in successor_ids:
+            raise V4_5ArtifactError("adaptive retained resolution is duplicated")
+        successor_ids.add(spec.run_id)
+    expected_successors = {
+        spec.run_id for plan in plans for spec in plan.successor_specs
+    }
+    if successor_ids != expected_successors:
+        raise V4_5ArtifactError("adaptive retained resolution is incomplete")
+    return plans, retained_by_predecessor
+
+
+def _adaptive_shard_id(
+    *,
+    case_id: str,
+    mechanism_id: str,
+    potential_id: str,
+    policy_id: str,
+) -> str:
+    return f"adaptive::{case_id}::{mechanism_id}::{potential_id}::{policy_id}"
+
+
+def _primary_inventory(
+    root: Path,
+    *,
+    config: Mapping[str, Any],
+    shards: Mapping[str, str],
+) -> list[dict[str, str]]:
+    completed = _completed_inventory(root)
+    records: list[dict[str, str]] = []
+    for case_id in flow_case_ids(config, "study"):
+        for mechanism_id in tuple(str(item) for item in config["common"]["mechanisms"]):
+            for partition in ("calibration", "primary"):
+                shard_id = f"{partition}::{case_id}::{mechanism_id}"
+                digest = completed.get(shard_id)
+                if digest is None:
+                    raise V4_5ArtifactError(
+                        "adaptive selection precedes a complete primary shard bank"
+                    )
+                records.append(
+                    {
+                        "shard_id": shard_id,
+                        "path": shards[shard_id],
+                        "sha256": digest,
+                    }
+                )
+    return records
+
+
+def _adaptive_selection_payload(
+    root: Path,
+    plans: Sequence[AdaptiveFlowRefinementPlan],
+    *,
+    config: Mapping[str, Any],
+    contract: Mapping[str, Any],
+    shards: Mapping[str, str],
+    identity: ProductionIdentity,
+    mission_id: str,
+) -> dict[str, Any]:
+    reason_counts: Counter[str] = Counter()
+    partition_attempts: Counter[str] = Counter()
+    plan_rows: list[dict[str, Any]] = []
+    successor_ids: set[str] = set()
+    for plan in plans:
+        selection = plan.selection
+        if not selection.reason_codes or len(plan.successor_specs) != 2:
+            raise V4_5ArtifactError("adaptive refinement plan is incomplete")
+        for reason in selection.reason_codes:
+            reason_counts[reason] += 1
+        for spec in plan.successor_specs:
+            if spec.run_id in successor_ids:
+                raise V4_5ArtifactError("adaptive successor run ID is duplicated")
+            successor_ids.add(spec.run_id)
+            partition_attempts[
+                _adaptive_shard_id(
+                    case_id=spec.case_id,
+                    mechanism_id=spec.mechanism_id,
+                    potential_id=spec.potential_id,
+                    policy_id=spec.policy_id,
+                )
+            ] += 1
+        plan_rows.append(plan.to_dict())
+    declared_adaptive = {
+        shard_id for shard_id in shards if shard_id.startswith("adaptive::")
+    }
+    if not set(partition_attempts).issubset(declared_adaptive):
+        raise V4_5ArtifactError("adaptive plan escaped the predeclared shard bank")
+    partition_counts = {
+        shard_id: partition_attempts.get(shard_id, 0)
+        for shard_id in sorted(declared_adaptive)
+    }
+    max_partition_attempts = len(trajectory_start_indices(config)) * len(
+        config["study"]["refinement"]["dt"]
+    )
+    if any(
+        count < 0 or count > max_partition_attempts or count % 2
+        for count in partition_counts.values()
+    ):
+        raise V4_5ArtifactError("adaptive partition exceeds its frozen bound")
+    return {
+        "schema_version": POTENTIAL_FLOW_ADAPTIVE_SELECTION_ARTIFACT_SCHEMA,
+        "scope": "study",
+        "mission_id": mission_id,
+        "production_identity": _identity_payload(identity),
+        "experiment_config_digest": potential_flow_experiment_digest(config),
+        "contract_digest": potential_flow_contract_digest(contract),
+        "selector_contract": dict(config["study"]["refinement"]["adaptive_selection"]),
+        "primary_attempt_count": expected_primary_trajectory_attempts(config, "study"),
+        "primary_shards": _primary_inventory(
+            root,
+            config=config,
+            shards=shards,
+        ),
+        "selected_predecessor_count": len(plans),
+        "expected_adaptive_attempts": len(successor_ids),
+        "reason_counts": dict(sorted(reason_counts.items())),
+        "partition_attempt_counts": partition_counts,
+        "plans": plan_rows,
+    }
+
+
+def _adaptive_specs_by_shard(
+    plans: Sequence[AdaptiveFlowRefinementPlan],
+    *,
+    shards: Mapping[str, str],
+) -> dict[str, tuple[FlowRunSpec, ...]]:
+    grouped: dict[str, list[FlowRunSpec]] = {
+        shard_id: [] for shard_id in shards if shard_id.startswith("adaptive::")
+    }
+    seen: set[str] = set()
+    for plan in plans:
+        for spec in plan.successor_specs:
+            shard_id = _adaptive_shard_id(
+                case_id=spec.case_id,
+                mechanism_id=spec.mechanism_id,
+                potential_id=spec.potential_id,
+                policy_id=spec.policy_id,
+            )
+            if shard_id not in grouped:
+                raise V4_5ArtifactError("adaptive spec escaped its declared shard")
+            if spec.run_id in seen:
+                raise V4_5ArtifactError("adaptive spec run ID is duplicated")
+            seen.add(spec.run_id)
+            grouped[shard_id].append(spec)
+    return {key: tuple(value) for key, value in grouped.items()}
+
+
+def _adaptive_summaries(
+    root: Path,
+    plans: Sequence[AdaptiveFlowRefinementPlan],
+    *,
+    config: Mapping[str, Any],
+    shards: Mapping[str, str],
+) -> dict[str, dict[str, Any]]:
+    summaries: dict[str, dict[str, Any]] = {}
+    by_shard = _adaptive_specs_by_shard(plans, shards=shards)
+    for shard_id in sorted(by_shard):
+        parts = shard_id.split("::")
+        if len(parts) != 5:
+            raise V4_5ArtifactError("adaptive shard identity is invalid")
+        _, case_id, mechanism_id, _potential_id, _policy_id = parts
+        specs = by_shard[shard_id]
+        rows = _validate_trajectory_shard(
+            root / shards[shard_id],
+            case_id=case_id,
+            mechanism_id=mechanism_id,
+            scope="study",
+            partition="adaptive",
+            config=config,
+            expected_run_ids=tuple(spec.run_id for spec in specs),
+        )
+        for summary in rows:
+            run_id = str(summary["run_id"])
+            if run_id in summaries:
+                raise V4_5ArtifactError("adaptive summary run ID is duplicated")
+            summaries[run_id] = summary
+    expected = sum(len(plan.successor_specs) for plan in plans)
+    if len(summaries) != expected:
+        raise V4_5ArtifactError("adaptive summary count changed")
+    return summaries
+
+
+def _adaptive_refinement_records(
+    root: Path,
+    plans: Sequence[AdaptiveFlowRefinementPlan],
+    primary_summaries: Sequence[Mapping[str, Any]],
+    *,
+    config: Mapping[str, Any],
+    contract: Mapping[str, Any],
+    shards: Mapping[str, str],
+) -> list[dict[str, Any]]:
+    primary_by_id = {str(summary["run_id"]): summary for summary in primary_summaries}
+    if len(primary_by_id) != len(primary_summaries):
+        raise V4_5ArtifactError("adaptive primary summary ID is duplicated")
+    adaptive_by_id = _adaptive_summaries(
+        root,
+        plans,
+        config=config,
+        shards=shards,
+    )
+    convergence = contract["convergence"]
+    floor = float(convergence["roundoff_floor"])
+    q_limit = float(convergence["finest_q_discrepancy_max"])
+    x_limit = float(convergence["finest_x_over_L_discrepancy_max"])
+    assessments: list[dict[str, Any]] = []
+    for plan in plans:
+        selection = plan.selection
+        coarse = primary_by_id.get(selection.predecessor_run_id)
+        if coarse is None or len(plan.successor_specs) != 2:
+            raise V4_5ArtifactError("adaptive assessment predecessor is missing")
+        coarse_spec = coarse.get("spec")
+        if not isinstance(coarse_spec, Mapping) or any(
+            coarse.get(name) != getattr(selection, name)
+            for name in (
+                "case_id",
+                "start_id",
+                "goal_id",
+                "mechanism_id",
+                "potential_id",
+                "policy_id",
+            )
+        ):
+            raise V4_5ArtifactError("adaptive assessment predecessor changed")
+        if (
+            coarse.get("terminal_code") != selection.terminal_code
+            or float(coarse_spec.get("dt", -1.0)) != selection.primary_dt
+        ):
+            raise V4_5ArtifactError("adaptive assessment trigger identity changed")
+        half = adaptive_by_id.get(plan.successor_specs[0].run_id)
+        quarter = adaptive_by_id.get(plan.successor_specs[1].run_id)
+        if half is None or quarter is None:
+            raise V4_5ArtifactError("adaptive assessment successor is missing")
+        assessment = assess_stored_flow_refinement_summaries(
+            coarse,
+            half,
+            quarter,
+            roundoff_floor=floor,
+            q_tolerance=q_limit,
+            x_normalized_tolerance=x_limit,
+        )
+        assessments.append(
+            {
+                **assessment,
+                "schema_version": POTENTIAL_FLOW_ADAPTIVE_REFINEMENT_SCHEMA,
+                "record_kind": "refinement_assessment",
+                "case_id": selection.case_id,
+                "start_id": selection.start_id,
+                "goal_id": selection.goal_id,
+                "mechanism_id": selection.mechanism_id,
+                "potential_id": selection.potential_id,
+                "policy_id": selection.policy_id,
+                "predecessor_run_id": selection.predecessor_run_id,
+                "reason_codes": list(selection.reason_codes),
+                "coordinate_pair_run_ids": list(selection.coordinate_pair_run_ids),
+                "trigger_diagnostics": dict(selection.trigger_diagnostics),
+            }
+        )
+    completed = _completed_inventory(root)
+    adaptive_inventory: list[dict[str, str]] = []
+    for shard_id in sorted(
+        shard_id for shard_id in shards if shard_id.startswith("adaptive::")
+    ):
+        digest = completed.get(shard_id)
+        if digest is None:
+            raise V4_5ArtifactError(
+                "adaptive report requires every declared trajectory shard"
+            )
+        adaptive_inventory.append(
+            {
+                "shard_id": shard_id,
+                "path": shards[shard_id],
+                "sha256": digest,
+            }
+        )
+    selection_digest = completed.get(_ADAPTIVE_SELECTION_SHARD_ID)
+    if selection_digest is None:
+        raise V4_5ArtifactError("adaptive report lacks its frozen selection")
+    classification_counts = Counter(str(row["classification"]) for row in assessments)
+    terminal_counts = Counter(
+        str(summary["terminal_code"]) for summary in adaptive_by_id.values()
+    )
+    header = {
+        "schema_version": POTENTIAL_FLOW_ADAPTIVE_REFINEMENT_SCHEMA,
+        "record_kind": "report_header",
+        "scope": "study",
+        "selection_shard": {
+            "shard_id": _ADAPTIVE_SELECTION_SHARD_ID,
+            "path": shards[_ADAPTIVE_SELECTION_SHARD_ID],
+            "sha256": selection_digest,
+        },
+        "adaptive_inventory": adaptive_inventory,
+        "primary_attempt_count": len(primary_summaries),
+        "selected_predecessor_count": len(plans),
+        "expected_adaptive_attempts": 2 * len(plans),
+        "observed_adaptive_attempts": len(adaptive_by_id),
+        "classification_counts": dict(sorted(classification_counts.items())),
+        "terminal_code_counts": dict(sorted(terminal_counts.items())),
+        "denominator_statement": (
+            "Outcome-selected adaptive refinements are numerical diagnostics and "
+            "are not pooled into fixed primary mechanism-effect denominators."
+        ),
+    }
+    return [header, *assessments]
+
+
+def _summary_role(summary: Mapping[str, Any]) -> str:
+    spec = summary.get("spec")
+    if not isinstance(spec, Mapping):
+        raise V4_5ArtifactError("paired readout summary lacks a run spec")
+    source = spec.get("source_identity")
+    if not isinstance(source, Mapping):
+        raise V4_5ArtifactError("paired readout summary lacks source identity")
+    role = source.get("run_kind")
+    if role not in {"primary", "retained_refinement"}:
+        raise V4_5ArtifactError("paired readout run kind is invalid")
+    return str(role)
+
+
+def _summary_metrics(summary: Mapping[str, Any]) -> dict[str, Any]:
+    metrics = summary.get("metrics")
+    if not isinstance(metrics, Mapping):
+        raise V4_5ArtifactError("paired readout summary lacks metrics")
+    return {
+        "run_id": str(summary["run_id"]),
+        "terminal_code": str(summary["terminal_code"]),
+        "final_t": float(summary["final_t"]),
+        "terminal_error": float(metrics["terminal_error"]),
+        "normalized_terminal_error": float(metrics["normalized_terminal_error"]),
+        "path_length_u": float(metrics["path_length_u"]),
+        "path_length_q": float(metrics["path_length_q"]),
+        "path_length_x": float(metrics["path_length_x"]),
+        "peak_rate_utilization": metrics["peak_rate_utilization"],
+        "potential_decrease": float(metrics["potential_decrease"]),
+        "potential_increase_count": int(metrics["potential_increase_count"]),
+        "max_coordinate_realization_residual": float(
+            metrics["max_coordinate_realization_residual"]
+        ),
+    }
+
+
+def _mechanism_pair_key(summary: Mapping[str, Any]) -> tuple[Any, ...]:
+    spec = summary["spec"]
+    if not isinstance(spec, Mapping):
+        raise V4_5ArtifactError("mechanism pair lacks a run spec")
+    return (
+        str(summary["case_id"]),
+        str(summary["start_id"]),
+        str(summary["goal_id"]),
+        str(summary["potential_id"]),
+        str(summary["policy_id"]),
+        float(spec["dt"]),
+        _summary_role(summary),
+    )
+
+
+def _coordinate_pair_key(summary: Mapping[str, Any]) -> tuple[Any, ...]:
+    spec = summary["spec"]
+    if not isinstance(spec, Mapping):
+        raise V4_5ArtifactError("coordinate pair lacks a run spec")
+    return (
+        str(summary["case_id"]),
+        str(summary["start_id"]),
+        str(summary["goal_id"]),
+        str(summary["mechanism_id"]),
+        str(summary["potential_id"]),
+        float(spec["dt"]),
+        _summary_role(summary),
+    )
+
+
+def _paired_readout_records(
+    summaries: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    mechanism_groups: dict[tuple[Any, ...], dict[str, Mapping[str, Any]]] = {}
+    coordinate_groups: dict[tuple[Any, ...], dict[str, Mapping[str, Any]]] = {}
+    for summary in summaries:
+        mechanism_id = str(summary["mechanism_id"])
+        if mechanism_id in {"fourbar", "span_matched_gearbox"}:
+            key = _mechanism_pair_key(summary)
+            arms = mechanism_groups.setdefault(key, {})
+            if mechanism_id in arms:
+                raise V4_5ArtifactError("duplicate mechanism-pair outcome")
+            arms[mechanism_id] = summary
+        policy_id = str(summary["policy_id"])
+        if policy_id in {"q_euclidean", "u_covariant_q_control"}:
+            key = _coordinate_pair_key(summary)
+            policies = coordinate_groups.setdefault(key, {})
+            if policy_id in policies:
+                raise V4_5ArtifactError("duplicate coordinate-control outcome")
+            policies[policy_id] = summary
+
+    records: list[dict[str, Any]] = []
+    for key, arms in sorted(mechanism_groups.items(), key=lambda item: str(item[0])):
+        if set(arms) != {"fourbar", "span_matched_gearbox"}:
+            raise V4_5ArtifactError(f"incomplete mechanism pair for {key}")
+        fourbar = arms["fourbar"]
+        gearbox = arms["span_matched_gearbox"]
+        left = _summary_metrics(fourbar)
+        right = _summary_metrics(gearbox)
+        common_success = (
+            left["terminal_code"] == "success" and right["terminal_code"] == "success"
+        )
+        differences = None
+        if common_success:
+            differences = {
+                name: float(left[name]) - float(right[name])
+                for name in (
+                    "final_t",
+                    "terminal_error",
+                    "normalized_terminal_error",
+                    "path_length_u",
+                    "path_length_q",
+                    "path_length_x",
+                    "potential_decrease",
+                )
+            }
+        records.append(
+            {
+                "schema_version": POTENTIAL_FLOW_PAIRED_READOUT_SCHEMA,
+                "record_kind": "mechanism_pair",
+                "case_id": key[0],
+                "start_id": key[1],
+                "goal_id": key[2],
+                "potential_id": key[3],
+                "policy_id": key[4],
+                "dt": key[5],
+                "run_kind": key[6],
+                "pair_status": (
+                    "common_success" if common_success else "paired_non_success"
+                ),
+                "common_success_denominator_eligible": common_success,
+                "fourbar": left,
+                "span_matched_gearbox": right,
+                "fourbar_minus_span_matched_gearbox": differences,
+            }
+        )
+
+    for key, policies in sorted(
+        coordinate_groups.items(), key=lambda item: str(item[0])
+    ):
+        if set(policies) != {"q_euclidean", "u_covariant_q_control"}:
+            raise V4_5ArtifactError(f"incomplete coordinate-control pair for {key}")
+        baseline = policies["q_euclidean"]
+        covariant = policies["u_covariant_q_control"]
+        baseline_metrics = _summary_metrics(baseline)
+        covariant_metrics = _summary_metrics(covariant)
+        spec = baseline["spec"]
+        if not isinstance(spec, Mapping):
+            raise V4_5ArtifactError("coordinate-control baseline spec is invalid")
+        length_scale = float(spec["length_scale"])
+        records.append(
+            {
+                "schema_version": POTENTIAL_FLOW_PAIRED_READOUT_SCHEMA,
+                "record_kind": "coordinate_control_pair",
+                "case_id": key[0],
+                "start_id": key[1],
+                "goal_id": key[2],
+                "mechanism_id": key[3],
+                "potential_id": key[4],
+                "dt": key[5],
+                "run_kind": key[6],
+                "both_success": (
+                    baseline_metrics["terminal_code"] == "success"
+                    and covariant_metrics["terminal_code"] == "success"
+                ),
+                "terminal_status_match": (
+                    baseline_metrics["terminal_code"]
+                    == covariant_metrics["terminal_code"]
+                ),
+                "q_euclidean": baseline_metrics,
+                "u_covariant_q_control": covariant_metrics,
+                "endpoint_q_discrepancy": _norm_difference(
+                    baseline["final_q"], covariant["final_q"]
+                ),
+                "endpoint_x_normalized_discrepancy": (
+                    _norm_difference(baseline["final_x"], covariant["final_x"])
+                    / length_scale
+                ),
+                "terminal_time_discrepancy": abs(
+                    float(baseline["final_t"]) - float(covariant["final_t"])
+                ),
+                "path_length_q_discrepancy": abs(
+                    float(baseline["metrics"]["path_length_q"])
+                    - float(covariant["metrics"]["path_length_q"])
+                ),
+                "path_length_x_discrepancy": abs(
+                    float(baseline["metrics"]["path_length_x"])
+                    - float(covariant["metrics"]["path_length_x"])
+                ),
+            }
+        )
+    return records
 
 
 def _aggregate_payloads(
@@ -1657,20 +2548,65 @@ def _aggregate_payloads(
     if len(field_ids) != expected_fields:
         raise V4_5ArtifactError("potential-flow field bank count changed")
 
-    summaries = _all_summaries(root, config=config, scope=scope, shards=shards)
+    fixed_summaries = _all_summaries(root, config=config, scope=scope, shards=shards)
+    adaptive_summaries = (
+        _stored_adaptive_summaries(root, config=config, shards=shards)
+        if scope == "study"
+        else []
+    )
+    expected_adaptive = 0
+    if scope == "study":
+        adaptive_selection = _read_json(
+            root / shards[_ADAPTIVE_SELECTION_SHARD_ID],
+            label="potential-flow adaptive selection",
+        )
+        if (
+            not isinstance(adaptive_selection, Mapping)
+            or adaptive_selection.get("schema_version")
+            != POTENTIAL_FLOW_ADAPTIVE_SELECTION_ARTIFACT_SCHEMA
+        ):
+            raise V4_5ArtifactError("potential-flow adaptive selection changed")
+        expected_adaptive = int(
+            adaptive_selection.get("expected_adaptive_attempts", -1)
+        )
+        if expected_adaptive != len(adaptive_summaries):
+            raise V4_5ArtifactError("potential-flow adaptive denominator changed")
+    summaries = [*fixed_summaries, *adaptive_summaries]
     run_ids = [str(item["run_id"]) for item in summaries]
     if len(set(run_ids)) != len(run_ids):
         raise V4_5ArtifactError("potential-flow package has duplicate run ids")
     terminal_codes = Counter(str(item["terminal_code"]) for item in summaries)
-    run_kinds = Counter(
-        str(item["spec"]["source_identity"]["run_kind"]) for item in summaries
+    fixed_run_kinds = Counter(
+        str(item["spec"]["source_identity"]["run_kind"]) for item in fixed_summaries
+    )
+    adaptive_run_kinds = Counter(
+        str(item["spec"]["source_identity"]["run_kind"]) for item in adaptive_summaries
     )
     expected_primary = expected_primary_trajectory_attempts(config, scope)
     expected_refinement = expected_retained_refinement_attempts(config, scope)
-    if run_kinds != Counter(
+    if fixed_run_kinds != Counter(
         {"primary": expected_primary, "retained_refinement": expected_refinement}
     ):
         raise V4_5ArtifactError("potential-flow primary/refinement counts changed")
+    if adaptive_run_kinds not in (
+        Counter(),
+        Counter({"adaptive_refinement": len(adaptive_summaries)}),
+    ):
+        raise V4_5ArtifactError("potential-flow adaptive run kinds changed")
+    paired_records = _paired_readout_records(fixed_summaries)
+    mechanism_pairs = [
+        item for item in paired_records if item["record_kind"] == "mechanism_pair"
+    ]
+    coordinate_pairs = [
+        item
+        for item in paired_records
+        if item["record_kind"] == "coordinate_control_pair"
+    ]
+    expected_pair_count = len(fixed_summaries) // 3
+    if len(fixed_summaries) % 3 or len(mechanism_pairs) != expected_pair_count:
+        raise V4_5ArtifactError("potential-flow mechanism-pair denominator changed")
+    if len(coordinate_pairs) != expected_pair_count:
+        raise V4_5ArtifactError("potential-flow coordinate-control denominator changed")
 
     aggregate: dict[str, Any] = {
         "schema_version": POTENTIAL_FLOW_AGGREGATE_SCHEMA,
@@ -1678,12 +2614,33 @@ def _aggregate_payloads(
         "n_field_rows": len(field_ids),
         "field_status_counts": dict(sorted(field_statuses.items())),
         "n_trajectory_attempts": len(summaries),
-        "n_primary_trajectory_attempts": run_kinds["primary"],
-        "n_retained_refinement_attempts": run_kinds["retained_refinement"],
+        "n_fixed_trajectory_attempts": len(fixed_summaries),
+        "n_primary_trajectory_attempts": fixed_run_kinds["primary"],
+        "n_retained_refinement_attempts": fixed_run_kinds["retained_refinement"],
+        "n_adaptive_refinement_attempts": len(adaptive_summaries),
         "terminal_code_counts": dict(sorted(terminal_codes.items())),
         "n_non_success_terminal_outcomes": (
             len(summaries) - terminal_codes.get("success", 0)
         ),
+        "paired_readout": {
+            "n_mechanism_pairs": len(mechanism_pairs),
+            "n_mechanism_common_success": sum(
+                bool(item["common_success_denominator_eligible"])
+                for item in mechanism_pairs
+            ),
+            "n_coordinate_control_pairs": len(coordinate_pairs),
+            "n_coordinate_terminal_status_match": sum(
+                bool(item["terminal_status_match"]) for item in coordinate_pairs
+            ),
+            "n_coordinate_both_success": sum(
+                bool(item["both_success"]) for item in coordinate_pairs
+            ),
+            "metric_contract": (
+                "mechanism differences are reported only on exact common-success "
+                "pairs; all paired non-success outcomes remain in the unconditional "
+                "denominator; coordinate-control discrepancies remain separate"
+            ),
+        },
         "retained_state_records": sum(
             int(item["retained_state_records"]) for item in summaries
         ),
@@ -1721,13 +2678,19 @@ def _aggregate_payloads(
         "observed_field_rows": len(field_ids),
         "unique_field_ids": len(field_ids),
         "expected_primary_trajectory_attempts": expected_primary,
-        "observed_primary_trajectory_attempts": run_kinds["primary"],
+        "observed_primary_trajectory_attempts": fixed_run_kinds["primary"],
         "expected_retained_refinement_attempts": expected_refinement,
-        "observed_retained_refinement_attempts": run_kinds["retained_refinement"],
+        "observed_retained_refinement_attempts": fixed_run_kinds["retained_refinement"],
+        "expected_adaptive_refinement_attempts": expected_adaptive,
+        "observed_adaptive_refinement_attempts": len(adaptive_summaries),
         "unique_run_ids": len(set(run_ids)),
         "all_terminal_outcomes_typed": len(summaries),
         "n_silent_drops": 0,
         "flattened_trajectory_transport": True,
+        "expected_mechanism_pairs": expected_pair_count,
+        "observed_mechanism_pairs": len(mechanism_pairs),
+        "expected_coordinate_control_pairs": expected_pair_count,
+        "observed_coordinate_control_pairs": len(coordinate_pairs),
         **production,
     }
     task_bank = potential_flow_task_bank(config, contract, scope=scope)
@@ -1736,6 +2699,7 @@ def _aggregate_payloads(
         "metadata::config": ("json", dict(config)),
         "metadata::contract": ("json", dict(contract)),
         "metadata::identity": ("json", production),
+        "metadata::paired": ("gzip", paired_records),
         "metadata::selection": ("json", selection),
         "metadata::source": (
             "json",
@@ -1752,7 +2716,7 @@ def _aggregate_payloads(
 
 
 def _stored_refinement_records(
-    root: Path, *, scope: str
+    root: Path, *, scope: str, config: Mapping[str, Any]
 ) -> tuple[Mapping[str, Any], ...]:
     if scope == "smoke":
         return ()
@@ -1767,7 +2731,20 @@ def _stored_refinement_records(
         not isinstance(item, Mapping) for item in records
     ):
         raise V4_5ArtifactError("potential-flow refinement records are invalid")
-    return tuple(item for item in records if isinstance(item, Mapping))
+    retained = tuple(item for item in records if isinstance(item, Mapping))
+    adaptive_rows = list(
+        _iter_gzip_records(
+            root / "adaptive_refinement.jsonl.gz",
+            max_records=1 + expected_primary_trajectory_attempts(config, "study"),
+        )
+    )
+    if not adaptive_rows or adaptive_rows[0].get("record_kind") != "report_header":
+        raise V4_5ArtifactError("adaptive refinement report header is missing")
+    if any(
+        row.get("record_kind") != "refinement_assessment" for row in adaptive_rows[1:]
+    ):
+        raise V4_5ArtifactError("adaptive refinement report record changed")
+    return (*retained, *adaptive_rows[1:])
 
 
 def _view_payloads(
@@ -1781,7 +2758,7 @@ def _view_payloads(
         build_potential_flow_view_shards,
     )
 
-    refinements = _stored_refinement_records(root, scope=scope)
+    refinements = _stored_refinement_records(root, scope=scope, config=config)
     case_payloads: dict[str, Mapping[str, Any]] = {}
     for case_id in flow_case_ids(config, scope):
         case_payloads[case_id] = build_case_view_payload(
@@ -1834,6 +2811,8 @@ def _readme_text(
         f"{aggregate['n_primary_trajectory_attempts']}\n"
         f"- retained refinements: "
         f"{aggregate['n_retained_refinement_attempts']}\n"
+        f"- adaptive numerical refinements: "
+        f"{aggregate['n_adaptive_refinement_attempts']}\n"
         f"- generation revision: `{identity.source_revision}`\n"
     )
 
@@ -2063,6 +3042,9 @@ def generate_potential_flow_package(
                 "n_retained_refinement_attempts": verified[
                     "n_retained_refinement_attempts"
                 ],
+                "n_adaptive_refinement_attempts": verified[
+                    "n_adaptive_refinement_attempts"
+                ],
             }
         inspection = _inspect_pending(
             destination,
@@ -2161,6 +3143,13 @@ def generate_potential_flow_package(
                 payload=report,
             )
             completed.add(_REFINEMENT_SHARD_ID)
+        retained_report = _read_json(
+            destination / shards[_REFINEMENT_SHARD_ID],
+            label="frozen retained refinement report",
+        )
+        if not isinstance(retained_report, Mapping):
+            raise V4_5ArtifactError("retained refinement report is invalid")
+        _assert_retained_refinement_gate(retained_report)
 
     for case_id in cases:
         shard_id = f"field::{case_id}"
@@ -2212,6 +3201,113 @@ def generate_potential_flow_package(
             if on_shard_complete is not None:
                 on_shard_complete(shard_id, count)
 
+    adaptive_plans: tuple[AdaptiveFlowRefinementPlan, ...] = ()
+    if scope == "study":
+        primary_summaries = _primary_summaries(
+            destination,
+            config=config,
+            shards=shards,
+        )
+        adaptive_plans, retained_by_predecessor = _adaptive_plans(
+            banks,
+            primary_summaries,
+            config=config,
+            contract=contract,
+        )
+        adaptive_selection = _adaptive_selection_payload(
+            destination,
+            adaptive_plans,
+            config=config,
+            contract=contract,
+            shards=shards,
+            identity=identity,
+            mission_id=mission_id,
+        )
+        adaptive_ids = {
+            shard_id for shard_id in shards if shard_id.startswith("adaptive::")
+        }
+        if _ADAPTIVE_SELECTION_SHARD_ID not in completed:
+            if adaptive_ids & completed:
+                raise V4_5ArtifactError(
+                    "adaptive trajectories precede the frozen selection"
+                )
+            _write_declared_shard(
+                destination,
+                shard_id=_ADAPTIVE_SELECTION_SHARD_ID,
+                relative=shards[_ADAPTIVE_SELECTION_SHARD_ID],
+                kind="compact_json",
+                payload=adaptive_selection,
+            )
+            completed.add(_ADAPTIVE_SELECTION_SHARD_ID)
+        elif not _metadata_matches(
+            destination / shards[_ADAPTIVE_SELECTION_SHARD_ID],
+            kind="compact_json",
+            payload=adaptive_selection,
+        ):
+            raise V4_5ArtifactError(
+                "frozen adaptive selection disagrees with the primary bank"
+            )
+
+        for case_id in cases:
+            for mechanism_id in mechanisms:
+                for potential_id in potential_ids(config):
+                    for policy_id in policy_ids(config):
+                        shard_id = _adaptive_shard_id(
+                            case_id=case_id,
+                            mechanism_id=mechanism_id,
+                            potential_id=potential_id,
+                            policy_id=policy_id,
+                        )
+                        if shard_id in completed:
+                            continue
+                        if live_arms is None:
+                            live_arms = resolve_potential_flow_arms(cases)
+                        relative = shards[shard_id]
+                        temp = _record_pending(destination, shard_id, relative)
+                        count = _write_gzip_records(
+                            destination / relative,
+                            _adaptive_trajectory_records(
+                                adaptive_plans,
+                                retained_by_predecessor,
+                                live_arms,
+                                case_id=case_id,
+                                mechanism_id=mechanism_id,
+                                potential_id=potential_id,
+                                policy_id=policy_id,
+                            ),
+                            temp_path=temp,
+                        )
+                        _record_completed(destination, shard_id, relative)
+                        completed.add(shard_id)
+                        if on_shard_complete is not None:
+                            on_shard_complete(shard_id, count)
+
+        adaptive_report = _adaptive_refinement_records(
+            destination,
+            adaptive_plans,
+            primary_summaries,
+            config=config,
+            contract=contract,
+            shards=shards,
+        )
+        if _ADAPTIVE_REFINEMENT_SHARD_ID not in completed:
+            _write_declared_shard(
+                destination,
+                shard_id=_ADAPTIVE_REFINEMENT_SHARD_ID,
+                relative=shards[_ADAPTIVE_REFINEMENT_SHARD_ID],
+                kind="gzip",
+                payload=adaptive_report,
+            )
+            completed.add(_ADAPTIVE_REFINEMENT_SHARD_ID)
+        elif not _metadata_matches(
+            destination / shards[_ADAPTIVE_REFINEMENT_SHARD_ID],
+            kind="gzip",
+            payload=adaptive_report,
+        ):
+            raise V4_5ArtifactError(
+                "frozen adaptive refinement report disagrees with trajectories"
+            )
+
     view_ids = set(_view_shards(config, scope=scope))
     missing_views = view_ids - completed
     if missing_views:
@@ -2236,7 +3332,13 @@ def generate_potential_flow_package(
     metadata_ids = {
         shard_id
         for shard_id in shards
-        if shard_id.startswith("metadata::") and shard_id != _REFINEMENT_SHARD_ID
+        if shard_id.startswith("metadata::")
+        and shard_id
+        not in {
+            _REFINEMENT_SHARD_ID,
+            _ADAPTIVE_SELECTION_SHARD_ID,
+            _ADAPTIVE_REFINEMENT_SHARD_ID,
+        }
     }
     missing_metadata = metadata_ids - completed
     if missing_metadata:
@@ -2310,6 +3412,9 @@ def generate_potential_flow_package(
         "n_retained_refinement_attempts": int(
             aggregate["n_retained_refinement_attempts"]
         ),
+        "n_adaptive_refinement_attempts": int(
+            aggregate["n_adaptive_refinement_attempts"]
+        ),
         "resume_ledger_status": "superseded_by_atomic_manifest",
         "n_files": len(inventory),
         "files": inventory,
@@ -2326,6 +3431,7 @@ def generate_potential_flow_package(
         "n_field_rows": manifest["n_field_rows"],
         "n_primary_trajectory_attempts": manifest["n_primary_trajectory_attempts"],
         "n_retained_refinement_attempts": manifest["n_retained_refinement_attempts"],
+        "n_adaptive_refinement_attempts": manifest["n_adaptive_refinement_attempts"],
     }
 
 
@@ -2334,8 +3440,11 @@ __all__ = [
     "MAX_POTENTIAL_FLOW_METADATA_BYTES",
     "MAX_POTENTIAL_FLOW_PACKAGE_ENTRIES",
     "MAX_POTENTIAL_FLOW_SHARD_BYTES",
+    "POTENTIAL_FLOW_ADAPTIVE_REFINEMENT_SCHEMA",
+    "POTENTIAL_FLOW_ADAPTIVE_SELECTION_ARTIFACT_SCHEMA",
     "POTENTIAL_FLOW_AGGREGATE_SCHEMA",
     "POTENTIAL_FLOW_MANIFEST_SCHEMA",
+    "POTENTIAL_FLOW_PAIRED_READOUT_SCHEMA",
     "POTENTIAL_FLOW_PACKAGE_SCHEMA",
     "POTENTIAL_FLOW_REFINEMENT_SCHEMA",
     "POTENTIAL_FLOW_TASK_BANK_SCHEMA",

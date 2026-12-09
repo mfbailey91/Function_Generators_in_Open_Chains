@@ -36,12 +36,8 @@ def test_phi_x_matches_constant_linear_gradient() -> None:
     result = evaluate_phi_x(x, c, goal, length_scale=length)
     expected = c.T @ (x - goal) / length**2
     np.testing.assert_allclose(result.gradient_q, expected, rtol=0.0, atol=1e-15)
-    assert result.value == pytest.approx(
-        np.dot(x - goal, x - goal) / (2.0 * length**2)
-    )
-    assert result.normalized_error == pytest.approx(
-        np.linalg.norm(x - goal) / length
-    )
+    assert result.value == pytest.approx(np.dot(x - goal, x - goal) / (2.0 * length**2))
+    assert result.normalized_error == pytest.approx(np.linalg.norm(x - goal) / length)
 
 
 @pytest.mark.parametrize("potential_id", ["phi_q", "phi_x"])
@@ -68,12 +64,8 @@ def test_potential_gradients_pass_centered_finite_differences(
         direction[index] = step
         plus = linear_snapshot(q + direction, a, c)
         minus = linear_snapshot(q - direction, a, c)
-        plus_value = evaluate_potential(
-            plus, potential_id, q_goal, x_goal, 2.0
-        ).value
-        minus_value = evaluate_potential(
-            minus, potential_id, q_goal, x_goal, 2.0
-        ).value
+        plus_value = evaluate_potential(plus, potential_id, q_goal, x_goal, 2.0).value
+        minus_value = evaluate_potential(minus, potential_id, q_goal, x_goal, 2.0).value
         numerical[index] = (plus_value - minus_value) / (2.0 * step)
     np.testing.assert_allclose(
         evaluated.gradient_q,

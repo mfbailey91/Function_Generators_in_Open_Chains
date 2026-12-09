@@ -82,13 +82,10 @@ def test_anisotropic_u_flow_refines_toward_matrix_exponential() -> None:
         results.append(run_potential_flow(plant, spec))
     mobility = a @ a.T
     eigenvalues, eigenvectors = np.linalg.eigh(mobility)
-    exponential = (
-        eigenvectors @ np.diag(np.exp(-eigenvalues)) @ eigenvectors.T
-    )
+    exponential = eigenvectors @ np.diag(np.exp(-eigenvalues)) @ eigenvectors.T
     exact = exponential @ np.asarray(results[0].spec.start_q)
     errors = [
-        float(np.linalg.norm(np.asarray(result.final_q) - exact))
-        for result in results
+        float(np.linalg.norm(np.asarray(result.final_q) - exact)) for result in results
     ]
     assert errors[2] < errors[1] < errors[0]
     report = assess_flow_refinement(
@@ -198,9 +195,7 @@ def test_regular_q_and_covariant_coordinate_controls_agree() -> None:
     report = assess_coordinate_control_discrepancy(q_result, covariant)
     assert report["terminal_status_match"] is True
     assert report["endpoint_q_discrepancy"] == pytest.approx(0.0, abs=4e-15)
-    assert report["endpoint_x_normalized_discrepancy"] == pytest.approx(
-        0.0, abs=4e-15
-    )
+    assert report["endpoint_x_normalized_discrepancy"] == pytest.approx(0.0, abs=4e-15)
 
 
 def test_coordinate_control_comparison_rejects_wrong_policy_roles() -> None:

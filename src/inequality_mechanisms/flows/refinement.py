@@ -58,8 +58,7 @@ def _same_contract(left: FlowRunSpec, right: FlowRunSpec) -> bool:
         and left.actuator_weight == right.actuator_weight
         and left.rate_limits == right.rate_limits
         and left.success_tolerance == right.success_tolerance
-        and left.stationary_gradient_tolerance
-        == right.stationary_gradient_tolerance
+        and left.stationary_gradient_tolerance == right.stationary_gradient_tolerance
         and left.stall_window == right.stall_window
         and left.stall_relative_tolerance == right.stall_relative_tolerance
         and left.state_match_tolerance == right.state_match_tolerance
@@ -117,12 +116,8 @@ class FlowRefinementAssessment:
             "x_successive_error_ratio": self.x_successive_error_ratio,
             "terminal_time_coarse_half": self.terminal_time_coarse_half,
             "terminal_time_half_quarter": self.terminal_time_half_quarter,
-            "path_differences_coarse_half": list(
-                self.path_differences_coarse_half
-            ),
-            "path_differences_half_quarter": list(
-                self.path_differences_half_quarter
-            ),
+            "path_differences_coarse_half": list(self.path_differences_coarse_half),
+            "path_differences_half_quarter": list(self.path_differences_half_quarter),
             "potential_increase_counts": list(self.potential_increase_counts),
             "max_realization_residuals": list(self.max_realization_residuals),
             "successive_q_discrepancy_decreased": (
@@ -193,10 +188,9 @@ def assess_flow_refinement(
     x_decreased = x_hq <= x_ch + roundoff_floor
     q_within = q_hq <= q_tolerance
     x_within = x_hq <= x_normalized_tolerance
-    first_order_pass = (
-        _first_order_metric_pass(q_ch, q_hq, q_ratio, roundoff_floor)
-        and _first_order_metric_pass(x_ch, x_hq, x_ratio, roundoff_floor)
-    )
+    first_order_pass = _first_order_metric_pass(
+        q_ch, q_hq, q_ratio, roundoff_floor
+    ) and _first_order_metric_pass(x_ch, x_hq, x_ratio, roundoff_floor)
     if event_sensitive:
         retained_pass: bool | None = None
         classification = "event_sensitive"

@@ -176,7 +176,7 @@ def evaluate_flow_policy(
                 status=POLICY_STATUS_COVARIANCE_UNAVAILABLE,
             )
         try:
-            u_dot = np.linalg.solve(j_g, -k * h)
+            u_dot = np.asarray(np.linalg.solve(j_g, -k * h), dtype=np.float64)
         except np.linalg.LinAlgError:
             return _unavailable(
                 snapshot,
@@ -190,9 +190,7 @@ def evaluate_flow_policy(
     x_dot = pushforward_vector(j_f, q_dot)
     derivative = float(np.dot(h, q_dot))
     utilization = (
-        None
-        if u_dot is None
-        else float(np.max(np.abs(u_dot) / limits, initial=0.0))
+        None if u_dot is None else float(np.max(np.abs(u_dot) / limits, initial=0.0))
     )
     u_tuple = None if u_dot is None else tuple(float(value) for value in u_dot)
     coordinate_tuple = tuple(float(value) for value in coordinate_rate)

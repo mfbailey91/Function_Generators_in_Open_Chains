@@ -69,9 +69,7 @@ TERMINAL_CODES = (
 )
 
 PotentialId: TypeAlias = Literal["phi_q", "phi_x"]
-PolicyId: TypeAlias = Literal[
-    "q_euclidean", "u_euclidean", "u_covariant_q_control"
-]
+PolicyId: TypeAlias = Literal["q_euclidean", "u_euclidean", "u_covariant_q_control"]
 IntegrationCoordinate: TypeAlias = Literal["q", "u"]
 Vector: TypeAlias = tuple[float, ...]
 Matrix: TypeAlias = tuple[tuple[float, ...], ...]
@@ -220,17 +218,19 @@ class FlowPolicyEvaluation:
         ):
             scalar_value = cast(float | None, getattr(self, name))
             if scalar_value is not None:
-                object.__setattr__(
-                    self, name, finite_scalar(scalar_value, name=name)
-                )
+                object.__setattr__(self, name, finite_scalar(scalar_value, name=name))
 
     @property
     def available(self) -> bool:
         """Whether the declared policy produced an integration command."""
-        return self.status in (
-            POLICY_STATUS_AVAILABLE,
-            POLICY_STATUS_ACTUATOR_RATE_UNAVAILABLE,
-        ) and self.raw_coordinate_rate is not None
+        return (
+            self.status
+            in (
+                POLICY_STATUS_AVAILABLE,
+                POLICY_STATUS_ACTUATOR_RATE_UNAVAILABLE,
+            )
+            and self.raw_coordinate_rate is not None
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -248,9 +248,7 @@ class FlowPolicyEvaluation:
             "q_dot": _optional_vector(self.q_dot),
             "x_dot": _optional_vector(self.x_dot),
             "applied_scale": self.applied_scale,
-            "peak_rate_utilization": _optional_float(
-                self.peak_rate_utilization
-            ),
+            "peak_rate_utilization": _optional_float(self.peak_rate_utilization),
             "potential_derivative": _optional_float(self.potential_derivative),
             "predicted_potential_derivative": _optional_float(
                 self.predicted_potential_derivative
@@ -445,9 +443,7 @@ class FlowState:
             "q": list(self.q),
             "x": list(self.x),
             "potential": self.potential.to_dict(),
-            "coordinate_realization_residual": (
-                self.coordinate_realization_residual
-            ),
+            "coordinate_realization_residual": (self.coordinate_realization_residual),
         }
 
 
@@ -654,9 +650,7 @@ class FlowMetrics:
             "path_length_u": self.path_length_u,
             "path_length_q": self.path_length_q,
             "path_length_x": self.path_length_x,
-            "peak_rate_utilization": _optional_float(
-                self.peak_rate_utilization
-            ),
+            "peak_rate_utilization": _optional_float(self.peak_rate_utilization),
             "initial_coordinate_command_jump": _optional_float(
                 self.initial_coordinate_command_jump
             ),

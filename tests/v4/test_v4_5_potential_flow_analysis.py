@@ -9,6 +9,7 @@ import pytest
 from inequality_mechanisms.analysis.v4.potential_flow import (
     PotentialFlowAnalysisError,
     assess_retained_refinements,
+    assess_stored_flow_refinement_summaries,
     pair_coordinate_control_outcomes,
     pair_mechanism_flow_outcomes,
     successful_pair_denominator,
@@ -120,6 +121,10 @@ def test_retained_refinement_requires_complete_three_timestep_group(
             coarse.spec,
             run_id=f"{coarse.spec.run_id}-dt-{dt:g}",
             dt=dt,
+            source_identity={
+                **dict(coarse.spec.source_identity),
+                "run_kind": "retained_refinement",
+            },
         )
         refined.append(
             run_retained_potential_flow(live[spec.mechanism_id], retained, spec)
@@ -129,8 +134,69 @@ def test_retained_refinement_requires_complete_three_timestep_group(
     assert rows[0]["classification"] == "converged"
     assert rows[0]["terminal_codes"] == ["success", "success", "success"]
 
+    summaries = [
+        result.to_dict(include_states=False, include_steps=False) for result in refined
+    ]
+    stored = assess_stored_flow_refinement_summaries(*summaries)
+    identity_keys = {
+        "case_id",
+        "start_id",
+        "goal_id",
+        "mechanism_id",
+        "potential_id",
+        "policy_id",
+    }
+    assert stored == {
+        key: value for key, value in rows[0].items() if key not in identity_keys
+    }
+
     with pytest.raises(PotentialFlowAnalysisError, match="partial"):
         assess_retained_refinements(tuple(refined[:2]))
+
+
+def test_stored_refinement_accepts_bound_adaptive_provenance_and_rejects_drift(
+    retained_controls,
+) -> None:
+    _config, _contract, _banks, live, selected = retained_controls
+    retained, coarse = selected[("identity_on_shared_q", "q_euclidean")]
+    refined = [coarse]
+    for dt in (0.005, 0.0025):
+        source = {
+            **dict(coarse.spec.source_identity),
+            "run_kind": "adaptive_refinement",
+            "predecessor_run_id": coarse.spec.run_id,
+            "adaptive_reason_codes": ["primary_numerical_failure"],
+            "adaptive_coordinate_pair_run_ids": [],
+            "adaptive_selection_schema": ("v4.5.potential_flow.adaptive_selection.v1"),
+        }
+        spec = replace(
+            coarse.spec,
+            run_id=f"adaptive-{dt:g}",
+            dt=dt,
+            source_identity=source,
+        )
+        refined.append(
+            run_retained_potential_flow(live[spec.mechanism_id], retained, spec)
+        )
+    summaries = [
+        result.to_dict(include_states=False, include_steps=False) for result in refined
+    ]
+    report = assess_stored_flow_refinement_summaries(*summaries)
+    assert report["classification"] == "converged"
+    assert report["run_ids"] == [
+        coarse.spec.run_id,
+        "adaptive-0.005",
+        "adaptive-0.0025",
+    ]
+
+    changed = dict(summaries[1])
+    changed_spec = dict(changed["spec"])
+    changed_source = dict(changed_spec["source_identity"])
+    changed_source["source_revision"] = "fabricated"
+    changed_spec["source_identity"] = changed_source
+    changed["spec"] = changed_spec
+    with pytest.raises(PotentialFlowAnalysisError, match="scientific contract"):
+        assess_stored_flow_refinement_summaries(summaries[0], changed, summaries[2])
 
 
 def test_field_summary_counts_statuses_and_rejects_duplicates(

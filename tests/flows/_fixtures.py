@@ -66,20 +66,14 @@ def linear_snapshot(
         rank_u_to_q=inherited,
         rank_q_to_x=rank_report(c_array),
         rank_u_to_x=rank_report(j_xu),
-        actuator_weight=tuple(
-            tuple(float(value) for value in row) for row in weight
-        ),
+        actuator_weight=tuple(tuple(float(value) for value in row) for row in weight),
         actuator_metric_on_q=(
             None
             if metric is None
             else tuple(tuple(float(value) for value in row) for row in metric)
         ),
-        mobility_on_q=tuple(
-            tuple(float(value) for value in row) for row in mobility_q
-        ),
-        mobility_on_x=tuple(
-            tuple(float(value) for value in row) for row in mobility_x
-        ),
+        mobility_on_q=tuple(tuple(float(value) for value in row) for row in mobility_q),
+        mobility_on_x=tuple(tuple(float(value) for value in row) for row in mobility_x),
         metric_status=metric_status,
         provenance={"fixture": "linear_flow"},
     )

@@ -102,9 +102,7 @@ def _start_values(spec: FlowRunSpec) -> tuple[float, float, float]:
             np.linalg.norm(np.asarray(spec.start_q) - np.asarray(spec.q_goal))
         )
         return 0.5 * error * error, error, error
-    error = float(
-        np.linalg.norm(np.asarray(spec.start_x) - np.asarray(spec.x_goal))
-    )
+    error = float(np.linalg.norm(np.asarray(spec.start_x) - np.asarray(spec.x_goal)))
     normalized = error / spec.length_scale
     return 0.5 * normalized * normalized, error, normalized
 

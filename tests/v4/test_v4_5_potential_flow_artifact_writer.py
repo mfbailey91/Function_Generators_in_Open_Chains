@@ -6,6 +6,7 @@ import gzip
 import inspect
 import json
 from dataclasses import replace
+from itertools import chain
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,11 @@ from inequality_mechanisms.audits.v4_production_guard import (
     sha256_file,
 )
 from inequality_mechanisms.experiments.v4 import potential_flow_artifact as artifact
+from inequality_mechanisms.experiments.v4.potential_flow import (
+    POTENTIAL_FLOW_ADAPTIVE_SELECTION_SCHEMA,
+    AdaptiveFlowRefinementPlan,
+    AdaptiveFlowSelection,
+)
 from inequality_mechanisms.experiments.v4.potential_flow_contract import (
     POTENTIAL_FLOW_SMOKE_ROOT,
     POTENTIAL_FLOW_STUDY_ROOT,
@@ -40,20 +46,39 @@ def test_task_bank_and_shard_topology_are_exact_and_outcome_independent() -> Non
     assert study["expected_primary_trajectory_attempts"] == 2_754
     assert study["expected_retained_refinement_attempts"] == 612
     assert study["refinement"]["start_grid_index"] == [8, 24]
+    assert study["storage_bounds"]["max_adaptive_attempts_per_shard"] == 18
 
     smoke_shards = artifact.expected_potential_flow_shards(config, scope="smoke")
     study_shards = artifact.expected_potential_flow_shards(config, scope="study")
-    assert len(smoke_shards) == 38
-    assert len(study_shards) == 168
+    assert len(smoke_shards) == 28 + len(artifact._view_shards(config, scope="smoke"))
+    assert len(study_shards) == 440 + len(artifact._view_shards(config, scope="study"))
     assert sum(key.startswith("field::") for key in study_shards) == 17
     assert sum(key.startswith("primary::") for key in study_shards) == 51
     assert sum(key.startswith("calibration::") for key in study_shards) == 51
+    assert sum(key.startswith("adaptive::") for key in study_shards) == 306
     assert "metadata::refinement" not in smoke_shards
     assert study_shards["metadata::refinement"] == "refinement.json"
+    assert study_shards["metadata::paired"] == "paired_readout.jsonl.gz"
+    assert study_shards["metadata::adaptive_selection"] == ("adaptive_selection.json")
+    assert study_shards["metadata::adaptive_refinement"] == (
+        "adaptive_refinement.jsonl.gz"
+    )
+    assert study_shards[
+        "adaptive::span_j1_095_j2_095::fourbar::phi_q::q_euclidean"
+    ] == (
+        "cases/span_j1_095_j2_095/mechanisms/fourbar/adaptive/"
+        "phi_q/q_euclidean.jsonl.gz"
+    )
     assert study_shards["view::asset::css"] == ("views/assets/potential_flow.css")
     first_case = config["study"]["case_ids"][0]
-    assert study_shards[f"view::case::{first_case}::payload"] == (
-        f"views/cases/{first_case}/payload.json"
+    assert study_shards[f"view::case::{first_case}::fields"] == (
+        f"views/cases/{first_case}/fields.json"
+    )
+    assert study_shards[f"view::case::{first_case}::trajectories"] == (
+        f"views/cases/{first_case}/trajectories.json"
+    )
+    assert study_shards[f"view::case::{first_case}::inspector"] == (
+        f"views/cases/{first_case}/inspector.json"
     )
     assert study_shards["final::manifest"] == "manifest.json"
 
@@ -186,6 +211,12 @@ def test_gzip_records_are_deterministic_bounded_and_never_overwritten(
         artifact._write_gzip_records(compressed, records, max_bytes=1)
     assert not compressed.exists()
 
+    empty = tmp_path / "empty.jsonl.gz"
+    assert artifact._write_gzip_records(empty, ()) == 0
+    assert list(artifact._iter_gzip_records(empty, max_records=0)) == []
+    with pytest.raises(artifact.V4_5ArtifactError, match="record-count ceiling"):
+        list(artifact._iter_gzip_records(left, max_records=0))
+
 
 def test_bounded_reader_rejects_blank_truncation_and_record_bombs(
     tmp_path: Path,
@@ -213,6 +244,234 @@ def test_bounded_reader_rejects_blank_truncation_and_record_bombs(
         stream.write("{}\n{}\n")
     with pytest.raises(artifact.V4_5ArtifactError, match="record-count ceiling"):
         list(artifact._iter_gzip_records(too_many, max_records=1))
+
+
+def test_refinement_gate_allows_event_sensitivity_but_blocks_divergence() -> None:
+    artifact._assert_retained_refinement_gate(
+        {
+            "expected_groups": 3,
+            "observed_groups": 3,
+            "classification_counts": {"converged": 2, "event_sensitive": 1},
+        }
+    )
+    with pytest.raises(
+        artifact.V4_5ArtifactError,
+        match="primary study bank was not started",
+    ):
+        artifact._assert_retained_refinement_gate(
+            {
+                "expected_groups": 3,
+                "observed_groups": 3,
+                "classification_counts": {
+                    "converged": 1,
+                    "event_sensitive": 1,
+                    "refinement_diverged": 1,
+                },
+            }
+        )
+    with pytest.raises(artifact.V4_5ArtifactError, match="coverage changed"):
+        artifact._assert_retained_refinement_gate(
+            {
+                "expected_groups": 3,
+                "observed_groups": 3,
+                "classification_counts": {"converged": 2},
+            }
+        )
+
+
+def _paired_summary(
+    mechanism_id: str,
+    policy_id: str,
+    *,
+    terminal_code: str = "success",
+) -> dict[str, object]:
+    run_id = f"{mechanism_id}-{policy_id}"
+    return {
+        "run_id": run_id,
+        "case_id": "case-a",
+        "mechanism_id": mechanism_id,
+        "start_id": "start-a",
+        "goal_id": "goal-a",
+        "potential_id": "phi_q",
+        "policy_id": policy_id,
+        "terminal_code": terminal_code,
+        "final_t": 1.0,
+        "final_q": [0.1, 0.2],
+        "final_x": [0.3, 0.4],
+        "spec": {
+            "dt": 0.01,
+            "length_scale": 2.0,
+            "source_identity": {"run_kind": "primary"},
+        },
+        "metrics": {
+            "terminal_error": 0.1,
+            "normalized_terminal_error": 0.05,
+            "path_length_u": 1.0,
+            "path_length_q": 2.0,
+            "path_length_x": 3.0,
+            "peak_rate_utilization": 0.5,
+            "potential_decrease": 0.25,
+            "potential_increase_count": 0,
+            "max_coordinate_realization_residual": 1e-15,
+        },
+    }
+
+
+def test_paired_readout_keeps_non_success_and_separates_coordinate_control() -> None:
+    mechanisms = (
+        "fourbar",
+        "span_matched_gearbox",
+        "identity_on_shared_q",
+    )
+    policies = ("q_euclidean", "u_euclidean", "u_covariant_q_control")
+    summaries = [
+        _paired_summary(
+            mechanism,
+            policy,
+            terminal_code=(
+                "timeout"
+                if mechanism == "span_matched_gearbox" and policy == "u_euclidean"
+                else "success"
+            ),
+        )
+        for mechanism in mechanisms
+        for policy in policies
+    ]
+    records = artifact._paired_readout_records(summaries)
+    mechanism_pairs = [row for row in records if row["record_kind"] == "mechanism_pair"]
+    coordinate_pairs = [
+        row for row in records if row["record_kind"] == "coordinate_control_pair"
+    ]
+    assert len(mechanism_pairs) == 3
+    assert len(coordinate_pairs) == 3
+    failed_pair = next(
+        row for row in mechanism_pairs if row["policy_id"] == "u_euclidean"
+    )
+    assert failed_pair["pair_status"] == "paired_non_success"
+    assert failed_pair["common_success_denominator_eligible"] is False
+    assert failed_pair["fourbar_minus_span_matched_gearbox"] is None
+    assert all(row["terminal_status_match"] for row in coordinate_pairs)
+    assert all(row["endpoint_q_discrepancy"] == 0.0 for row in coordinate_pairs)
+
+
+def test_adaptive_partition_transport_and_report_are_exact(tmp_path: Path) -> None:
+    config = load_potential_flow_experiment()
+    contract = load_potential_flow_contract()
+    base_spec = make_spec(
+        IDENTITY_PLANT,
+        policy_id="q_euclidean",
+        dt=0.01,
+        horizon=0.02,
+        success_tolerance=1e-30,
+        run_id="primary-adaptive-source",
+    )
+    base_spec = replace(
+        base_spec,
+        mechanism_id="fourbar",
+        arm_id="fourbar",
+        source_identity={
+            "run_kind": "primary",
+            "sample_grid_index": [8, 8],
+        },
+    )
+    primary = run_potential_flow(IDENTITY_PLANT, base_spec)
+    selection = AdaptiveFlowSelection(
+        predecessor_run_id=base_spec.run_id,
+        case_id=base_spec.case_id,
+        start_id=base_spec.start_id,
+        goal_id=base_spec.goal_id,
+        mechanism_id=base_spec.mechanism_id,
+        potential_id=base_spec.potential_id,
+        policy_id=base_spec.policy_id,
+        primary_dt=base_spec.dt,
+        terminal_code=primary.terminal_code,
+        reason_codes=("primary_numerical_failure",),
+        coordinate_pair_run_ids=(),
+        trigger_diagnostics={"numerical_failure_terminal_code": primary.terminal_code},
+    )
+    successors = tuple(
+        replace(
+            base_spec,
+            run_id=f"adaptive-{dt}",
+            dt=dt,
+            source_identity={
+                **dict(base_spec.source_identity),
+                "run_kind": "adaptive_refinement",
+                "predecessor_run_id": base_spec.run_id,
+                "adaptive_reason_codes": list(selection.reason_codes),
+                "adaptive_coordinate_pair_run_ids": [],
+                "adaptive_selection_schema": (POTENTIAL_FLOW_ADAPTIVE_SELECTION_SCHEMA),
+            },
+        )
+        for dt in (0.005, 0.0025)
+    )
+    plan = AdaptiveFlowRefinementPlan(
+        selection=selection,
+        successor_specs=successors,
+    )
+    adaptive_results = tuple(
+        run_potential_flow(IDENTITY_PLANT, spec) for spec in successors
+    )
+    shard_id = artifact._adaptive_shard_id(
+        case_id=base_spec.case_id,
+        mechanism_id=base_spec.mechanism_id,
+        potential_id=base_spec.potential_id,
+        policy_id=base_spec.policy_id,
+    )
+    shards = {
+        shard_id: "adaptive.jsonl.gz",
+        artifact._ADAPTIVE_SELECTION_SHARD_ID: "adaptive_selection.json",
+    }
+    identity = ProductionIdentity(
+        source_revision="a" * 40,
+        config_digest="b" * 64,
+        bank_digest="c" * 64,
+        task_digest="d" * 64,
+        campaign_id="v4_5_adaptive_test",
+    )
+    artifact._write_json_shard(
+        tmp_path / RESUME_LEDGER_NAME,
+        artifact._new_resume_payload(
+            mission_id="adaptive-test",
+            registered_root="results/v4_review/v4_5_potential_flow",
+            identity=identity,
+            shards=shards,
+        ),
+    )
+    artifact._write_declared_shard(
+        tmp_path,
+        shard_id=artifact._ADAPTIVE_SELECTION_SHARD_ID,
+        relative=shards[artifact._ADAPTIVE_SELECTION_SHARD_ID],
+        kind="compact_json",
+        payload={"plans": [plan.to_dict()]},
+    )
+    artifact._write_declared_shard(
+        tmp_path,
+        shard_id=shard_id,
+        relative=shards[shard_id],
+        kind="gzip",
+        payload=chain.from_iterable(
+            artifact.trajectory_records(result) for result in adaptive_results
+        ),
+    )
+    records = artifact._adaptive_refinement_records(
+        tmp_path,
+        (plan,),
+        (primary.to_dict(include_states=False, include_steps=False),),
+        config=config,
+        contract=contract,
+        shards=shards,
+    )
+    assert records[0]["record_kind"] == "report_header"
+    assert records[0]["expected_adaptive_attempts"] == 2
+    assert records[0]["observed_adaptive_attempts"] == 2
+    assert records[1]["record_kind"] == "refinement_assessment"
+    assert records[1]["predecessor_run_id"] == base_spec.run_id
+    assert records[1]["reason_codes"] == ["primary_numerical_failure"]
+    assert records[1]["run_ids"] == [
+        base_spec.run_id,
+        *(spec.run_id for spec in successors),
+    ]
 
 
 def test_resume_journal_records_pending_intent_and_completed_hash(

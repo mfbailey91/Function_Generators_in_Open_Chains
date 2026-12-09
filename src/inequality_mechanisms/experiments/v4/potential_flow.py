@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import math
+from collections import defaultdict
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 import numpy as np
@@ -34,6 +35,9 @@ from inequality_mechanisms.experiments.v4.intrinsic_static_wrench_config import 
     FROZEN_MECHANISM_IDS,
 )
 from inequality_mechanisms.experiments.v4.potential_flow_contract import (
+    ADAPTIVE_EVENT_SENSITIVE_CODES,
+    ADAPTIVE_NUMERICAL_FAILURE_CODES,
+    ADAPTIVE_RUN_KIND,
     expected_field_rows,
     expected_primary_trajectory_attempts,
     expected_retained_refinement_attempts,
@@ -61,7 +65,14 @@ from inequality_mechanisms.flows.integration import (
 from inequality_mechanisms.flows.policies import evaluate_flow_policy
 from inequality_mechanisms.flows.potentials import evaluate_potential
 from inequality_mechanisms.flows.records import (
+    POLICY_Q_EUCLIDEAN,
     POLICY_STATUS_SNAPSHOT_INVALID,
+    POLICY_U_COVARIANT_Q_CONTROL,
+    TERMINAL_CODES,
+    TERMINAL_DOMAIN_BOUNDARY_EXIT,
+    TERMINAL_INTEGRATION_NONFINITE,
+    TERMINAL_INVERSE_UNAVAILABLE,
+    TERMINAL_SNAPSHOT_INVALID,
     FlowPolicyEvaluation,
     FlowResult,
     FlowRunSpec,
@@ -79,10 +90,104 @@ POTENTIAL_FLOW_SELECTION_SCHEMA = "v4.5.potential_flow.selection.v1"
 POTENTIAL_FLOW_SAMPLE_SCHEMA = "v4.5.potential_flow.sample.v1"
 POTENTIAL_FLOW_FIELD_SPEC_SCHEMA = "v4.5.potential_flow.field_spec.v1"
 POTENTIAL_FLOW_RUN_ENVELOPE_SCHEMA = "v4.5.potential_flow.run_envelope.v1"
+POTENTIAL_FLOW_ADAPTIVE_SELECTION_SCHEMA = "v4.5.potential_flow.adaptive_selection.v1"
+
+ADAPTIVE_REASON_NUMERICAL_FAILURE = "primary_numerical_failure"
+ADAPTIVE_REASON_DOMAIN_BOUNDARY_EVENT = "primary_domain_boundary_exit"
+ADAPTIVE_REASON_COORDINATE_TERMINAL_MISMATCH = "q_covariant_terminal_mismatch"
+ADAPTIVE_REASON_COORDINATE_ENDPOINT_Q = "q_covariant_endpoint_q_above_tolerance"
+ADAPTIVE_REASON_COORDINATE_ENDPOINT_X = "q_covariant_endpoint_x_over_l_above_tolerance"
+ADAPTIVE_REASON_ORDER = (
+    ADAPTIVE_REASON_NUMERICAL_FAILURE,
+    ADAPTIVE_REASON_DOMAIN_BOUNDARY_EVENT,
+    ADAPTIVE_REASON_COORDINATE_TERMINAL_MISMATCH,
+    ADAPTIVE_REASON_COORDINATE_ENDPOINT_Q,
+    ADAPTIVE_REASON_COORDINATE_ENDPOINT_X,
+)
 
 
 class PotentialFlowExperimentError(ValueError):
     """A retained source, task identity, or execution contract is invalid."""
+
+
+@dataclass(frozen=True, slots=True)
+class AdaptiveFlowSelection:
+    """One outcome-selected primary and its auditable adaptive triggers."""
+
+    predecessor_run_id: str
+    case_id: str
+    start_id: str
+    goal_id: str
+    mechanism_id: str
+    potential_id: str
+    policy_id: str
+    primary_dt: float
+    terminal_code: str
+    reason_codes: tuple[str, ...]
+    coordinate_pair_run_ids: tuple[str, ...]
+    trigger_diagnostics: Mapping[str, Any]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": POTENTIAL_FLOW_ADAPTIVE_SELECTION_SCHEMA,
+            "predecessor_run_id": self.predecessor_run_id,
+            "case_id": self.case_id,
+            "start_id": self.start_id,
+            "goal_id": self.goal_id,
+            "mechanism_id": self.mechanism_id,
+            "potential_id": self.potential_id,
+            "policy_id": self.policy_id,
+            "primary_dt": self.primary_dt,
+            "terminal_code": self.terminal_code,
+            "reason_codes": list(self.reason_codes),
+            "coordinate_pair_run_ids": list(self.coordinate_pair_run_ids),
+            "trigger_diagnostics": dict(self.trigger_diagnostics),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class AdaptiveFlowRefinementPlan:
+    """One frozen selection paired with deterministic successor run specs."""
+
+    selection: AdaptiveFlowSelection
+    successor_specs: tuple[FlowRunSpec, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            **self.selection.to_dict(),
+            "successor_run_ids": [spec.run_id for spec in self.successor_specs],
+            "successor_dt": [spec.dt for spec in self.successor_specs],
+            "successor_run_kind": "adaptive_refinement",
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class _AdaptiveRules:
+    base_dt: float
+    successor_dt: tuple[float, ...]
+    numerical_failure_codes: tuple[str, ...]
+    event_sensitive_codes: tuple[str, ...]
+    endpoint_q_max: float
+    endpoint_x_over_l_max: float
+    run_kind: str
+
+
+@dataclass(frozen=True, slots=True)
+class _AdaptivePrimarySummary:
+    run_id: str
+    case_id: str
+    start_id: str
+    goal_id: str
+    mechanism_id: str
+    potential_id: str
+    policy_id: str
+    dt: float
+    terminal_code: str
+    final_q: tuple[float, ...]
+    final_x: tuple[float, ...]
+    length_scale: float
+    physical_contract_sha256: str
+    start_grid_index: tuple[int, int]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1132,6 +1237,656 @@ def iter_potential_flow_run_specs(
         )
 
 
+def _adaptive_rules(
+    config: Mapping[str, Any], contract: Mapping[str, Any]
+) -> _AdaptiveRules:
+    study = config.get("study")
+    refinement = study.get("refinement") if isinstance(study, Mapping) else None
+    adaptive = (
+        refinement.get("adaptive_selection")
+        if isinstance(refinement, Mapping)
+        else None
+    )
+    coordinate = (
+        adaptive.get("coordinate_disagreement")
+        if isinstance(adaptive, Mapping)
+        else None
+    )
+    timing = contract.get("timing")
+    convergence = contract.get("convergence")
+    if not all(
+        isinstance(item, Mapping)
+        for item in (adaptive, coordinate, timing, convergence)
+    ):
+        raise PotentialFlowExperimentError("adaptive refinement contract is incomplete")
+    assert isinstance(adaptive, Mapping)
+    assert isinstance(coordinate, Mapping)
+    assert isinstance(timing, Mapping)
+    assert isinstance(convergence, Mapping)
+    numerical = tuple(
+        str(code) for code in adaptive.get("numerical_failure_codes") or ()
+    )
+    event_sensitive = tuple(
+        str(code) for code in adaptive.get("event_sensitive_codes") or ()
+    )
+    if numerical != ADAPTIVE_NUMERICAL_FAILURE_CODES or numerical != (
+        TERMINAL_SNAPSHOT_INVALID,
+        TERMINAL_INVERSE_UNAVAILABLE,
+        TERMINAL_INTEGRATION_NONFINITE,
+    ):
+        raise PotentialFlowExperimentError(
+            "adaptive numerical-failure vocabulary changed"
+        )
+    if event_sensitive != ADAPTIVE_EVENT_SENSITIVE_CODES or event_sensitive != (
+        TERMINAL_DOMAIN_BOUNDARY_EXIT,
+    ):
+        raise PotentialFlowExperimentError(
+            "adaptive event-sensitive vocabulary changed"
+        )
+    if (
+        coordinate.get("terminal_status_mismatch") is not True
+        or adaptive.get("select_both_coordinate_pair_members") is not True
+        or adaptive.get("run_kind") != ADAPTIVE_RUN_KIND
+    ):
+        raise PotentialFlowExperimentError("adaptive pair-selection rule changed")
+    try:
+        base_dt = float(timing["base_dt"])
+        successor_dt = tuple(float(value) for value in adaptive["successor_dt"])
+        contract_dt = tuple(float(value) for value in timing["refinement_dt"])
+        endpoint_q_max = float(coordinate["endpoint_q_max"])
+        endpoint_x_max = float(coordinate["endpoint_x_over_l_max"])
+        contract_q_max = float(convergence["finest_q_discrepancy_max"])
+        contract_x_max = float(convergence["finest_x_over_L_discrepancy_max"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise PotentialFlowExperimentError(
+            "adaptive numerical thresholds are invalid"
+        ) from exc
+    if (
+        not math.isfinite(base_dt)
+        or base_dt <= 0.0
+        or successor_dt != contract_dt
+        or len(successor_dt) != 2
+        or any(not math.isfinite(dt) or dt <= 0.0 for dt in successor_dt)
+        or not (successor_dt[0] < base_dt and successor_dt[1] < successor_dt[0])
+        or endpoint_q_max != contract_q_max
+        or endpoint_x_max != contract_x_max
+        or endpoint_q_max <= 0.0
+        or endpoint_x_max <= 0.0
+    ):
+        raise PotentialFlowExperimentError(
+            "adaptive thresholds disagree with the accepted convergence contract"
+        )
+    return _AdaptiveRules(
+        base_dt=base_dt,
+        successor_dt=successor_dt,
+        numerical_failure_codes=numerical,
+        event_sensitive_codes=event_sensitive,
+        endpoint_q_max=endpoint_q_max,
+        endpoint_x_over_l_max=endpoint_x_max,
+        run_kind=ADAPTIVE_RUN_KIND,
+    )
+
+
+def _summary_vector(value: Any, *, label: str) -> tuple[float, ...]:
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+        raise PotentialFlowExperimentError(f"{label} must be a vector")
+    try:
+        result = tuple(float(item) for item in value)
+    except (TypeError, ValueError) as exc:
+        raise PotentialFlowExperimentError(f"{label} is invalid") from exc
+    if not result or any(not math.isfinite(item) for item in result):
+        raise PotentialFlowExperimentError(f"{label} must be finite and nonempty")
+    return result
+
+
+def _adaptive_primary_summary(
+    summary: Mapping[str, Any],
+    *,
+    rules: _AdaptiveRules,
+    config: Mapping[str, Any],
+) -> _AdaptivePrimarySummary:
+    spec = summary.get("spec")
+    if not isinstance(spec, Mapping):
+        raise PotentialFlowExperimentError("primary summary lacks its run spec")
+    source = spec.get("source_identity")
+    if not isinstance(source, Mapping) or source.get("run_kind") != "primary":
+        raise PotentialFlowExperimentError(
+            "adaptive selection accepts primary summaries only"
+        )
+    raw_start_grid = source.get("sample_grid_index")
+    raw_target_grid = source.get("target_grid_index")
+    common = config.get("common")
+    configured_target = (
+        common.get("target_grid_index") if isinstance(common, Mapping) else None
+    )
+    if (
+        not isinstance(raw_start_grid, Sequence)
+        or isinstance(raw_start_grid, (str, bytes))
+        or len(raw_start_grid) != 2
+        or not isinstance(raw_target_grid, Sequence)
+        or isinstance(raw_target_grid, (str, bytes))
+        or len(raw_target_grid) != 2
+        or list(raw_target_grid) != configured_target
+    ):
+        raise PotentialFlowExperimentError(
+            "primary summary retained grid identity changed"
+        )
+    start_grid = (int(raw_start_grid[0]), int(raw_start_grid[1]))
+    if start_grid not in trajectory_start_indices(config):
+        raise PotentialFlowExperimentError(
+            "primary summary start is outside the declared trajectory bank"
+        )
+    identity_names = (
+        "run_id",
+        "case_id",
+        "start_id",
+        "goal_id",
+        "mechanism_id",
+        "potential_id",
+        "policy_id",
+    )
+    identity: dict[str, str] = {}
+    for name in identity_names:
+        value = summary.get(name)
+        if not isinstance(value, str) or not value or spec.get(name) != value:
+            raise PotentialFlowExperimentError(
+                f"primary summary {name} identity changed"
+            )
+        identity[name] = value
+    if identity["potential_id"] not in potential_ids(config) or (
+        identity["policy_id"] not in policy_ids(config)
+    ):
+        raise PotentialFlowExperimentError("primary summary policy identity changed")
+    terminal_code = summary.get("terminal_code")
+    if terminal_code not in TERMINAL_CODES:
+        raise PotentialFlowExperimentError("primary summary terminal code is invalid")
+    try:
+        dt = float(spec["dt"])
+        length_scale = float(spec["length_scale"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise PotentialFlowExperimentError(
+            "primary summary numerical identity is invalid"
+        ) from exc
+    if (
+        not math.isclose(dt, rules.base_dt, rel_tol=0.0, abs_tol=1e-15)
+        or not math.isfinite(length_scale)
+        or length_scale <= 0.0
+    ):
+        raise PotentialFlowExperimentError(
+            "adaptive selection requires the accepted base timestep"
+        )
+    physical_contract = dict(spec)
+    for name in ("run_id", "policy_id", "integration_coordinate"):
+        physical_contract.pop(name, None)
+    return _AdaptivePrimarySummary(
+        run_id=identity["run_id"],
+        case_id=identity["case_id"],
+        start_id=identity["start_id"],
+        goal_id=identity["goal_id"],
+        mechanism_id=identity["mechanism_id"],
+        potential_id=identity["potential_id"],
+        policy_id=identity["policy_id"],
+        dt=dt,
+        terminal_code=str(terminal_code),
+        final_q=_summary_vector(summary.get("final_q"), label="primary final Q"),
+        final_x=_summary_vector(summary.get("final_x"), label="primary final X"),
+        length_scale=length_scale,
+        physical_contract_sha256=selection_digest(physical_contract),
+        start_grid_index=start_grid,
+    )
+
+
+def _adaptive_coordinate_key(
+    summary: _AdaptivePrimarySummary,
+) -> tuple[Any, ...]:
+    return (
+        summary.case_id,
+        summary.start_id,
+        summary.goal_id,
+        summary.mechanism_id,
+        summary.potential_id,
+        summary.dt,
+    )
+
+
+def _adaptive_primary_order_key(
+    summary: _AdaptivePrimarySummary,
+) -> tuple[str, ...]:
+    return (
+        summary.case_id,
+        summary.start_id,
+        summary.goal_id,
+        summary.potential_id,
+        summary.mechanism_id,
+        summary.policy_id,
+        summary.run_id,
+    )
+
+
+def select_adaptive_potential_flow_predecessors(
+    primary_summaries: Sequence[Mapping[str, Any]],
+    *,
+    config: Mapping[str, Any],
+    contract: Mapping[str, Any],
+    require_complete_bank: bool = True,
+) -> tuple[AdaptiveFlowSelection, ...]:
+    """Recompute the frozen post-primary adaptive selection from summaries."""
+    rules = _adaptive_rules(config, contract)
+    if require_complete_bank:
+        expected = expected_primary_trajectory_attempts(config, "study")
+        if len(primary_summaries) != expected:
+            raise PotentialFlowExperimentError(
+                "adaptive selector requires the complete study primary bank: "
+                f"expected {expected}, got {len(primary_summaries)}"
+            )
+    primaries = tuple(
+        _adaptive_primary_summary(
+            summary,
+            rules=rules,
+            config=config,
+        )
+        for summary in primary_summaries
+    )
+    if require_complete_bank:
+        common = config.get("common")
+        mechanisms = (
+            tuple(str(item) for item in common.get("mechanisms") or ())
+            if isinstance(common, Mapping)
+            else ()
+        )
+        if mechanisms != FROZEN_MECHANISM_IDS:
+            raise PotentialFlowExperimentError(
+                "adaptive primary mechanism order changed"
+            )
+        expected_identities = {
+            (case_id, grid, potential_id, mechanism_id, policy_id)
+            for case_id in flow_case_ids(config, "study")
+            for grid in trajectory_start_indices(config)
+            for potential_id in potential_ids(config)
+            for mechanism_id in mechanisms
+            for policy_id in policy_ids(config)
+        }
+        observed_identities = [
+            (
+                primary.case_id,
+                primary.start_grid_index,
+                primary.potential_id,
+                primary.mechanism_id,
+                primary.policy_id,
+            )
+            for primary in primaries
+        ]
+        if (
+            len(observed_identities) != len(set(observed_identities))
+            or set(observed_identities) != expected_identities
+        ):
+            raise PotentialFlowExperimentError(
+                "adaptive selector primary matrix coverage changed"
+            )
+    by_id = {primary.run_id: primary for primary in primaries}
+    if len(by_id) != len(primaries):
+        raise PotentialFlowExperimentError("duplicate primary run ID")
+
+    reasons: dict[str, set[str]] = defaultdict(set)
+    pair_ids: dict[str, tuple[str, ...]] = {}
+    diagnostics: dict[str, dict[str, Any]] = defaultdict(dict)
+    for primary in primaries:
+        if primary.terminal_code in rules.numerical_failure_codes:
+            reasons[primary.run_id].add(ADAPTIVE_REASON_NUMERICAL_FAILURE)
+            diagnostics[primary.run_id]["numerical_failure_terminal_code"] = (
+                primary.terminal_code
+            )
+        if primary.terminal_code in rules.event_sensitive_codes:
+            reasons[primary.run_id].add(ADAPTIVE_REASON_DOMAIN_BOUNDARY_EVENT)
+            diagnostics[primary.run_id]["event_sensitive_terminal_code"] = (
+                primary.terminal_code
+            )
+
+    coordinate_groups: dict[tuple[Any, ...], dict[str, _AdaptivePrimarySummary]] = (
+        defaultdict(dict)
+    )
+    for primary in sorted(primaries, key=_adaptive_primary_order_key):
+        if primary.policy_id not in (
+            POLICY_Q_EUCLIDEAN,
+            POLICY_U_COVARIANT_Q_CONTROL,
+        ):
+            continue
+        key = _adaptive_coordinate_key(primary)
+        if primary.policy_id in coordinate_groups[key]:
+            raise PotentialFlowExperimentError(
+                f"duplicate coordinate-control primary for {key}"
+            )
+        coordinate_groups[key][primary.policy_id] = primary
+
+    for key, policies in sorted(
+        coordinate_groups.items(), key=lambda item: str(item[0])
+    ):
+        if set(policies) != {
+            POLICY_Q_EUCLIDEAN,
+            POLICY_U_COVARIANT_Q_CONTROL,
+        }:
+            raise PotentialFlowExperimentError(
+                f"incomplete coordinate-control primary pair for {key}"
+            )
+        q_control = policies[POLICY_Q_EUCLIDEAN]
+        covariant = policies[POLICY_U_COVARIANT_Q_CONTROL]
+        if q_control.physical_contract_sha256 != covariant.physical_contract_sha256:
+            raise PotentialFlowExperimentError(
+                f"coordinate-control primary contract changed for {key}"
+            )
+        if len(q_control.final_q) != len(covariant.final_q) or len(
+            q_control.final_x
+        ) != len(covariant.final_x):
+            raise PotentialFlowExperimentError(
+                f"coordinate-control primary dimensions changed for {key}"
+            )
+        endpoint_q = float(
+            np.linalg.norm(np.asarray(q_control.final_q) - covariant.final_q)
+        )
+        endpoint_x = float(
+            np.linalg.norm(np.asarray(q_control.final_x) - covariant.final_x)
+            / q_control.length_scale
+        )
+        pair_reasons: list[str] = []
+        if q_control.terminal_code != covariant.terminal_code:
+            pair_reasons.append(ADAPTIVE_REASON_COORDINATE_TERMINAL_MISMATCH)
+        if endpoint_q > rules.endpoint_q_max:
+            pair_reasons.append(ADAPTIVE_REASON_COORDINATE_ENDPOINT_Q)
+        if endpoint_x > rules.endpoint_x_over_l_max:
+            pair_reasons.append(ADAPTIVE_REASON_COORDINATE_ENDPOINT_X)
+        if not pair_reasons:
+            continue
+        ids = (q_control.run_id, covariant.run_id)
+        comparison = {
+            "q_run_id": q_control.run_id,
+            "covariant_run_id": covariant.run_id,
+            "terminal_codes": [
+                q_control.terminal_code,
+                covariant.terminal_code,
+            ],
+            "endpoint_q_discrepancy": endpoint_q,
+            "endpoint_q_max": rules.endpoint_q_max,
+            "endpoint_x_over_l_discrepancy": endpoint_x,
+            "endpoint_x_over_l_max": rules.endpoint_x_over_l_max,
+        }
+        for primary in (q_control, covariant):
+            reasons[primary.run_id].update(pair_reasons)
+            pair_ids[primary.run_id] = ids
+            diagnostics[primary.run_id]["coordinate_disagreement"] = dict(comparison)
+
+    selected: list[AdaptiveFlowSelection] = []
+    for primary in sorted(primaries, key=_adaptive_primary_order_key):
+        selected_reasons = reasons.get(primary.run_id)
+        if not selected_reasons:
+            continue
+        selected.append(
+            AdaptiveFlowSelection(
+                predecessor_run_id=primary.run_id,
+                case_id=primary.case_id,
+                start_id=primary.start_id,
+                goal_id=primary.goal_id,
+                mechanism_id=primary.mechanism_id,
+                potential_id=primary.potential_id,
+                policy_id=primary.policy_id,
+                primary_dt=primary.dt,
+                terminal_code=primary.terminal_code,
+                reason_codes=tuple(
+                    reason
+                    for reason in ADAPTIVE_REASON_ORDER
+                    if reason in selected_reasons
+                ),
+                coordinate_pair_run_ids=pair_ids.get(primary.run_id, ()),
+                trigger_diagnostics=dict(diagnostics[primary.run_id]),
+            )
+        )
+    return tuple(selected)
+
+
+def _validate_adaptive_selection(
+    selection: AdaptiveFlowSelection, rules: _AdaptiveRules
+) -> None:
+    reason_set = set(selection.reason_codes)
+    canonical = tuple(
+        reason for reason in ADAPTIVE_REASON_ORDER if reason in reason_set
+    )
+    if not reason_set or selection.reason_codes != canonical:
+        raise PotentialFlowExperimentError(
+            "adaptive selection reason vocabulary or order changed"
+        )
+    numerical = selection.terminal_code in rules.numerical_failure_codes
+    event_sensitive = selection.terminal_code in rules.event_sensitive_codes
+    if numerical != (ADAPTIVE_REASON_NUMERICAL_FAILURE in reason_set):
+        raise PotentialFlowExperimentError("adaptive numerical-failure reason changed")
+    if event_sensitive != (ADAPTIVE_REASON_DOMAIN_BOUNDARY_EVENT in reason_set):
+        raise PotentialFlowExperimentError("adaptive boundary-event reason changed")
+    if (
+        numerical
+        and selection.trigger_diagnostics.get("numerical_failure_terminal_code")
+        != selection.terminal_code
+    ):
+        raise PotentialFlowExperimentError(
+            "adaptive numerical-failure diagnostic changed"
+        )
+    if (
+        event_sensitive
+        and selection.trigger_diagnostics.get("event_sensitive_terminal_code")
+        != selection.terminal_code
+    ):
+        raise PotentialFlowExperimentError("adaptive boundary-event diagnostic changed")
+    coordinate_reasons = reason_set.intersection(
+        {
+            ADAPTIVE_REASON_COORDINATE_TERMINAL_MISMATCH,
+            ADAPTIVE_REASON_COORDINATE_ENDPOINT_Q,
+            ADAPTIVE_REASON_COORDINATE_ENDPOINT_X,
+        }
+    )
+    comparison = selection.trigger_diagnostics.get("coordinate_disagreement")
+    if not coordinate_reasons:
+        if selection.coordinate_pair_run_ids or comparison is not None:
+            raise PotentialFlowExperimentError(
+                "adaptive coordinate-pair provenance is unexpected"
+            )
+        return
+    if (
+        selection.policy_id not in (POLICY_Q_EUCLIDEAN, POLICY_U_COVARIANT_Q_CONTROL)
+        or len(selection.coordinate_pair_run_ids) != 2
+        or selection.predecessor_run_id not in selection.coordinate_pair_run_ids
+        or not isinstance(comparison, Mapping)
+    ):
+        raise PotentialFlowExperimentError(
+            "adaptive coordinate-pair provenance changed"
+        )
+    pair = selection.coordinate_pair_run_ids
+    terminal_codes = comparison.get("terminal_codes")
+    try:
+        endpoint_q = float(comparison["endpoint_q_discrepancy"])
+        endpoint_x = float(comparison["endpoint_x_over_l_discrepancy"])
+        q_max = float(comparison["endpoint_q_max"])
+        x_max = float(comparison["endpoint_x_over_l_max"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise PotentialFlowExperimentError(
+            "adaptive coordinate diagnostic is invalid"
+        ) from exc
+    if (
+        comparison.get("q_run_id") != pair[0]
+        or comparison.get("covariant_run_id") != pair[1]
+        or not isinstance(terminal_codes, Sequence)
+        or isinstance(terminal_codes, (str, bytes))
+        or len(terminal_codes) != 2
+        or not all(code in TERMINAL_CODES for code in terminal_codes)
+        or not math.isfinite(endpoint_q)
+        or not math.isfinite(endpoint_x)
+        or endpoint_q < 0.0
+        or endpoint_x < 0.0
+        or q_max != rules.endpoint_q_max
+        or x_max != rules.endpoint_x_over_l_max
+        or (terminal_codes[0] != terminal_codes[1])
+        != (ADAPTIVE_REASON_COORDINATE_TERMINAL_MISMATCH in reason_set)
+        or (endpoint_q > q_max) != (ADAPTIVE_REASON_COORDINATE_ENDPOINT_Q in reason_set)
+        or (endpoint_x > x_max) != (ADAPTIVE_REASON_COORDINATE_ENDPOINT_X in reason_set)
+    ):
+        raise PotentialFlowExperimentError(
+            "adaptive coordinate disagreement reasons changed"
+        )
+
+
+def build_adaptive_potential_flow_refinement_plan(
+    selections: Sequence[AdaptiveFlowSelection],
+    *,
+    primary_specs_by_run_id: Mapping[str, FlowRunSpec],
+    config: Mapping[str, Any],
+    contract: Mapping[str, Any],
+) -> tuple[AdaptiveFlowRefinementPlan, ...]:
+    """Create deterministic finer-step specs without changing predecessors."""
+    rules = _adaptive_rules(config, contract)
+    predecessor_ids = [selection.predecessor_run_id for selection in selections]
+    if len(predecessor_ids) != len(set(predecessor_ids)):
+        raise PotentialFlowExperimentError("duplicate adaptive predecessor")
+    plans: list[AdaptiveFlowRefinementPlan] = []
+    successor_ids: set[str] = set()
+    for selection in selections:
+        _validate_adaptive_selection(selection, rules)
+        primary = primary_specs_by_run_id.get(selection.predecessor_run_id)
+        if primary is None:
+            raise PotentialFlowExperimentError(
+                f"adaptive predecessor spec is missing: {selection.predecessor_run_id}"
+            )
+        if (
+            primary.run_id != selection.predecessor_run_id
+            or primary.case_id != selection.case_id
+            or primary.start_id != selection.start_id
+            or primary.goal_id != selection.goal_id
+            or primary.mechanism_id != selection.mechanism_id
+            or primary.potential_id != selection.potential_id
+            or primary.policy_id != selection.policy_id
+            or not math.isclose(
+                primary.dt, selection.primary_dt, rel_tol=0.0, abs_tol=1e-15
+            )
+            or primary.source_identity.get("run_kind") != "primary"
+        ):
+            raise PotentialFlowExperimentError(
+                "adaptive predecessor spec disagrees with the frozen selection"
+            )
+        successors: list[FlowRunSpec] = []
+        for dt in rules.successor_dt:
+            run_id = stable_flow_id(
+                rules.run_kind,
+                primary.run_id,
+                format(dt, ".17g"),
+            )
+            if run_id in successor_ids:
+                raise PotentialFlowExperimentError(
+                    "duplicate adaptive successor run ID"
+                )
+            successor_ids.add(run_id)
+            successors.append(
+                replace(
+                    primary,
+                    run_id=run_id,
+                    dt=dt,
+                    source_identity={
+                        **dict(primary.source_identity),
+                        "run_kind": rules.run_kind,
+                        "predecessor_run_id": primary.run_id,
+                        "adaptive_reason_codes": list(selection.reason_codes),
+                        "adaptive_coordinate_pair_run_ids": list(
+                            selection.coordinate_pair_run_ids
+                        ),
+                        "adaptive_selection_schema": (
+                            POTENTIAL_FLOW_ADAPTIVE_SELECTION_SCHEMA
+                        ),
+                    },
+                )
+            )
+        plans.append(
+            AdaptiveFlowRefinementPlan(
+                selection=selection,
+                successor_specs=tuple(successors),
+            )
+        )
+    return tuple(plans)
+
+
+def iter_adaptive_potential_flow_run_specs(
+    banks: Sequence[PotentialFlowCaseBank],
+    plans: Sequence[AdaptiveFlowRefinementPlan],
+) -> Iterator[tuple[RetainedFlowArm, FlowRunSpec]]:
+    """Resolve frozen adaptive specs to exact retained starts without reselecting."""
+    bank_by_id = {bank.case_id: bank for bank in banks}
+    if len(bank_by_id) != len(banks):
+        raise PotentialFlowExperimentError("duplicate adaptive case bank")
+    seen: set[str] = set()
+    for plan in plans:
+        selection = plan.selection
+        bank = bank_by_id.get(selection.case_id)
+        if bank is None:
+            raise PotentialFlowExperimentError(
+                f"adaptive case bank is missing: {selection.case_id}"
+            )
+        starts = [
+            sample
+            for sample in bank.trajectory_starts
+            if sample.q_sample_id == selection.start_id
+        ]
+        if len(starts) != 1:
+            raise PotentialFlowExperimentError(
+                "adaptive predecessor does not resolve to one retained start"
+            )
+        sample = starts[0]
+        arm = sample.arms.get(selection.mechanism_id)
+        if arm is None:
+            raise PotentialFlowExperimentError(
+                "adaptive predecessor mechanism is absent from retained start"
+            )
+        for spec in plan.successor_specs:
+            if (
+                spec.run_id in seen
+                or spec.case_id != selection.case_id
+                or spec.start_id != selection.start_id
+                or spec.goal_id != selection.goal_id
+                or spec.mechanism_id != selection.mechanism_id
+                or spec.potential_id != selection.potential_id
+                or spec.policy_id != selection.policy_id
+                or spec.source_identity.get("predecessor_run_id")
+                != selection.predecessor_run_id
+                or spec.source_identity.get("run_kind") != ADAPTIVE_RUN_KIND
+            ):
+                raise PotentialFlowExperimentError(
+                    "adaptive successor disagrees with retained selection"
+                )
+            seen.add(spec.run_id)
+            yield arm, spec
+
+
+def plan_adaptive_potential_flow_refinements(
+    primary_results: Sequence[FlowResult],
+    *,
+    config: Mapping[str, Any],
+    contract: Mapping[str, Any],
+    require_complete_bank: bool = True,
+) -> tuple[AdaptiveFlowRefinementPlan, ...]:
+    """Convenience wrapper for in-memory generation; selection remains replayable."""
+    summaries = tuple(
+        result.to_dict(include_states=False, include_steps=False)
+        for result in primary_results
+    )
+    selections = select_adaptive_potential_flow_predecessors(
+        summaries,
+        config=config,
+        contract=contract,
+        require_complete_bank=require_complete_bank,
+    )
+    specs = {result.spec.run_id: result.spec for result in primary_results}
+    if len(specs) != len(primary_results):
+        raise PotentialFlowExperimentError("duplicate primary result run ID")
+    return build_adaptive_potential_flow_refinement_plan(
+        selections,
+        primary_specs_by_run_id=specs,
+        config=config,
+        contract=contract,
+    )
+
+
 def run_retained_potential_flow(
     live_arm: Any,
     retained: RetainedFlowArm,
@@ -1188,6 +1943,14 @@ def selection_digest(payload: Mapping[str, Any]) -> str:
 
 
 __all__ = [
+    "ADAPTIVE_REASON_COORDINATE_ENDPOINT_Q",
+    "ADAPTIVE_REASON_COORDINATE_ENDPOINT_X",
+    "ADAPTIVE_REASON_COORDINATE_TERMINAL_MISMATCH",
+    "ADAPTIVE_REASON_DOMAIN_BOUNDARY_EVENT",
+    "ADAPTIVE_REASON_NUMERICAL_FAILURE",
+    "AdaptiveFlowRefinementPlan",
+    "AdaptiveFlowSelection",
+    "POTENTIAL_FLOW_ADAPTIVE_SELECTION_SCHEMA",
     "POTENTIAL_FLOW_FIELD_SPEC_SCHEMA",
     "POTENTIAL_FLOW_RUN_ENVELOPE_SCHEMA",
     "POTENTIAL_FLOW_SAMPLE_SCHEMA",
@@ -1200,14 +1963,18 @@ __all__ = [
     "RetainedFlowArm",
     "RetainedFlowSample",
     "assert_flow_start_matches",
+    "build_adaptive_potential_flow_refinement_plan",
     "evaluate_potential_flow_field",
     "iter_potential_flow_field_specs",
+    "iter_adaptive_potential_flow_run_specs",
     "iter_potential_flow_run_specs",
     "load_configured_potential_flow_case_banks",
     "load_potential_flow_case_banks",
+    "plan_adaptive_potential_flow_refinements",
     "run_potential_flow_scope",
     "run_retained_potential_flow",
     "resolve_potential_flow_arms",
     "selection_digest",
+    "select_adaptive_potential_flow_predecessors",
     "stable_flow_id",
 ]

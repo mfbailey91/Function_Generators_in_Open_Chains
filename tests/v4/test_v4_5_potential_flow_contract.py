@@ -87,6 +87,36 @@ def test_outcomes_and_convergence_controls_are_closed() -> None:
     assert convergence["finest_x_over_L_discrepancy_max"] == 1e-3
 
 
+def test_adaptive_refinement_selection_is_prospective_and_closed() -> None:
+    experiment = contract.load_potential_flow_experiment()
+    adaptive = experiment["study"]["refinement"]["adaptive_selection"]
+    assert tuple(adaptive["numerical_failure_codes"]) == (
+        contract.ADAPTIVE_NUMERICAL_FAILURE_CODES
+    )
+    assert tuple(adaptive["event_sensitive_codes"]) == (
+        contract.ADAPTIVE_EVENT_SENSITIVE_CODES
+    )
+    assert adaptive["coordinate_disagreement"] == {
+        "terminal_status_mismatch": True,
+        "endpoint_q_max": 1e-3,
+        "endpoint_x_over_l_max": 1e-3,
+    }
+    assert adaptive["select_both_coordinate_pair_members"] is True
+    assert tuple(adaptive["successor_dt"]) == contract.REFINEMENT_DT
+    assert adaptive["run_kind"] == contract.ADAPTIVE_RUN_KIND
+
+
+def test_tampered_adaptive_refinement_selection_fails_closed(tmp_path: Path) -> None:
+    experiment = contract.load_potential_flow_experiment()
+    experiment["study"]["refinement"]["adaptive_selection"]["event_sensitive_codes"] = [
+        "timeout"
+    ]
+    path = tmp_path / "tampered_experiment.json"
+    path.write_text(strict_json(experiment) + "\n", encoding="utf-8")
+    with pytest.raises(contract.V4_5ContractError, match="adaptive event outcomes"):
+        contract.load_potential_flow_experiment(path)
+
+
 def test_tampered_contract_fails_closed(tmp_path: Path) -> None:
     payload = contract.default_potential_flow_contract()
     payload["common"]["gain_k"] = 2.0

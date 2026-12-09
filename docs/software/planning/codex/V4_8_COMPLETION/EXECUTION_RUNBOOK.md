@@ -141,9 +141,39 @@ After the V4.4 internal gate, follow the detailed sprint files in order:
 | V4.7 population | `SPRINT_V4_7_PAIRED_POPULATION.md` | `v4_7_paired_population/` |
 | V4.8 synthesis | `SPRINT_V4_8_TRADE_SPACE_CLOSEOUT.md` | `v4_8_trade_space_closeout/` |
 
-These are authorized output contracts and implementation targets. At package preparation, tracking/flow/application/population/closeout generation commands do **not** exist. Create thin, documented CLIs over tested library code, with a shared production preflight and independent read-only verification commands. Register their actual commands and input/output contracts in `progress.json` and this runbook when implemented. Do not paste a planned filename into a log and call it an executed command.
+The command sections in this runbook record implemented entry points. Register subsequent CLIs with their actual input/output contracts and independent read-only verification commands when implemented. Record only executed commands in the run log.
 
 Stage progression is automatic, but dependencies remain real. Configuration freeze precedes comparative execution. Deterministic controls precede population inference. Where later implementation is independent of a blocked experiment, continue it while retaining the blocked evidence status. Do not claim V4.8 complete while a required predecessor has only a scaffold, smoke, skipped capability, or placeholder report.
+
+### Implemented V4.5 production entry points
+
+After V4.4 passes its internal gate, run these commands from the repository
+root with the V4.5 source and configuration committed:
+
+```bash
+python scripts/check_v4_5_quality.py
+python -m pytest -q tests/flows tests/v4/test_v4_5_potential_flow*.py
+
+python scripts/generate_v4_5_potential_flow.py --scope smoke
+python scripts/generate_v4_5_potential_flow.py --scope smoke --verify
+python scripts/generate_v4_5_potential_flow.py --scope smoke --resume
+
+python scripts/generate_v4_5_potential_flow.py --scope study
+python scripts/generate_v4_5_potential_flow.py --scope study --verify
+python scripts/generate_v4_5_potential_flow.py --scope study --resume
+```
+
+The flow CLI uses `configs/v4/potential_flow_contract_v1.json` and
+`configs/v4/potential_flow_experiment_v1.json`. Smoke attempts 5,832 field
+rows and 648 primary trajectories at the registered smoke root. The full
+study attempts 24,786 field rows and 2,754 primary trajectories, plus 612
+fixed finer-step trajectories and separately counted adaptive refinements.
+The retained convergence gate precedes the remaining primary trajectory
+shards. The adaptive selection is frozen from the primary shard inventory
+before its successor shards run. Preserve both retained control and
+event-sensitive outcomes. Resume verifies source/configuration/bank identity
+and completed shard hashes before appending missing work. The read-only
+verification mode calls the independent artifact audit.
 
 ## 5. Evidence protection and source/evidence commits
 
