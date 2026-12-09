@@ -264,7 +264,15 @@ class IntegratedCaseEvaluator:
                     },
                 )
             )
-            force = terminal_force(task, goal)
+            force = {
+                **terminal_force(task, goal),
+                "witness_identity": {
+                    "case_or_pair_id": self.case_or_pair_id,
+                    "task_id": task.task_id,
+                    "arm_id": arm_id,
+                    "branch_id": arm.branch.branch_id,
+                },
+            }
             attempts.append(
                 IntegratedAttempt(
                     self._key(

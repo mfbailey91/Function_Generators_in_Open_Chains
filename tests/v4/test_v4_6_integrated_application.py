@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import replace
 
 import pytest
 
+from inequality_mechanisms.analysis.v4.integrated_application import (
+    IntegratedJoinError,
+    join_integrated_task,
+    summarize_integrated_bank,
+)
 from inequality_mechanisms.audits.v4_4_artifact import strict_json
 from inequality_mechanisms.experiments.v4.integrated_application import (
     IntegratedApplicationError,
@@ -75,3 +81,36 @@ def test_joined_envelope_binds_all_columns_to_exact_arm_and_task():
         with pytest.raises(IntegratedApplicationError, match="missing or duplicate"):
             replace(envelope, attempts=envelope.attempts[:-1] + envelope.attempts[:1])
     assert len(attempt_ids) == 21
+    records = [attempt.to_dict() for item in envelopes for attempt in item.attempts]
+    context = {
+        "task_row": row,
+        "case_or_pair_id": case.case.case_id,
+        "bank_digest": "a" * 64,
+        "config_digest": "b" * 64,
+    }
+    paired = join_integrated_task(records, **context)
+    outcome = summarize_integrated_bank([paired])
+    assert all(item["n_attempted_pairs"] == 1 for item in outcome["policies"])
+    strict_json(outcome)
+    with pytest.raises(IntegratedJoinError, match="incomplete"):
+        join_integrated_task(records[:-1], **context)
+    foreign = deepcopy(records)
+    copied = next(r for r in foreign if r["column_id"] == "force")
+    copied["result"]["witness_identity"]["case_or_pair_id"] = "another_case"
+    with pytest.raises(IntegratedJoinError, match="force witness"):
+        join_integrated_task(foreign, **context)
+    asymmetric = deepcopy(records)
+    failed = next(
+        r
+        for r in asymmetric
+        if r["column_id"] == "planning"
+        and r["arm_id"] == "fourbar"
+        and r["policy_id"] == "dijkstra"
+    )
+    failed["status"] = "unsolved"
+    failed["result"] = {"objective_cost": None}
+    trial = join_integrated_task(asymmetric, **context)
+    dijkstra = summarize_integrated_bank([trial])["policies"][0]
+    assert dijkstra["n_gearbox_only_success"] == 1
+    assert dijkstra["n_defined_pairs"] == 0
+    assert dijkstra["unconditional_success_contrast"] == -1.0
