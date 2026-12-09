@@ -604,3 +604,17 @@ do not put a package's own eventual commit hash into its self-hashed files.
   focused controls passed (31 tests, 27.18 s). Actual OMPL 2.0.1 bindings
   were available. The comparative calibration, integrated study, OMPL
   demonstration, and population matrices have not run.
+
+## Full replay and regression checkpoint — 2026-12-09 13:27 PST
+
+- The verifier-only repair was committed and pushed as
+  `0f664de9c666ff2f44d280cd47c0e444e828ac7a`. At 13:17 PST the full
+  `scripts/generate_v4_4_velocity_tracking.py --scope study --verify` replay
+  and the full repository `python -m pytest -q` run started in the mission
+  checkout using the `venv/v48-py311` interpreter under `caffeinate -i`.
+  The replay is still running. The regression has passed the prior OMPL
+  deadlock and reached 54 percent without a reported failure. Collect the
+  live results before recording either gate as passed.
+- The canonical study root still has its original generated contents. Its
+  evidence commit is pending a successful full replay. The prior browser
+  observation applies to this retained root.
