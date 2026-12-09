@@ -531,3 +531,36 @@ do not put a package's own eventual commit hash into its self-hashed files.
   Comparative V4.5 generation has yet to begin.
 - Finish study verification and the V4.4 closeout, then integrate and test the
   V4.5 source checkpoint before freezing any V4.5 evidence.
+
+## Tracking review and isolated source preparation — 2026-12-09 12:50 PST
+
+- The full study verifier was active at the
+  `span_j1_145_j2_150/fourbar` shard after 27 minutes on the same generated
+  package. It had yet to return a verdict.
+- The tracking and production-guard checks passed (168 tests, 43.38 s).
+  `scripts/check_v4_4_quality.py` passed Ruff, formatting, and strict mypy.
+  All 14 protected roots had exact baseline Git tree IDs and clean working
+  copies. The tracking HTML index rendered the reported counts and keyboard
+  navigation opened `validation.json`. Both requests returned HTTP 200.
+  The browser also requested an optional favicon and received HTTP 404.
+- The ongoing V4.5 work in the isolated checkout added paired metrics,
+  split view payloads, and a package-level verifier. The preproduction
+  design distinguishes numerical failures from event-sensitive boundary
+  exits in adaptive selection and retains both members of coordinate-control
+  disagreements. The complete writer/verifier integration check remains
+  pending.
+- Additional local preparation commits on `codex/v4.5-implementation-prep`
+  are stage-specific and can be selected separately:
+  - `65c4123ed60bd3a162b1adc110d1773ca97d254d` authors and replays the
+    two prospective task banks and their geometry preflight.
+  - `cfad76abc758706e63ce7fc30f76541d9311d9ea` adds the V4.6 shared
+    four-column evaluator and join controls. Eleven authoring and evaluator
+    tests passed.
+  - `3f6384a3068e4af49cdb3a95e83d7fd8f4c72e9d` adds V4.7 population
+    geometry, stratified allocation, and whole-pair inference. Eight focused
+    tests passed.
+  - `bf74972bd5d432e647933f721e7b4ecf3d01c63a` adds the V4.6 source-locked
+    freeze command and planning calibration comparisons. Three focused tests
+    passed.
+  These commits record source and fixtures. The V4.6 bank has yet to be
+  committed, and no integrated or population campaign has run.
