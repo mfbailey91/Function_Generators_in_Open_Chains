@@ -6,7 +6,8 @@ import hashlib
 import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from typing import Any
+from functools import cached_property
+from typing import Any, cast
 
 from inequality_mechanisms.audits.v4_4_artifact import strict_json
 from inequality_mechanisms.experiments.v4.controls import AtlasArm
@@ -30,6 +31,7 @@ from inequality_mechanisms.experiments.v4.intrinsic_static_wrench_config import 
     FROZEN_MECHANISM_IDS,
 )
 from inequality_mechanisms.flows.records import PolicyId
+from inequality_mechanisms.transmission_geometry import KinematicGeometrySnapshot
 
 _COLUMN_POLICY = {
     "planning": ("dijkstra", "astar"),
@@ -41,11 +43,6 @@ REQUIRED_POLICY_CELLS = tuple(
     (column, policy)
     for column, policies in _COLUMN_POLICY.items()
     for policy in policies
-)
-_FLOW_POLICY_IDS: tuple[PolicyId, ...] = (
-    "u_euclidean",
-    "q_euclidean",
-    "u_covariant_q_control",
 )
 
 
@@ -165,7 +162,7 @@ class IntegratedCaseEvaluator:
 
     case_or_pair_id: str
     arms: Mapping[str, AtlasArm]
-    planning: IntegratedPlanningLattice
+    planning: IntegratedPlanningLattice | None
     bank_digest: str
     config_digest: str
     flow_dt: float
@@ -195,130 +192,157 @@ class IntegratedCaseEvaluator:
             self.config_digest,
         )
 
+    def prepare(self, task_row: Mapping[str, Any]) -> IntegratedTaskEvaluation:
+        """Prepare one physical query whose cells may be scheduled independently."""
+        return IntegratedTaskEvaluation(
+            self, IntegratedMotionTask.from_bank_row(task_row)
+        )
+
     def evaluate(
         self, task_row: Mapping[str, Any], *, include_step_records: bool = True
     ) -> Iterator[ArmTaskEnvelope]:
         """Run all required cells for a validated physical bank task."""
-        task = IntegratedMotionTask.from_bank_row(task_row)
-        planning = solve_integrated_planning(self.arms, self.planning, task)
-        reference = load_integrated_tracking_reference()
-        identity_goal = snapshot_at_shared_q(
-            self.arms[IDENTITY_ARM].robot, q=task.q_goal, x=task.x_goal
-        )
-        identity_velocity = terminal_velocity(task, identity_goal)
-        identity_iso = float(identity_velocity["capability"]["isotropic_speed"])
+        query = self.prepare(task_row)
         for arm_id in FROZEN_MECHANISM_IDS:
-            arm = self.arms[arm_id]
-            arm_plan = planning["arms"][arm_id]
-            attempts = [
-                IntegratedAttempt(
-                    self._key(task.task_id, arm_id, "planning", policy),
-                    arm_plan[policy]["status"],
-                    {
-                        **arm_plan[policy],
-                        "grid_n": planning["grid_n"],
-                        "edge_n_samples": planning["edge_n_samples"],
-                        "base_candidate_topology_digest": planning[
-                            "base_candidate_topology_digest"
-                        ],
-                        "base_admitted_topology_digest": planning[
-                            "base_admitted_topology_digest"
-                        ],
-                        "shared_attachments": planning["shared_attachments"],
-                        "rejected_query_attachments": planning[
-                            "rejected_query_attachments"
-                        ],
-                    },
+            attempts = []
+            for column, policy in REQUIRED_POLICY_CELLS:
+                key = self._key(query.task.task_id, arm_id, column, policy)
+                status, result = query.evaluate_cell(
+                    arm_id,
+                    column,
+                    policy,
+                    run_id=key.trial_id,
+                    source_identity=key.to_dict(),
+                    include_step_records=include_step_records,
                 )
-                for policy in _COLUMN_POLICY["planning"]
-            ]
-            goal = (
-                identity_goal
-                if arm_id == IDENTITY_ARM
-                else snapshot_at_shared_q(arm.robot, q=task.q_goal, x=task.x_goal)
+                attempts.append(IntegratedAttempt(key, status, result))
+            yield ArmTaskEnvelope(
+                str(task_row["bank_id"]),
+                float(task_row["weight"]),
+                tuple(attempts),
+                query.planning["arms"][arm_id]["direct_output_linear"],
             )
-            tracking_key = self._key(
-                task.task_id, arm_id, "tracking", _COLUMN_POLICY["tracking"][0]
+
+
+class IntegratedTaskEvaluation:
+    """Cache shared query setup while evaluating only requested policy cells."""
+
+    def __init__(self, case: IntegratedCaseEvaluator, task: IntegratedMotionTask):
+        self.case = case
+        self.task = task
+        self._goals: dict[str, KinematicGeometrySnapshot] = {}
+        self._starts: dict[str, KinematicGeometrySnapshot] = {}
+
+    @cached_property
+    def planning(self) -> dict[str, Any]:
+        if self.case.planning is None:
+            raise IntegratedApplicationError("planning lattice is required")
+        return solve_integrated_planning(self.case.arms, self.case.planning, self.task)
+
+    def _goal(self, arm_id: str) -> KinematicGeometrySnapshot:
+        if arm_id not in self._goals:
+            self._goals[arm_id] = snapshot_at_shared_q(
+                self.case.arms[arm_id].robot, q=self.task.q_goal, x=self.task.x_goal
             )
+        return self._goals[arm_id]
+
+    def _start(self, arm_id: str) -> KinematicGeometrySnapshot:
+        if arm_id not in self._starts:
+            self._starts[arm_id] = snapshot_at_shared_q(
+                self.case.arms[arm_id].robot, q=self.task.q_start, x=self.task.x_start
+            )
+        return self._starts[arm_id]
+
+    @cached_property
+    def identity_velocity(self) -> dict[str, Any]:
+        return terminal_velocity(self.task, self._goal(IDENTITY_ARM))
+
+    @cached_property
+    def tracking_reference(self) -> dict[str, Any]:
+        return load_integrated_tracking_reference()
+
+    def evaluate_cell(
+        self,
+        arm_id: str,
+        column: str,
+        policy: str,
+        *,
+        run_id: str,
+        source_identity: Mapping[str, Any],
+        include_step_records: bool = True,
+    ) -> tuple[str, dict[str, Any]]:
+        if arm_id not in self.case.arms or policy not in _COLUMN_POLICY.get(column, ()):
+            raise IntegratedApplicationError("unknown integrated arm, column or policy")
+        arm = self.case.arms[arm_id]
+        task = self.task
+        case_id = self.case.case_or_pair_id
+        if column == "planning":
+            planning = self.planning
+            outcome = planning["arms"][arm_id][policy]
+            return str(outcome["status"]), {
+                **outcome,
+                "grid_n": planning["grid_n"],
+                "edge_n_samples": planning["edge_n_samples"],
+                "base_candidate_topology_digest": planning[
+                    "base_candidate_topology_digest"
+                ],
+                "base_admitted_topology_digest": planning[
+                    "base_admitted_topology_digest"
+                ],
+                "shared_attachments": planning["shared_attachments"],
+                "rejected_query_attachments": planning["rejected_query_attachments"],
+            }
+        if column == "tracking":
+            goal = self._goal(arm_id)
+            identity_velocity = self.identity_velocity
             tracking = run_integrated_tracking(
                 arm.robot,
                 task,
                 goal,
                 arm_id=arm_id,
-                case_id=self.case_or_pair_id,
-                run_id=tracking_key.trial_id,
-                identity_isotropic_speed=identity_iso,
-                reference=reference,
-                dt=self.tracking_dt,
+                case_id=case_id,
+                run_id=run_id,
+                identity_isotropic_speed=float(
+                    identity_velocity["capability"]["isotropic_speed"]
+                ),
+                reference=self.tracking_reference,
+                dt=self.case.tracking_dt,
             )
-            attempts.append(
-                IntegratedAttempt(
-                    tracking_key,
-                    tracking.failure_code,
-                    {
-                        "terminal_velocity": identity_velocity
-                        if arm_id == IDENTITY_ARM
-                        else terminal_velocity(task, goal),
-                        "reference_speed_factor": TRACKING_SPEED_FACTOR,
-                        "boundary_scope": boundary_scope(
-                            tracking.failure_code, tracking.failure_message
-                        ),
-                        "tracking": tracking.to_dict(
-                            include_steps=include_step_records
-                        ),
-                    },
-                )
-            )
+            return tracking.failure_code, {
+                "terminal_velocity": identity_velocity
+                if arm_id == IDENTITY_ARM
+                else terminal_velocity(task, goal),
+                "reference_speed_factor": TRACKING_SPEED_FACTOR,
+                "boundary_scope": boundary_scope(
+                    tracking.failure_code, tracking.failure_message
+                ),
+                "tracking": tracking.to_dict(include_steps=include_step_records),
+            }
+        if column == "force":
             force = {
-                **terminal_force(task, goal),
+                **terminal_force(task, self._goal(arm_id)),
                 "witness_identity": {
-                    "case_or_pair_id": self.case_or_pair_id,
+                    "case_or_pair_id": case_id,
                     "task_id": task.task_id,
                     "arm_id": arm_id,
                     "branch_id": arm.branch.branch_id,
                 },
             }
-            attempts.append(
-                IntegratedAttempt(
-                    self._key(
-                        task.task_id, arm_id, "force", _COLUMN_POLICY["force"][0]
-                    ),
-                    str(force["directional_capacity"]["status"]),
-                    force,
-                )
-            )
-            start = snapshot_at_shared_q(arm.robot, q=task.q_start, x=task.x_start)
-            for policy in _FLOW_POLICY_IDS:
-                flow_key = self._key(task.task_id, arm_id, "flow", policy)
-                flow = run_integrated_flow(
-                    arm.robot,
-                    task,
-                    start,
-                    arm_id=arm_id,
-                    case_id=self.case_or_pair_id,
-                    run_id=flow_key.trial_id,
-                    policy_id=policy,
-                    source_identity=flow_key.to_dict(),
-                    dt=self.flow_dt,
-                )
-                attempts.append(
-                    IntegratedAttempt(
-                        flow_key,
-                        flow.terminal_code,
-                        {
-                            **flow.to_dict(
-                                include_states=include_step_records,
-                                include_steps=include_step_records,
-                            ),
-                            "boundary_scope": boundary_scope(
-                                flow.terminal_code, flow.terminal_message
-                            ),
-                        },
-                    )
-                )
-            yield ArmTaskEnvelope(
-                str(task_row["bank_id"]),
-                float(task_row["weight"]),
-                tuple(attempts),
-                arm_plan["direct_output_linear"],
-            )
+            return str(force["directional_capacity"]["status"]), force
+        flow = run_integrated_flow(
+            arm.robot,
+            task,
+            self._start(arm_id),
+            arm_id=arm_id,
+            case_id=case_id,
+            run_id=run_id,
+            policy_id=cast(PolicyId, policy),
+            source_identity=source_identity,
+            dt=self.case.flow_dt,
+        )
+        return flow.terminal_code, {
+            **flow.to_dict(
+                include_states=include_step_records, include_steps=include_step_records
+            ),
+            "boundary_scope": boundary_scope(flow.terminal_code, flow.terminal_message),
+        }
