@@ -6,8 +6,9 @@ import copy
 import json
 from dataclasses import replace
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
+import numpy as np
 import pytest
 from tests.flows._fixtures import (
     IDENTITY_PLANT,
@@ -99,16 +100,13 @@ def _field_record(
             "target_grid_index": [16, 24],
         },
     )
-    return cast(
-        dict[str, Any],
-        PotentialFlowFieldResult(
-            spec=spec,
-            status=policy.status,
-            potential=potential,
-            policy=policy,
-            snapshot=snapshot,
-        ).to_dict(),
-    )
+    return PotentialFlowFieldResult(
+        spec=spec,
+        status=policy.status,
+        potential=potential,
+        policy=policy,
+        snapshot=snapshot,
+    ).to_dict()
 
 
 def _result_records(
@@ -142,7 +140,51 @@ def _result_records(
     return spec, list(trajectory_records(result))
 
 
-@pytest.fixture(scope="module")  # type: ignore[untyped-decorator]
+class _ResidualQPlant:
+    """Unique Q inverse with a small, explicitly retained realization residual."""
+
+    def __init__(self, residual: float) -> None:
+        self.residual = residual
+
+    def snapshot_at_u(self, u: Any) -> KinematicGeometrySnapshot:
+        return linear_snapshot(
+            u,
+            ((1.0, 0.0), (0.0, 1.0)),
+            ((1.0, 0.0), (0.0, 1.0)),
+        )
+
+    def snapshot_at_q(self, q: Any) -> KinematicGeometrySnapshot:
+        realized = np.asarray(q, dtype=np.float64) + np.asarray(
+            (self.residual, 0.0), dtype=np.float64
+        )
+        return linear_snapshot(
+            realized,
+            ((1.0, 0.0), (0.0, 1.0)),
+            ((1.0, 0.0), (0.0, 1.0)),
+        )
+
+
+def _inverse_residual_records() -> tuple[Any, list[dict[str, Any]]]:
+    base = make_spec(
+        IDENTITY_PLANT,
+        policy_id="q_euclidean",
+        start_u=(0.5, -0.25),
+        q_goal=(0.0, 0.0),
+        dt=0.1,
+        horizon=0.2,
+        success_tolerance=1e-30,
+        run_id="q-inverse-residual",
+    )
+    spec = replace(
+        base,
+        state_match_tolerance=1e-9,
+        source_identity={"run_kind": "primary"},
+    )
+    result = run_potential_flow(_ResidualQPlant(5e-10), spec)
+    return spec, list(trajectory_records(result))
+
+
+@pytest.fixture(scope="module")
 def canonical_matrix() -> tuple[
     list[dict[str, Any]],
     dict[str, list[dict[str, Any]]],
@@ -239,6 +281,38 @@ def test_trajectory_replay_rejects_edited_target_and_endpoint() -> None:
     changed_endpoint[0]["payload"]["final_q"][0] += 0.1
     with pytest.raises(audit.V4_5PotentialFlowArtifactError):
         audit.verify_potential_flow_trajectory_records(changed_endpoint)
+
+
+def test_q_inverse_realization_uses_only_the_declared_state_tolerance() -> None:
+    spec, records = _inverse_residual_records()
+    states = [row for row in records if row["record_kind"] == "state"]
+    assert 0.0 < states[1]["payload"]["coordinate_realization_residual"] < 1e-9
+    audit.verify_potential_flow_trajectory_records(records, expected_spec=spec)
+
+    inaccurate_residual = copy.deepcopy(records)
+    changed_states = [
+        row for row in inaccurate_residual if row["record_kind"] == "state"
+    ]
+    changed_states[1]["payload"]["coordinate_realization_residual"] += 1e-10
+    with pytest.raises(
+        audit.V4_5PotentialFlowArtifactError, match="realization residual"
+    ):
+        audit.verify_potential_flow_trajectory_records(inaccurate_residual)
+
+    above_tolerance = copy.deepcopy(records)
+    changed_states = [
+        row for row in above_tolerance if row["record_kind"] == "state"
+    ]
+    changed_states[1]["payload"]["q"][0] += 2e-9
+    with pytest.raises(audit.V4_5PotentialFlowArtifactError, match="Euler transition"):
+        audit.verify_potential_flow_trajectory_records(above_tolerance)
+
+    _u_spec, strict_u = _result_records(policy_id="u_euclidean")
+    u_states = [row for row in strict_u if row["record_kind"] == "state"]
+    u_states[1]["payload"]["u"][0] += 5e-10
+    u_states[1]["payload"]["coordinate_realization_residual"] = 5e-10
+    with pytest.raises(audit.V4_5PotentialFlowArtifactError, match="Euler transition"):
+        audit.verify_potential_flow_trajectory_records(strict_u)
 
 
 def test_fake_covariant_success_at_rank_loss_is_rejected() -> None:

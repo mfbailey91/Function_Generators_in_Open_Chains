@@ -1278,10 +1278,20 @@ def verify_potential_flow_trajectory_records(
                 state_q[index + 1] if expected_coordinate == "q" else state_u[index + 1]
             )
             candidate = current + dt * coordinate
-            _close(realized, candidate, f"trajectory Euler transition {index}")
+            realization_residual = float(np.linalg.norm(realized - candidate))
+            _close(
+                realized,
+                candidate,
+                f"trajectory Euler transition {index}",
+                atol=state_tolerance if expected_coordinate == "q" else _ATOL,
+            )
+            if expected_coordinate == "q" and realization_residual > state_tolerance:
+                raise V4_5PotentialFlowArtifactError(
+                    "trajectory Q inverse realization exceeds state-match tolerance"
+                )
             _close(
                 residuals[index + 1],
-                float(np.linalg.norm(realized - candidate)),
+                realization_residual,
                 f"trajectory realization residual {index + 1}",
             )
     if len(steps) not in {completed, completed + 1}:
