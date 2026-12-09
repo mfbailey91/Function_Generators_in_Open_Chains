@@ -493,3 +493,14 @@ do not put a package's own eventual commit hash into its self-hashed files.
 - **Next concrete action:** commit and push this verified smoke evidence and
   its identity checkpoint, then execute the fresh registered 40,800-run study
   from the resulting clean committed checkout and independently verify it.
+
+## Tracking smoke evidence freeze — 2026-12-08 22:10 PST
+
+- **Evidence commit:** `5dff2f93c19ee5d10dbe07ebb787fecf9b5cba2f`
+  (`Add verified V4.4 tracking smoke evidence`).
+- **Publication:** pushed successfully to
+  `origin/codex/v4.8-completion-drive`; the evidence commit contains the exact
+  independently verified package digest recorded above.
+- **Next concrete action:** commit and push this evidence-identity checkpoint,
+  confirm the registered full-study root is absent on a clean checkout, then
+  run the fresh 40,800-run study and its independent verifier.
