@@ -17,10 +17,11 @@ from inequality_mechanisms.experiments.v4.intrinsic_static_wrench_config import 
 )
 from inequality_mechanisms.experiments.v4.paired_population_bank import (
     CONFIRMATION_SOLVER_SEED,
+    POPULATION_CPU_LIMIT_SECONDS,
     SOLVER_SEED,
 )
 
-CPU_BUDGET_SECONDS = 24 * 60 * 60
+CPU_BUDGET_SECONDS = POPULATION_CPU_LIMIT_SECONDS
 ARTIFACT_BUDGET_BYTES = 8 * 1024**3
 MAX_RAM_FRACTION = 0.50
 _COHORT_PER_STRATUM = {

@@ -5,7 +5,8 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypedDict
@@ -48,6 +49,7 @@ SOLVER_SEED = 480703
 BOOTSTRAP_SEED = 480704
 CONFIRMATION_SOLVER_SEED = 480705
 OUTER_PAIR_CAP = 20_000
+POPULATION_CPU_LIMIT_SECONDS = 24 * 60 * 60
 ACCEPTED_SIZE = 256
 STRATUM_SIZE = 64
 DESCRIPTOR_SAMPLE_COUNT = 65
@@ -106,14 +108,22 @@ class PairedPopulationBankError(ValueError):
 
 
 class UnfilledPopulationPool(PairedPopulationBankError):
-    """The proposal cap was reached with an incomplete accepted pool."""
+    """A recorded campaign limit was reached with an incomplete accepted pool."""
 
-    def __init__(self, accepted: int, ledger: list[dict[str, Any]]) -> None:
+    def __init__(
+        self,
+        accepted: int,
+        ledger: list[dict[str, Any]],
+        *,
+        reason: str = "outer_pair_proposal_cap",
+    ) -> None:
         super().__init__(
-            f"accepted {accepted}/{ACCEPTED_SIZE} after {OUTER_PAIR_CAP} pair proposals"
+            f"accepted {accepted}/{ACCEPTED_SIZE} after {len(ledger)} "
+            f"pair proposals ({reason})"
         )
         self.n_accepted = accepted
         self.ledger = ledger
+        self.reason = reason
 
 
 def _digest(obj: Any) -> str:
@@ -137,6 +147,7 @@ def population_geometry_settings() -> dict[str, Any]:
         "mount": "native_certified_midpoint_once",
         "matching": "span_after_mounting",
         "outer_pair_attempt_cap": OUTER_PAIR_CAP,
+        "campaign_cpu_budget_seconds": POPULATION_CPU_LIMIT_SECONDS,
         "n_accepted_pairs": ACCEPTED_SIZE,
         "stratum_size": STRATUM_SIZE,
         "n_equal_q_fractions_per_axis": DESCRIPTOR_SAMPLE_COUNT,
@@ -165,10 +176,12 @@ def _proposal_reason(bar: PlanarFourBar) -> str | None:
 
 
 def _draw_axis(
-    rng: Generator, *, axis: int
+    rng: Generator, *, axis: int, may_continue: Callable[[], bool] | None = None
 ) -> tuple[PlanarFourBar | None, list[dict[str, Any]]]:
     rows: list[dict[str, Any]] = []
     for draw in range(_PROPOSAL.max_draw_attempts):
+        if may_continue is not None and not may_continue():
+            return None, rows
         a, b, c = (
             float(v)
             for v in rng.uniform(_PROPOSAL.length_low, _PROPOSAL.length_high, size=3)
@@ -374,14 +387,28 @@ def build_population_bank(
     accepted: list[dict[str, Any]] = []
     axis_ids: set[str] = set()
     pair_ids: set[str] = set()
+    deadline = time.process_time() + POPULATION_CPU_LIMIT_SECONDS
+
+    def may_continue() -> bool:
+        return time.process_time() < deadline
+
     for attempt in range(OUTER_PAIR_CAP):
-        axis_a, draws_a = _draw_axis(rng, axis=0)
-        axis_b, draws_b = _draw_axis(rng, axis=1)
+        if not may_continue():
+            raise UnfilledPopulationPool(
+                len(accepted), ledger, reason="cpu_time_budget"
+            )
+        axis_a, draws_a = _draw_axis(rng, axis=0, may_continue=may_continue)
+        axis_b, draws_b = _draw_axis(rng, axis=1, may_continue=may_continue)
         row: dict[str, Any] = {
             "proposal_index": attempt,
             "axis_proposals": [draws_a, draws_b],
         }
         ledger.append(row)
+        if not may_continue():
+            row["disposition"] = "cpu_time_budget"
+            raise UnfilledPopulationPool(
+                len(accepted), ledger, reason="cpu_time_budget"
+            )
         if axis_a is None or axis_b is None:
             row["disposition"] = "axis_proposal_cap_exhausted"
             continue
@@ -395,6 +422,11 @@ def build_population_bank(
                 raise
             row["disposition"] = "required_q_domain_not_contained"
             continue
+        if not may_continue():
+            row["disposition"] = "cpu_time_budget"
+            raise UnfilledPopulationPool(
+                len(accepted), ledger, reason="cpu_time_budget"
+            )
         row.update(pair_id=geometry.pair_id, axis_ids=list(geometry.axis_ids))
         if geometry.pair_id in pair_ids:
             row["disposition"] = "duplicate_pair"

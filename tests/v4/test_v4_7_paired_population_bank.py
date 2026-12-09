@@ -7,13 +7,20 @@ from collections import Counter
 import numpy as np
 import pytest
 
+from inequality_mechanisms.experiments.v4 import paired_population_bank
 from inequality_mechanisms.experiments.v4.integrated_motion import CommonQDomain
 from inequality_mechanisms.experiments.v4.paired_population_bank import (
     PairedPopulationBankError,
+    UnfilledPopulationPool,
     _draw_axis,
     allocate_population_pool,
+    build_population_bank,
     population_geometry_settings,
     realize_population_pair,
+)
+from inequality_mechanisms.experiments.v4.population_bank_artifact import (
+    PopulationBankArtifactError,
+    restore_population_arms,
 )
 from inequality_mechanisms.mechanisms.population import (
     CrankRockerPopulationSpec,
@@ -70,6 +77,29 @@ def test_raw_axis_ledger_preserves_inherited_proposal_sequence():
         assert not any(row["disposition"] == "accepted_axis" for row in ledger[:-1])
 
 
+def test_cpu_limit_retains_partial_axis_proposals(monkeypatch):
+    monkeypatch.setattr(paired_population_bank, "POPULATION_CPU_LIMIT_SECONDS", 3)
+    monkeypatch.setattr(
+        paired_population_bank,
+        "load_integrated_task_bank",
+        lambda root: {
+            "geometry": {"required_q_domain": {"lower": [-1, -1], "upper": [1, 1]}}
+        },
+    )
+    clocks = iter([0.0, 1.0, 2.0])
+    monkeypatch.setattr(
+        paired_population_bank.time, "process_time", lambda: next(clocks, 3.0)
+    )
+    with pytest.raises(UnfilledPopulationPool, match="cpu_time_budget") as caught:
+        build_population_bank(source_revision="a" * 40)
+    [row] = caught.value.ledger
+    first_axis, second_axis = row["axis_proposals"]
+    assert len(first_axis) == 1 and not second_axis
+    assert row["proposal_index"] == 0
+    assert row["disposition"] == "cpu_time_budget"
+    assert caught.value.n_accepted == 0
+
+
 def test_real_descriptor_uses_fixed_fractions_and_single_mount():
     rng = np.random.Generator(np.random.PCG64(480701))
     a, _ = _draw_axis(rng, axis=0)
@@ -93,3 +123,18 @@ def test_real_descriptor_uses_fixed_fractions_and_single_mount():
         assert len(record["log_abs_gain"]) == 65
         assert record["q_samples"][0] == domain.lower[axis]
         assert record["q_samples"][-1] == domain.upper[axis]
+    pair_record = {
+        "pair_id": realized.pair_id,
+        "branches": {name: arm.branch.to_dict() for name, arm in realized.arms.items()},
+    }
+    restored = restore_population_arms(pair_record, domain=domain)
+    for name, arm in restored.items():
+        assert arm.branch.branch_id == realized.arms[name].branch.branch_id
+        np.testing.assert_allclose(
+            arm.branch.forward(arm.branch.inverse([0.01, -0.02])),
+            [0.01, -0.02],
+            atol=1e-6,
+            rtol=0,
+        )
+    with pytest.raises(PopulationBankArtifactError, match="closed-B coverage"):
+        restore_population_arms(pair_record, domain=CommonQDomain((-3, -3), (3, 3)))
