@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Generate, append-only resume, or verify one exact V4.6 package."""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+from typing import Any, cast
+
+from inequality_mechanisms.audits.v4_4_artifact import strict_json
+from inequality_mechanisms.experiments.v4.integrated_application_artifact import (
+    REPO_ROOT,
+    generate_integrated_application_package,
+)
+from inequality_mechanisms.experiments.v4.integrated_transport import (
+    SMOKE_ROOT,
+    STUDY_ROOT,
+)
+
+
+def _verify(scope: str) -> dict[str, Any]:
+    try:
+        module = importlib.import_module(
+            "inequality_mechanisms.audits.v4_6_integrated_application_artifact"
+        )
+    except ModuleNotFoundError as exc:  # pragma: no cover - pre-integration only
+        raise SystemExit(
+            "independent V4.6 integrated-application verifier is not installed"
+        ) from exc
+    relative = SMOKE_ROOT if scope == "smoke" else STUDY_ROOT
+    result = module.verify_v4_6_integrated_application_artifact(REPO_ROOT / relative)
+    if not isinstance(result, dict):
+        raise TypeError("independent V4.6 verifier returned a non-object")
+    return cast(dict[str, Any], result)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--scope",
+        choices=("smoke", "study"),
+        required=True,
+        help="Exact prospectively frozen integrated matrix",
+    )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--resume",
+        action="store_true",
+        help="Append only guard-verified missing shards in an incomplete package",
+    )
+    mode.add_argument(
+        "--verify",
+        action="store_true",
+        help="Read-only independent verification; never generates or resumes",
+    )
+    args = parser.parse_args()
+    result = (
+        _verify(args.scope)
+        if args.verify
+        else generate_integrated_application_package(
+            scope=args.scope,
+            resume=args.resume,
+        )
+    )
+    print(strict_json(result))
+
+
+if __name__ == "__main__":
+    main()
