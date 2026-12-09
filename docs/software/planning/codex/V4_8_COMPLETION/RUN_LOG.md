@@ -295,3 +295,18 @@ do not put a package's own eventual commit hash into its self-hashed files.
   revision; confirm a clean committed checkout; generate and independently
   verify the corrective atlas; commit and push that evidence; repeat for
   tracking smoke and then the full tracking study.
+
+## Source freeze — 2026-12-08 20:45 PST
+
+- **Stage/work package:** V4.4 corrective-atlas and tracking source freeze.
+- **Source commit:** `dd7e40536b0fe7bc0ebb828999c392516ed7e7d8`
+  (`Complete V4.4 corrective atlas and tracking source gate`).
+- **Publication:** pushed successfully to
+  `origin/codex/v4.8-completion-drive`; the worktree was clean immediately
+  after the commit and push.
+- **Evidence state:** the corrective-atlas, tracking-smoke, and tracking-study
+  canonical roots remained absent. No production generation had begun at this
+  checkpoint.
+- **Next concrete action:** commit and push this source-identity checkpoint,
+  re-confirm the common production preflight on a clean committed checkout,
+  then run the fresh-only corrective-atlas generator without interruption.

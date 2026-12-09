@@ -4,7 +4,7 @@
   "mission_state": "in_progress",
   "current_stage": "V4.4",
   "owner_review": "pending",
-  "last_source_commit": null,
+  "last_source_commit": "dd7e40536b0fe7bc0ebb828999c392516ed7e7d8",
   "stages": {
     "V4.4": {
       "state": "in_progress",
@@ -49,6 +49,6 @@
       "blockers": []
     }
   },
-  "next_action": "Commit and push the settled V4.4 source/config/test revision; confirm a clean committed checkout; then generate, independently verify, and separately commit and push the corrective atlas, tracking smoke, and full tracking study in that order.",
-  "last_checkpoint": "2026-12-08 20:42 PST: the settled V4.4 source gate is complete but V4.4 remains in progress and no canonical corrective or tracking result root exists. The integrated V4.4 suite passed 311 tests; the immutable 17-case atlas verifier passed with its frozen digest and exact 55,539-row/18,513-pair/1,332,936-IK counts. A whole-repository run exposed and localized a native multi-goal OMPL PRM GIL/mutex deadlock; the adapter now uses sequential frozen single-goal sessions with full aggregate accounting and selected-trace provenance. An intermediate full run had 1,846 passes and one environment-sensitive mypy-baseline failure; the pristine source reproduced 381 findings, and a narrow optional-OMPL annotation restored the unchanged frozen count of 379. The final whole-repository gate passed 1,847 tests in 1,740.98 seconds with one existing matplotlib warning; the known nonfatal nanobind shutdown leak report remains recorded. Independent review found no source blocker. Source is not yet committed, no generation has run, and no completion claim is made."
+  "next_action": "Commit and push the source-identity checkpoint; re-confirm a clean committed checkout; then generate, independently verify, and separately commit and push the corrective atlas, tracking smoke, and full tracking study in that order.",
+  "last_checkpoint": "2026-12-08 20:45 PST: V4.4 source commit dd7e40536b0fe7bc0ebb828999c392516ed7e7d8 was created after the final source gates and pushed to origin/codex/v4.8-completion-drive. The checkout was clean immediately afterward and the three canonical V4.4 result roots remained absent. V4.4 is still in progress: no corrective or tracking production generation has run, no evidence digest exists, and no stage-completion claim is made. The next action is the committed source-identity checkpoint followed by the fresh-only corrective-atlas generation and independent verification."
 }
