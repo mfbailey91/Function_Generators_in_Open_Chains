@@ -504,3 +504,30 @@ do not put a package's own eventual commit hash into its self-hashed files.
 - **Next concrete action:** commit and push this evidence-identity checkpoint,
   confirm the registered full-study root is absent on a clean checkout, then
   run the fresh 40,800-run study and its independent verifier.
+
+## Full tracking study generation and source checkpoint — 2026-12-09 12:24 PST
+
+- The full study generated from clean pushed revision
+  `458286cc574290db836cdc1f2d27e47692fa4f66` with
+  `/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_4_velocity_tracking.py --scope study`
+  (exit 0). The canonical root is
+  `results/v4_review/v4_4_velocity_tracking_study` and the reported files digest
+  is `b9ca85174109e5d9777e1356f8b138c3d4d255dc30fa0d7886dd7449a8487ec9`.
+  All 17 cases and 40,800 runs were generated, with 3,794,474 retained timestep
+  records. The generator reported 28,686 full-duration completions,
+  1,914 domain-boundary exits, and 10,200 path-undefined outcomes.
+  The refinement report retained 2,040 triplets, 117 divergence flags, and
+  124 status-change flags. These counts are pending independent verification.
+- The independent verifier started with
+  `/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_4_velocity_tracking.py --scope study --verify`.
+  It uses deep geometry replay at stride one. Check the running process or
+  repeat read-only verification if interrupted. The generated package remains
+  uncommitted pending verification.
+- V4.5 preparation work was checkpointed separately on the local
+  `codex/v4.5-implementation-prep` branch at
+  `6dd5aebef4807b62165ee7d1581b3b4abda01d04`. The contract, core flow,
+  retained-source runner, and analysis checks passed (71 tests in 22.52 s).
+  Completing the package-level verifier and bounded viewer is still required.
+  Comparative V4.5 generation has yet to begin.
+- Finish study verification and the V4.4 closeout, then integrate and test the
+  V4.5 source checkpoint before freezing any V4.5 evidence.
