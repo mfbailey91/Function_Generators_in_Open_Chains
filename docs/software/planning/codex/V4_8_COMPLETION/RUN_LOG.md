@@ -618,3 +618,27 @@ do not put a package's own eventual commit hash into its self-hashed files.
 - The canonical study root still has its original generated contents. Its
   evidence commit is pending a successful full replay. The prior browser
   observation applies to this retained root.
+
+## Full repository regression passed — 2026-12-09 13:48 PST
+
+- `/usr/bin/caffeinate -i venv/v48-py311/bin/python -m pytest -q` on
+  `0f664de9c666ff2f44d280cd47c0e444e828ac7a` exited 0, with 1,855 passed
+  in 1,846.43 seconds. It reported one inherited Matplotlib tight-layout
+  warning and the OMPL nanobind interpreter-shutdown reference warnings
+  (784 instances, five types, 119 functions). The full tracking artifact
+  replay still has to finish.
+- V4.5 preparation commits in application order are
+  `6dd5aebef4807b62165ee7d1581b3b4abda01d04`,
+  `331e87343a49f24ee0d9a50ce95f2e8edca8dc6f`, and
+  `b4b5605bb383fc7143f6f65cd2a2065b5783efc3`. The last commit uses the
+  existing state-match tolerance for inverse-realized Q Euler steps in the
+  independent audit and keeps strict U Euler checks. Its 12 verifier tests,
+  Ruff and strict mypy passed. Comparative flow generation remains pending.
+- The isolated V4.7 source checkpoints now include complete geometry-bank
+  authoring and validation
+  `d24bd69558f5e27aae3c54e8d3272a3c905f31cf` (seven tests) and the shared
+  per-policy evaluator with lossless sample transport
+  `01a5222142a32911aaa9c50caeefb3d0af09529d` (nine tests). The tests include
+  real local fixture trajectories and corrupted sample rejection. No
+  production geometry bank, population calibration, pilot, production, or
+  confirmation outcomes have been produced.
