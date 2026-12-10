@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import tracemalloc
 import zipfile
 from collections.abc import Iterator, Mapping
 from pathlib import Path
@@ -170,6 +172,124 @@ def test_phase_completes_manifest_last_and_reader_replays_exact_order(
             limits=_limits(),
             resume=True,
         )
+
+
+def test_streaming_writer_preserves_previous_deterministic_pair_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(population_phase_artifact.time, "process_time", lambda: 1.0)
+    root = tmp_path / "phase"
+    run_population_phase(
+        root,
+        identity=_identity(),
+        cells=_cells(),
+        evaluate=_emission,
+        validate=_validate,
+        limits=_limits(),
+    )
+    digests = {
+        path.name: hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in sorted((root / "pairs").glob("*.zip"))
+    }
+    assert digests == {
+        "pair_000.zip": (
+            "4bb745d2dc8f8482463b418a8449ea52c465ebbc68292a3efa31ecb930af4b10"
+        ),
+        "pair_001.zip": (
+            "8bd1f5b11dfa0a8d29953058e062eeda0e19c6291360b74e7e2bb38d5a54db38"
+        ),
+    }
+
+
+def test_pair_readback_streams_large_payloads_with_bounded_retention(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    level = PopulationLevel(33, 32, 0.01, 0.01)
+    cells = tuple(
+        PopulationCell(
+            campaign_id="v4_7_test_campaign",
+            cohort="pilot",
+            pair_id="pair_000",
+            stratum=0,
+            task_id="neutral_000",
+            arm_id=f"arm_{index:03d}",
+            column_id="flow",
+            policy_id=f"flow_policy_{index:03d}",
+            seed=17,
+            resolution_id="production",
+            level=level,
+        )
+        for index in range(128)
+    )
+
+    def payload(cell: PopulationCell) -> bytes:
+        seed = cell.cell_id.encode()
+        return (seed * (65_536 // len(seed) + 1))[:65_536]
+
+    def emission(cell: PopulationCell) -> PopulationCellEmission:
+        return PopulationCellEmission(_outcome(cell), {"payload.bin": payload(cell)})
+
+    def validate(
+        cell: PopulationCell,
+        outcome: Mapping[str, Any],
+        blobs: Mapping[str, bytes],
+    ) -> None:
+        assert outcome == _outcome(cell)
+        assert blobs == {"payload.bin": payload(cell)}
+
+    limits = PopulationPhaseLimits(
+        max_phase_bytes=64_000_000,
+        max_pair_bytes=32_000_000,
+        max_blob_bytes=1_000_000,
+        max_cell_blob_bytes=2_000_000,
+        max_cpu_seconds=3_600.0,
+        max_rss_bytes=2**50,
+    )
+    root = tmp_path / "phase"
+    tracemalloc.start()
+    run_population_phase(
+        root,
+        identity=_identity(),
+        cells=cells,
+        evaluate=emission,
+        validate=validate,
+        limits=limits,
+    )
+    _, write_peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    pair_path = root / "pairs" / "pair_000.zip"
+    original_inventory = population_phase_artifact._safe_zip_inventory
+    pair_inventory_calls = 0
+
+    def counted_inventory(path: Path, *, limit: int):
+        nonlocal pair_inventory_calls
+        if path == pair_path:
+            pair_inventory_calls += 1
+        return original_inventory(path, limit=limit)
+
+    monkeypatch.setattr(
+        population_phase_artifact, "_safe_zip_inventory", counted_inventory
+    )
+    tracemalloc.start()
+    count = 0
+    retained_bytes = 0
+    for _, _, blobs in iter_population_phase_outcomes(
+        root,
+        identity=_identity(),
+        cells=cells,
+        validate=validate,
+        limits=limits,
+    ):
+        count += 1
+        retained_bytes += sum(len(value) for value in blobs.values())
+    _, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    assert count == len(cells)
+    assert retained_bytes == len(cells) * 65_536
+    assert pair_inventory_calls == 1
+    assert pair_path.stat().st_size > 8_000_000
+    assert write_peak < 4_000_000
+    assert peak < 6_500_000
 
 
 def test_controlled_stop_resumes_only_remaining_cells_with_same_science(

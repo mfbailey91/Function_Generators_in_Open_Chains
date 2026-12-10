@@ -20,7 +20,7 @@ import sys
 import time
 import uuid
 import zipfile
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -207,6 +207,38 @@ class _PairDescriptor:
         return asdict(self)
 
 
+@dataclass(frozen=True, slots=True)
+class _ZipMemberDescriptor:
+    """Bounded metadata needed to reopen one already-inspected ZIP member."""
+
+    name: str
+    date_time: tuple[int, int, int, int, int, int]
+    compress_type: int
+    create_system: int
+    external_attr: int
+    flag_bits: int
+    file_size: int
+    compress_size: int
+    crc: int
+    header_offset: int
+    extra: bytes
+    comment: bytes
+
+
+@dataclass(frozen=True, slots=True)
+class _SafeZipInventory:
+    path: Path
+    fingerprint: tuple[int, int, int, int, int]
+    members: tuple[_ZipMemberDescriptor, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _ZipMemberSource:
+    target_name: str
+    inventory: _SafeZipInventory
+    member: _ZipMemberDescriptor
+
+
 def _sha256_json(value: Any) -> str:
     return hashlib.sha256(strict_json(value, indent=None).encode("utf-8")).hexdigest()
 
@@ -333,40 +365,168 @@ def _write_deterministic_zip(
             pass
 
 
-def _safe_zip_members(path: Path, *, limit: int) -> dict[str, bytes]:
+def _zip_fingerprint(stat: os.stat_result) -> tuple[int, int, int, int, int]:
+    return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+def _zip_member_descriptor(info: zipfile.ZipInfo) -> _ZipMemberDescriptor:
+    return _ZipMemberDescriptor(
+        name=info.filename,
+        date_time=info.date_time,
+        compress_type=info.compress_type,
+        create_system=info.create_system,
+        external_attr=info.external_attr,
+        flag_bits=info.flag_bits,
+        file_size=info.file_size,
+        compress_size=info.compress_size,
+        crc=info.CRC,
+        header_offset=info.header_offset,
+        extra=info.extra,
+        comment=info.comment,
+    )
+
+
+def _safe_zip_inventory(path: Path, *, limit: int) -> _SafeZipInventory:
+    """Authenticate ZIP framing while retaining metadata, never member payloads."""
     if path.is_symlink() or not path.is_file() or path.stat().st_size > limit:
         raise PopulationPhaseError("phase archive is missing or oversized")
-    output: dict[str, bytes] = {}
+    members: list[_ZipMemberDescriptor] = []
     total = 0
     previous_name: str | None = None
     try:
-        with zipfile.ZipFile(path, "r") as archive:
-            for info in archive.infolist():
-                name = info.filename
-                if (
-                    len(output) >= _MAX_ARCHIVE_MEMBERS
-                    or name in output
-                    or name.startswith("/")
-                    or ".." in Path(name).parts
-                    or "\\" in name
-                    or info.is_dir()
-                    or info.file_size < 0
-                    or (previous_name is not None and name <= previous_name)
-                    or info.date_time != (1980, 1, 1, 0, 0, 0)
-                    or info.compress_type != zipfile.ZIP_STORED
-                    or info.create_system != 3
-                    or info.external_attr != 0o100644 << 16
-                    or info.flag_bits != 0
-                ):
-                    raise PopulationPhaseError("phase archive inventory is unsafe")
-                total += info.file_size
-                if total > limit:
-                    raise PopulationPhaseError("phase archive raw bytes exceed ceiling")
-                output[name] = archive.read(info)
-                previous_name = name
+        with path.open("rb") as stream:
+            fingerprint = _zip_fingerprint(os.fstat(stream.fileno()))
+            with zipfile.ZipFile(stream, "r") as archive:
+                for info in archive.infolist():
+                    name = info.filename
+                    if (
+                        len(members) >= _MAX_ARCHIVE_MEMBERS
+                        or name.startswith("/")
+                        or ".." in Path(name).parts
+                        or "\\" in name
+                        or info.is_dir()
+                        or info.file_size < 0
+                        or (previous_name is not None and name <= previous_name)
+                        or info.date_time != (1980, 1, 1, 0, 0, 0)
+                        or info.compress_type != zipfile.ZIP_STORED
+                        or info.create_system != 3
+                        or info.external_attr != 0o100644 << 16
+                        or info.flag_bits != 0
+                    ):
+                        raise PopulationPhaseError("phase archive inventory is unsafe")
+                    total += info.file_size
+                    if total > limit:
+                        raise PopulationPhaseError(
+                            "phase archive raw bytes exceed ceiling"
+                        )
+                    members.append(_zip_member_descriptor(info))
+                    previous_name = name
+            if _zip_fingerprint(os.fstat(stream.fileno())) != fingerprint:
+                raise PopulationPhaseError("phase archive changed while inspected")
     except (OSError, zipfile.BadZipFile) as exc:
         raise PopulationPhaseError("phase archive is invalid") from exc
-    return output
+    return _SafeZipInventory(path, fingerprint, tuple(members))
+
+
+def _iter_zip_source_payloads(
+    sources: Iterable[_ZipMemberSource],
+) -> Iterator[tuple[str, bytes]]:
+    """Read at most one member payload while replaying authenticated sources."""
+    active: _SafeZipInventory | None = None
+    stream: Any | None = None
+    archive: zipfile.ZipFile | None = None
+
+    def close_active() -> None:
+        nonlocal active, stream, archive
+        if archive is not None:
+            archive.close()
+        if stream is not None:
+            if (
+                active is not None
+                and _zip_fingerprint(os.fstat(stream.fileno())) != active.fingerprint
+            ):
+                stream.close()
+                archive = None
+                stream = None
+                active = None
+                raise PopulationPhaseError("phase archive changed while read")
+            stream.close()
+        archive = None
+        stream = None
+        active = None
+
+    try:
+        for source in sources:
+            if source.inventory is not active:
+                close_active()
+                path = source.inventory.path
+                if path.is_symlink() or not path.is_file():
+                    raise PopulationPhaseError("phase archive is missing or aliased")
+                stream = path.open("rb")
+                if (
+                    _zip_fingerprint(os.fstat(stream.fileno()))
+                    != source.inventory.fingerprint
+                ):
+                    raise PopulationPhaseError("phase archive changed after inventory")
+                archive = zipfile.ZipFile(stream, "r")
+                active = source.inventory
+            if archive is None:
+                raise PopulationPhaseError("phase archive reader was not initialized")
+            try:
+                info = archive.getinfo(source.member.name)
+                if _zip_member_descriptor(info) != source.member:
+                    raise PopulationPhaseError(
+                        "phase archive member changed after inventory"
+                    )
+                payload = archive.read(info)
+            except (KeyError, OSError, RuntimeError, zipfile.BadZipFile) as exc:
+                if isinstance(exc, PopulationPhaseError):
+                    raise
+                raise PopulationPhaseError("phase archive member is invalid") from exc
+            if len(payload) != source.member.file_size:
+                raise PopulationPhaseError("phase archive member size changed")
+            yield source.target_name, payload
+    finally:
+        close_active()
+
+
+def _sources_for_inventory(
+    inventory: _SafeZipInventory,
+    *,
+    rename: Callable[[str], str] | None = None,
+) -> tuple[_ZipMemberSource, ...]:
+    return tuple(
+        _ZipMemberSource(
+            member.name if rename is None else rename(member.name), inventory, member
+        )
+        for member in inventory.members
+    )
+
+
+def _assert_zip_sources_equal(
+    inventory: _SafeZipInventory,
+    sources: tuple[_ZipMemberSource, ...],
+    *,
+    detail: str,
+) -> None:
+    actual_sources = _sources_for_inventory(inventory)
+    if [source.target_name for source in actual_sources] != [
+        source.target_name for source in sources
+    ]:
+        raise PopulationPhaseError(detail)
+    for actual, expected in zip(
+        _iter_zip_source_payloads(actual_sources),
+        _iter_zip_source_payloads(sources),
+        strict=True,
+    ):
+        if actual != expected:
+            raise PopulationPhaseError(detail)
+
+
+def _safe_zip_members(path: Path, *, limit: int) -> dict[str, bytes]:
+    """Materialize one already-bounded cell archive; pair readers stream instead."""
+    inventory = _safe_zip_inventory(path, limit=limit)
+    return dict(_iter_zip_source_payloads(_sources_for_inventory(inventory)))
 
 
 def _cell_from_dict(value: Mapping[str, Any]) -> PopulationCell:
@@ -1134,36 +1294,52 @@ def _consolidate_task(
             resource_reason="pair_storage_limit",
         )
     if events_archive.exists():
-        archived = _safe_zip_members(events_archive, limit=limits.max_pair_bytes)
-        if event_files and archived != {
-            f"events/{path.name}": path.read_bytes() for path in event_files
-        }:
-            raise PopulationPhaseError("task event archive differs from source events")
+        archived = _safe_zip_inventory(events_archive, limit=limits.max_pair_bytes)
+        if event_files:
+            expected_names = [f"events/{path.name}" for path in event_files]
+            if [member.name for member in archived.members] != expected_names:
+                raise PopulationPhaseError(
+                    "task event archive differs from source events"
+                )
+            archived_sources = _sources_for_inventory(archived)
+            for (name, payload), source in zip(
+                _iter_zip_source_payloads(archived_sources),
+                event_files,
+                strict=True,
+            ):
+                if name != f"events/{source.name}" or payload != source.read_bytes():
+                    raise PopulationPhaseError(
+                        "task event archive differs from source events"
+                    )
     blob_files = sorted(blobs_dir.glob("*.zip")) if blobs_dir.is_dir() else []
-    blob_members: dict[str, bytes] = {}
+    blob_sources: dict[str, _ZipMemberSource] = {}
     for path in blob_files:
         parts = path.stem.split(".")
         if len(parts) != 3 or _HEX_DIGEST.fullmatch(parts[1]) is None:
             raise PopulationPhaseError("cell blob archive name changed")
         attempt = int(parts[2])
-        for name, payload in _safe_zip_members(
-            path, limit=limits.max_cell_blob_bytes
-        ).items():
-            logical = f"blobs/{parts[1]}/attempt-{attempt}/{name}"
-            if logical in blob_members:
+        inventory = _safe_zip_inventory(path, limit=limits.max_cell_blob_bytes)
+        for member in inventory.members:
+            logical = f"blobs/{parts[1]}/attempt-{attempt}/{member.name}"
+            if logical in blob_sources:
                 raise PopulationPhaseError("duplicate logical task blob")
-            blob_members[logical] = payload
-    if blob_members and not blobs_archive.exists():
+            blob_sources[logical] = _ZipMemberSource(logical, inventory, member)
+    ordered_blob_sources = tuple(blob_sources[name] for name in sorted(blob_sources))
+    if ordered_blob_sources and not blobs_archive.exists():
         _write_deterministic_zip(
             blobs_archive,
-            sorted(blob_members.items()),
+            _iter_zip_source_payloads(ordered_blob_sources),
             limit=limits.max_pair_bytes,
             resource_reason="pair_storage_limit",
         )
     if blobs_archive.exists():
-        archived_blobs = _safe_zip_members(blobs_archive, limit=limits.max_pair_bytes)
-        if blob_members and archived_blobs != blob_members:
-            raise PopulationPhaseError("task blob archive differs from cell blobs")
+        archived_blobs = _safe_zip_inventory(blobs_archive, limit=limits.max_pair_bytes)
+        if ordered_blob_sources:
+            _assert_zip_sources_equal(
+                archived_blobs,
+                ordered_blob_sources,
+                detail="task blob archive differs from cell blobs",
+            )
     for path in (*event_files, *blob_files):
         path.unlink()
     _remove_empty_tree(events_dir, stop=_runtime_pair(root, cell.pair_id))
@@ -1221,37 +1397,44 @@ def _finalize_pair(
 ) -> Path:
     runtime = _runtime_pair(root, descriptor.pair_id)
     tasks = tuple(dict.fromkeys(cell.task_id for cell in cells))
-    members: dict[str, bytes] = {
-        "metadata.json": (
-            strict_json(
-                _pair_metadata(descriptor, identity_digest=identity_digest, cells=cells)
-            )
-            + "\n"
-        ).encode()
-    }
+    metadata = (
+        strict_json(
+            _pair_metadata(descriptor, identity_digest=identity_digest, cells=cells)
+        )
+        + "\n"
+    ).encode()
+    sources: dict[str, _ZipMemberSource] = {}
     for task_id in tasks:
         events = runtime / "tasks" / f"{task_id}.events.zip"
         if not events.is_file() or events.is_symlink():
             raise PopulationPhaseError("complete pair lacks a task event archive")
-        for name, payload in _safe_zip_members(
-            events, limit=limits.max_pair_bytes
-        ).items():
-            member_name = f"events/{task_id}/{Path(name).name}"
-            if member_name in members:
+        event_inventory = _safe_zip_inventory(events, limit=limits.max_pair_bytes)
+        for member in event_inventory.members:
+            member_name = f"events/{task_id}/{Path(member.name).name}"
+            if member_name in sources:
                 raise PopulationPhaseError("duplicate pair event member")
-            members[member_name] = payload
+            sources[member_name] = _ZipMemberSource(
+                member_name, event_inventory, member
+            )
         blobs = runtime / "tasks" / f"{task_id}.blobs.zip"
         if blobs.exists() or blobs.is_symlink():
-            for name, payload in _safe_zip_members(
-                blobs, limit=limits.max_pair_bytes
-            ).items():
-                if name in members:
+            blob_inventory = _safe_zip_inventory(blobs, limit=limits.max_pair_bytes)
+            for member in blob_inventory.members:
+                if member.name in sources:
                     raise PopulationPhaseError("duplicate pair blob member")
-                members[name] = payload
+                sources[member.name] = _ZipMemberSource(
+                    member.name, blob_inventory, member
+                )
+    ordered_sources = tuple(sources[name] for name in sorted(sources))
+
+    def members() -> Iterator[tuple[str, bytes]]:
+        yield from _iter_zip_source_payloads(ordered_sources)
+        yield "metadata.json", metadata
+
     target = root / "pairs" / f"{descriptor.pair_id}.zip"
     _write_deterministic_zip(
         target,
-        sorted(members.items()),
+        members(),
         limit=limits.max_pair_bytes,
         resource_reason="pair_storage_limit",
     )
@@ -1276,7 +1459,7 @@ def _cleanup_published_pair_transaction(path: Path) -> None:
     pending.rmdir()
 
 
-def _read_validated_pair_shard(
+def _iter_validated_pair_shard(
     path: Path,
     descriptor: _PairDescriptor,
     *,
@@ -1285,30 +1468,30 @@ def _read_validated_pair_shard(
     limits: PopulationPhaseLimits,
     validate: Callable[[PopulationCell, Mapping[str, Any], Mapping[str, bytes]], None],
     progress_tick: Callable[[], None] | None = None,
-) -> tuple[
+) -> Generator[
+    tuple[PopulationCell, Mapping[str, Any], Mapping[str, bytes]],
+    None,
     dict[str, Any],
-    tuple[tuple[PopulationCell, Mapping[str, Any], Mapping[str, bytes]], ...],
 ]:
-    members = _safe_zip_members(path, limit=limits.max_pair_bytes)
-    metadata_raw = members.pop("metadata.json", None)
-    if metadata_raw is None:
+    """Validate one pair with bounded payload retention and yield cells in order."""
+    inventory = _safe_zip_inventory(path, limit=limits.max_pair_bytes)
+    member_by_name = {member.name: member for member in inventory.members}
+    metadata_member = member_by_name.get("metadata.json")
+    if metadata_member is None:
         raise PopulationPhaseError("pair shard metadata is absent")
-    metadata = read_json_text(metadata_raw.decode())
-    if metadata != _pair_metadata(
-        descriptor, identity_digest=identity_digest, cells=cells
-    ):
-        raise PopulationPhaseError("pair shard metadata changed")
-    events_by_cell: dict[str, dict[int, dict[str, Any]]] = {
-        cell.cell_id: {} for cell in cells
+    event_members = {
+        name: member
+        for name, member in member_by_name.items()
+        if name.startswith("events/")
     }
-    starts_by_cell: dict[str, set[int]] = {cell.cell_id: set() for cell in cells}
-    referenced_blobs: set[str] = set()
-    cell_by_id = {cell.cell_id: cell for cell in cells}
-    cell_index_by_id = {
-        cell.cell_id: descriptor.first_cell_index + offset
-        for offset, cell in enumerate(cells)
+    blob_members = {
+        name: member
+        for name, member in member_by_name.items()
+        if name.startswith("blobs/")
     }
-    n_attempts = 0
+    if set(member_by_name) != {"metadata.json", *event_members, *blob_members}:
+        raise PopulationPhaseError("pair shard contains an unknown member")
+
     result_event_keys = {
         "schema_version",
         "event_kind",
@@ -1331,186 +1514,238 @@ def _read_validated_pair_shard(
         "cell_id",
         "cell_sha256",
     }
-    for name, payload in sorted(members.items()):
-        if not name.startswith("events/"):
-            continue
-        event = read_json_text(payload.decode())
+    referenced_blobs: set[str] = set()
+    consumed_events: set[str] = set()
+    scientific = hashlib.sha256()
+    resources_by_column: dict[str, dict[str, float | int]] = {}
+    n_attempts = 0
+
+    stream = path.open("rb")
+    if _zip_fingerprint(os.fstat(stream.fileno())) != inventory.fingerprint:
+        stream.close()
+        raise PopulationPhaseError("pair shard changed after inventory")
+    try:
+        archive = zipfile.ZipFile(stream, "r")
+    except (OSError, zipfile.BadZipFile) as exc:
+        stream.close()
+        raise PopulationPhaseError("pair shard is invalid") from exc
+
+    def read_member(member: _ZipMemberDescriptor) -> bytes:
+        try:
+            info = archive.getinfo(member.name)
+            if _zip_member_descriptor(info) != member:
+                raise PopulationPhaseError("pair shard member changed after inventory")
+            payload = archive.read(info)
+        except (KeyError, OSError, RuntimeError, zipfile.BadZipFile) as exc:
+            if isinstance(exc, PopulationPhaseError):
+                raise
+            raise PopulationPhaseError("pair shard member is invalid") from exc
+        if len(payload) != member.file_size:
+            raise PopulationPhaseError("pair shard member size changed")
+        return payload
+
+    def read_event(member: _ZipMemberDescriptor) -> tuple[dict[str, Any], str]:
+        event = read_json_text(read_member(member).decode())
         if not isinstance(event, dict):
             raise PopulationPhaseError("pair event is not an object")
         event_id = event.pop("event_id", None)
         if (
             event.get("schema_version") != PHASE_EVENT_SCHEMA
+            or not isinstance(event_id, str)
             or event_id != _sha256_json(event)
-            or event.get("cell_id") not in cell_by_id
-            or event.get("cell_sha256")
-            != _sha256_json(cell_by_id[event["cell_id"]].to_dict())
-            or event.get("attempt") not in (0, 1)
-            or event.get("cell_index") != cell_index_by_id[event["cell_id"]]
         ):
             raise PopulationPhaseError("pair event identity changed")
-        cell_id = str(event["cell_id"])
-        attempt = int(event["attempt"])
-        cell = cell_by_id[cell_id]
-        event_kind = event.get("event_kind")
-        kind = "start" if event_kind == "attempt_started" else "result"
-        expected_name = (
-            f"events/{cell.task_id}/{cell_index_by_id[cell_id]:09d}."
-            f"{cell_id}.{attempt}.{kind}.json"
-        )
-        if name != expected_name:
-            raise PopulationPhaseError("pair event path changed")
-        if event.get("event_kind") == "attempt_started":
-            if set(event) != start_event_keys or attempt in starts_by_cell[cell_id]:
-                raise PopulationPhaseError("duplicate pair attempt start")
-            starts_by_cell[cell_id].add(attempt)
-        elif event.get("event_kind") == "attempt_result":
-            if set(event) != result_event_keys or attempt in events_by_cell[cell_id]:
-                raise PopulationPhaseError("duplicate pair attempt result")
-            _attempt_cpu_seconds(event)
-            events_by_cell[cell_id][attempt] = {**event, "event_id": event_id}
-            n_attempts += 1
-        else:
-            raise PopulationPhaseError("unknown pair event kind")
-    outputs: list[tuple[PopulationCell, Mapping[str, Any], Mapping[str, bytes]]] = []
-    scientific = hashlib.sha256()
-    resources_by_column: dict[str, dict[str, float | int]] = {}
-    for cell in cells:
-        results = events_by_cell[cell.cell_id]
-        starts = starts_by_cell[cell.cell_id]
-        expected_attempts = set(range(len(results)))
-        if (
-            set(results) != starts
-            or set(results) != expected_attempts
-            or not 1 <= len(results) <= 2
+        return event, event_id
+
+    try:
+        metadata = read_json_text(read_member(metadata_member).decode())
+        if metadata != _pair_metadata(
+            descriptor, identity_digest=identity_digest, cells=cells
         ):
-            raise PopulationPhaseError("pair attempt inventory is incomplete")
-        verified = [
-            row
-            for row in results.values()
-            if row.get("disposition") == "verified_outcome"
-        ]
-        if (
-            len(verified) != 1
-            or results[max(results)].get("disposition") != "verified_outcome"
-        ):
-            raise PopulationPhaseError("pair cell lacks one final verified outcome")
-        final = verified[0]
-        outcome = final.get("outcome")
-        if not isinstance(outcome, Mapping):
-            raise PopulationPhaseError("verified pair outcome is missing")
-        _validate_outcome(cell, outcome)
-        blobs: dict[str, bytes] = {}
-        column = resources_by_column.setdefault(
-            cell.column_id,
-            {
-                "n_cells": 0,
-                "n_attempts": 0,
-                "attempt_cpu_seconds": 0.0,
-                "blob_byte_count": 0,
-                "scientific_validation_cpu_seconds": 0.0,
-            },
-        )
-        column["n_cells"] = int(column["n_cells"]) + 1
-        for result in results.values():
-            refs = result.get("blob_refs")
-            if not isinstance(refs, list):
-                raise PopulationPhaseError("pair blob reference bank is invalid")
-            declared_blob_bytes = result.get("blob_byte_count")
+            raise PopulationPhaseError("pair shard metadata changed")
+
+        for offset, cell in enumerate(cells):
+            cell_index = descriptor.first_cell_index + offset
+            results: dict[int, dict[str, Any]] = {}
+            cell_sha256 = _sha256_json(cell.to_dict())
+            for attempt in (0, 1):
+                stem = f"{cell_index:09d}.{cell.cell_id}.{attempt}"
+                start_name = f"events/{cell.task_id}/{stem}.start.json"
+                result_name = f"events/{cell.task_id}/{stem}.result.json"
+                start_member = event_members.get(start_name)
+                result_member = event_members.get(result_name)
+                if start_member is None:
+                    if result_member is not None:
+                        raise PopulationPhaseError("pair result exists without a start")
+                    break
+                if result_member is None:
+                    raise PopulationPhaseError("pair attempt inventory is incomplete")
+                start, _ = read_event(start_member)
+                result, event_id = read_event(result_member)
+                consumed_events.update((start_name, result_name))
+                expected = {
+                    "cell_index": cell_index,
+                    "attempt": attempt,
+                    "cell_id": cell.cell_id,
+                    "cell_sha256": cell_sha256,
+                }
+                if (
+                    set(start) != start_event_keys
+                    or start.get("event_kind") != "attempt_started"
+                    or any(start.get(key) != value for key, value in expected.items())
+                ):
+                    raise PopulationPhaseError("pair attempt start changed")
+                if (
+                    set(result) != result_event_keys
+                    or result.get("event_kind") != "attempt_result"
+                    or any(result.get(key) != value for key, value in expected.items())
+                ):
+                    raise PopulationPhaseError("pair attempt result changed")
+                _attempt_cpu_seconds(result)
+                results[attempt] = {**result, "event_id": event_id}
+                n_attempts += 1
+            if not 1 <= len(results) <= 2 or set(results) != set(range(len(results))):
+                raise PopulationPhaseError("pair attempt inventory is incomplete")
+            verified = [
+                row
+                for row in results.values()
+                if row.get("disposition") == "verified_outcome"
+            ]
             if (
-                type(declared_blob_bytes) is not int
-                or declared_blob_bytes < 0
-                or declared_blob_bytes
-                != sum(
-                    int(ref.get("byte_count", -1))
-                    for ref in refs
-                    if isinstance(ref, Mapping)
-                )
+                len(verified) != 1
+                or results[max(results)].get("disposition") != "verified_outcome"
             ):
-                raise PopulationPhaseError("pair attempt blob byte count changed")
-            column["n_attempts"] = int(column["n_attempts"]) + 1
-            column["attempt_cpu_seconds"] = float(
-                column["attempt_cpu_seconds"]
-            ) + _attempt_cpu_seconds(result)
-            column["blob_byte_count"] = int(column["blob_byte_count"]) + int(
-                declared_blob_bytes
+                raise PopulationPhaseError("pair cell lacks one final verified outcome")
+            final = verified[0]
+            outcome = final.get("outcome")
+            if not isinstance(outcome, Mapping):
+                raise PopulationPhaseError("verified pair outcome is missing")
+            _validate_outcome(cell, outcome)
+            blobs: dict[str, bytes] = {}
+            column = resources_by_column.setdefault(
+                cell.column_id,
+                {
+                    "n_cells": 0,
+                    "n_attempts": 0,
+                    "attempt_cpu_seconds": 0.0,
+                    "blob_byte_count": 0,
+                    "scientific_validation_cpu_seconds": 0.0,
+                },
             )
-            for ref in refs:
-                if not isinstance(ref, Mapping) or set(ref) != {
-                    "name",
-                    "path",
-                    "sha256",
-                    "byte_count",
-                }:
-                    raise PopulationPhaseError("pair blob reference is invalid")
-                blob_name = ref.get("name")
+            column["n_cells"] = int(column["n_cells"]) + 1
+            for result in results.values():
+                refs = result.get("blob_refs")
+                if not isinstance(refs, list):
+                    raise PopulationPhaseError("pair blob reference bank is invalid")
+                declared_blob_bytes = result.get("blob_byte_count")
                 if (
-                    not isinstance(blob_name, str)
-                    or _SAFE_NAME.fullmatch(blob_name) is None
-                    or _HEX_DIGEST.fullmatch(str(ref.get("sha256"))) is None
-                    or type(ref.get("byte_count")) is not int
-                    or int(ref["byte_count"]) < 0
+                    type(declared_blob_bytes) is not int
+                    or declared_blob_bytes < 0
+                    or declared_blob_bytes
+                    != sum(
+                        int(ref.get("byte_count", -1))
+                        for ref in refs
+                        if isinstance(ref, Mapping)
+                    )
                 ):
-                    raise PopulationPhaseError("pair blob reference is invalid")
-                blob_path = str(ref.get("path"))
-                expected_blob_path = (
-                    f"blobs/{cell.cell_id}/attempt-{result['attempt']}/{blob_name}"
+                    raise PopulationPhaseError("pair attempt blob byte count changed")
+                column["n_attempts"] = int(column["n_attempts"]) + 1
+                column["attempt_cpu_seconds"] = float(
+                    column["attempt_cpu_seconds"]
+                ) + _attempt_cpu_seconds(result)
+                column["blob_byte_count"] = int(column["blob_byte_count"]) + int(
+                    declared_blob_bytes
                 )
-                blob_payload = members.get(blob_path)
-                if (
-                    blob_path != expected_blob_path
-                    or blob_payload is None
-                    or hashlib.sha256(blob_payload).hexdigest() != ref.get("sha256")
-                    or len(blob_payload) != ref.get("byte_count")
-                    or blob_path in referenced_blobs
-                ):
-                    raise PopulationPhaseError("pair blob bytes or identity changed")
-                referenced_blobs.add(blob_path)
-                if result is final:
-                    if blob_name in blobs:
-                        raise PopulationPhaseError("verified pair blob is duplicated")
-                    blobs[blob_name] = blob_payload
-        validation_start = time.process_time()
-        validate(cell, outcome, blobs)
-        validation_cpu = time.process_time() - validation_start
-        if progress_tick is not None:
-            progress_tick()
-        column["scientific_validation_cpu_seconds"] = (
-            float(column["scientific_validation_cpu_seconds"]) + validation_cpu
-        )
-        inventory = [
-            {
-                "name": name,
-                "sha256": hashlib.sha256(payload).hexdigest(),
-                "byte_count": len(payload),
-            }
-            for name, payload in sorted(blobs.items())
-        ]
-        scientific.update(
-            (
-                strict_json(
-                    {
-                        "cell_id": cell.cell_id,
-                        "outcome": outcome,
-                        "blobs": inventory,
-                    },
-                    indent=None,
-                )
-                + "\n"
-            ).encode()
-        )
-        outputs.append((cell, dict(outcome), blobs))
-    actual_blobs = {name for name in members if name.startswith("blobs/")}
-    if actual_blobs != referenced_blobs:
-        raise PopulationPhaseError("pair shard contains unreferenced blob bytes")
-    return (
-        {
+                for ref in refs:
+                    if not isinstance(ref, Mapping) or set(ref) != {
+                        "name",
+                        "path",
+                        "sha256",
+                        "byte_count",
+                    }:
+                        raise PopulationPhaseError("pair blob reference is invalid")
+                    blob_name = ref.get("name")
+                    if (
+                        not isinstance(blob_name, str)
+                        or _SAFE_NAME.fullmatch(blob_name) is None
+                        or _HEX_DIGEST.fullmatch(str(ref.get("sha256"))) is None
+                        or type(ref.get("byte_count")) is not int
+                        or int(ref["byte_count"]) < 0
+                    ):
+                        raise PopulationPhaseError("pair blob reference is invalid")
+                    blob_path = str(ref.get("path"))
+                    expected_blob_path = (
+                        f"blobs/{cell.cell_id}/attempt-{result['attempt']}/{blob_name}"
+                    )
+                    blob_member = blob_members.get(blob_path)
+                    if (
+                        blob_path != expected_blob_path
+                        or blob_member is None
+                        or blob_path in referenced_blobs
+                    ):
+                        raise PopulationPhaseError(
+                            "pair blob bytes or identity changed"
+                        )
+                    blob_payload = read_member(blob_member)
+                    if hashlib.sha256(blob_payload).hexdigest() != ref.get(
+                        "sha256"
+                    ) or len(blob_payload) != ref.get("byte_count"):
+                        raise PopulationPhaseError(
+                            "pair blob bytes or identity changed"
+                        )
+                    referenced_blobs.add(blob_path)
+                    if result is final:
+                        if blob_name in blobs:
+                            raise PopulationPhaseError(
+                                "verified pair blob is duplicated"
+                            )
+                        blobs[blob_name] = blob_payload
+            validation_start = time.process_time()
+            validate(cell, outcome, blobs)
+            validation_cpu = time.process_time() - validation_start
+            if progress_tick is not None:
+                progress_tick()
+            column["scientific_validation_cpu_seconds"] = (
+                float(column["scientific_validation_cpu_seconds"]) + validation_cpu
+            )
+            blob_inventory = [
+                {
+                    "name": name,
+                    "sha256": hashlib.sha256(payload).hexdigest(),
+                    "byte_count": len(payload),
+                }
+                for name, payload in sorted(blobs.items())
+            ]
+            scientific.update(
+                (
+                    strict_json(
+                        {
+                            "cell_id": cell.cell_id,
+                            "outcome": outcome,
+                            "blobs": blob_inventory,
+                        },
+                        indent=None,
+                    )
+                    + "\n"
+                ).encode()
+            )
+            yield cell, dict(outcome), blobs
+        if set(event_members) != consumed_events:
+            raise PopulationPhaseError("pair shard contains unreferenced event bytes")
+        if set(blob_members) != referenced_blobs:
+            raise PopulationPhaseError("pair shard contains unreferenced blob bytes")
+        return {
             "n_cells": len(cells),
             "n_attempts": n_attempts,
             "scientific_digest": scientific.hexdigest(),
             "resources_by_column": resources_by_column,
-        },
-        tuple(outputs),
-    )
+        }
+    finally:
+        archive.close()
+        changed = _zip_fingerprint(os.fstat(stream.fileno())) != inventory.fingerprint
+        stream.close()
+        if changed:
+            raise PopulationPhaseError("pair shard changed while read")
 
 
 def _validate_pair_shard(
@@ -1523,7 +1758,7 @@ def _validate_pair_shard(
     validate: Callable[[PopulationCell, Mapping[str, Any], Mapping[str, bytes]], None],
     progress_tick: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
-    stats, _ = _read_validated_pair_shard(
+    reader = _iter_validated_pair_shard(
         path,
         descriptor,
         identity_digest=identity_digest,
@@ -1532,7 +1767,14 @@ def _validate_pair_shard(
         validate=validate,
         progress_tick=progress_tick,
     )
-    return stats
+    while True:
+        try:
+            next(reader)
+        except StopIteration as complete:
+            stats = complete.value
+            if not isinstance(stats, dict):
+                raise PopulationPhaseError("pair shard validation did not finish")
+            return stats
 
 
 def _peak_rss_bytes() -> int:
@@ -1900,7 +2142,11 @@ def iter_population_phase_outcomes(
     validate: Callable[[PopulationCell, Mapping[str, Any], Mapping[str, bytes]], None],
     limits: PopulationPhaseLimits,
 ) -> Iterator[tuple[PopulationCell, Mapping[str, Any], Mapping[str, bytes]]]:
-    """Verify and stream a completed phase in its exact frozen cell order."""
+    """Verify and stream a completed phase in its exact frozen cell order.
+
+    Each cell is scientifically validated before it is yielded. Exhaust the
+    iterator to authenticate the final pair and phase totals.
+    """
     root, _, matrix, manifest, descriptors, completed = (
         _verify_completed_phase_inventory(
             phase_root,
@@ -1925,7 +2171,7 @@ def iter_population_phase_outcomes(
             or target.stat().st_size != completion.get("byte_count")
         ):
             raise PopulationPhaseError("completed pair shard bytes changed")
-        stats, outputs = _read_validated_pair_shard(
+        reader = _iter_validated_pair_shard(
             target,
             descriptor,
             identity_digest=identity.digest,
@@ -1933,6 +2179,14 @@ def iter_population_phase_outcomes(
             limits=limits,
             validate=validate,
         )
+        while True:
+            try:
+                yield next(reader)
+            except StopIteration as complete:
+                stats = complete.value
+                if not isinstance(stats, dict):
+                    raise PopulationPhaseError("pair shard validation did not finish")
+                break
         if (
             stats["n_cells"] != completion.get("n_cells")
             or stats["n_attempts"] != completion.get("n_attempts")
@@ -1961,7 +2215,6 @@ def iter_population_phase_outcomes(
                 "scientific_digest": str(stats["scientific_digest"]),
             }
         )
-        yield from outputs
     if manifest.get("n_attempts") != total_attempts or manifest.get(
         "scientific_digest"
     ) != _sha256_json(scientific_pairs):
