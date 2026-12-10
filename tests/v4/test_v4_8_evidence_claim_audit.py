@@ -21,6 +21,9 @@ from inequality_mechanisms.analysis.v4.evidence_claim_contract import (
     claim_ledger,
     claim_with_digest,
 )
+from inequality_mechanisms.analysis.v4.trade_space_claims import (
+    build_trade_space_claim_ledger,
+)
 from inequality_mechanisms.audits.v4_4_artifact import inventory_digest, strict_json
 from inequality_mechanisms.audits.v4_8_evidence_claim_audit import (
     V4_8EvidenceClaimAuditError,
@@ -664,6 +667,20 @@ def _rebuild_ledger(
     )
 
 
+def _refinement_sensitivity_row(
+    *, status: str = "refinement_change_smaller_than_production_effect"
+) -> dict[str, Any]:
+    return {
+        "bank_id": "neutral",
+        "metric_id": "planning_actuator_travel",
+        "policy_id": "dijkstra",
+        "mean_absolute_paired_refinement_change": 0.01,
+        "production_effect_magnitude": 0.25,
+        "status": status,
+        "pair_support": [],
+    }
+
+
 def test_inventory_catalog_and_claim_ledger_bind_exact_git_evidence(
     campaign: Mapping[str, Any],
 ) -> None:
@@ -706,6 +723,52 @@ def test_inventory_catalog_and_claim_ledger_bind_exact_git_evidence(
         "disposition_counts": {"qualified": 1, "supported": 1},
         "n_sources": 3,
     }
+
+
+def test_trade_space_claim_builder_requires_exact_refinement_sensitivity(
+    campaign: Mapping[str, Any],
+) -> None:
+    row = _refinement_sensitivity_row()
+    ledger = build_trade_space_claim_ledger(
+        campaign["inventory"],
+        campaign["catalog"],
+        refinement_rows=[row],
+        source_declarations=campaign["declarations"],
+    )
+    assert (
+        verify_v4_8_claim_ledger(
+            ledger,
+            inventory=campaign["inventory"],
+            source_catalog=campaign["catalog"],
+        )["n_claims"]
+        == 2
+    )
+
+    with pytest.raises(ValueError, match="differs from production estimands"):
+        build_trade_space_claim_ledger(
+            campaign["inventory"],
+            campaign["catalog"],
+            refinement_rows=[],
+            source_declarations=campaign["declarations"],
+        )
+
+    duplicate = _refinement_sensitivity_row(status="resolution_sensitive")
+    with pytest.raises(ValueError, match="scope is duplicated"):
+        build_trade_space_claim_ledger(
+            campaign["inventory"],
+            campaign["catalog"],
+            refinement_rows=[duplicate, row],
+            source_declarations=campaign["declarations"],
+        )
+
+    invalid = {**row, "status": "fabricated_stability"}
+    with pytest.raises(ValueError, match="status changed"):
+        build_trade_space_claim_ledger(
+            campaign["inventory"],
+            campaign["catalog"],
+            refinement_rows=[invalid],
+            source_declarations=campaign["declarations"],
+        )
 
 
 def test_mutated_manifest_bytes_and_verification_checkpoint_fail(

@@ -1110,6 +1110,18 @@ def _iter_trial_summaries(
         yield record
 
 
+def iter_integrated_application_trial_summaries(
+    package_root: Path,
+    *,
+    scope: str,
+    bank: Mapping[str, Any],
+) -> Iterator[tuple[str, dict[str, Any]]]:
+    """Stream join-sufficient records and their canonical raw shard locations."""
+    for shard in _raw_shards(bank, scope=scope):
+        for record in _iter_trial_summaries(package_root / shard.relative_path):
+            yield shard.relative_path, record
+
+
 def _environment_payload(config: Mapping[str, Any]) -> dict[str, Any]:
     packages: dict[str, str | None] = {}
     for name in ("numpy", "scipy", "ompl"):

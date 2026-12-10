@@ -269,6 +269,43 @@ settlement reports `unknown_cpu_usage` and preserves the remaining-cell ledger. 
 claim identities, and descriptor models before the 32 heldout pairs run.
 The fixed eight-pair refinement subset measures numerical sensitivity.
 
+### Implemented V4.8 production and reproduction entry points
+
+Run canonical closeout from the mission branch after V4.4–V4.7 pass
+their internal gates. The packet freezes the committed predecessor
+progress, generation and verification revisions, evidence trees, and
+exact scientific claim sources.
+
+```bash
+python scripts/check_v4_8_quality.py
+python -m pytest -q tests/v4/test_v4_8*.py
+
+python scripts/generate_v4_8_trade_space_closeout.py --generate
+python scripts/generate_v4_8_trade_space_closeout.py --verify
+
+v48_reproduction_parent=$(mktemp -d)
+python scripts/reproduce_v4_8.py validate --output "$v48_reproduction_parent/validation"
+python scripts/reproduce_v4_8.py verify-validation --root "$v48_reproduction_parent/validation"
+python scripts/reproduce_v4_8.py render --output "$v48_reproduction_parent/derived_review"
+```
+
+The isolated validation covers a finite retained-state witness with all
+three arms and independently checked kinematics and virtual-power
+identities. Use `scripts/reproduce_v4_8.py inspect-resume --campaign`
+with the exact incomplete campaign selector for its remaining ledger.
+The matching `resume` subcommand delegates to that campaign's guarded
+writer. `verify-evidence --campaign` delegates to its read-only audit.
+The isolated render rebuilds the report from the authenticated
+prerequisite rows and cannot target the canonical tree.
+
+Canonical closeout stages its files outside the registered root and
+publishes the complete package with its manifest in one directory
+rename. A rendering failure leaves the registered root available for
+retry. Verification requires the exact declared file inventory, replays
+the report and figures, and checks the frozen campaign/environment
+identities. `REVIEW_HANDOFF.md` records the reviewer checklist and the
+scientific and execution dispositions separately.
+
 ## 5. Evidence protection and source/evidence commits
 
 All production entry points must use the same preflight implementation. This includes Python APIs, CLI wrappers, packaging/report paths, and any resume entry point. It must run before the first filesystem mutation and check:

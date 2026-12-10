@@ -12,6 +12,11 @@ from inequality_mechanisms.analysis.v4.integrated_application import (
     join_integrated_task,
     summarize_integrated_bank,
 )
+from inequality_mechanisms.analysis.v4.trade_space_comparisons import (
+    TradeSpaceComparisonError,
+    build_integrated_trade_space_rows,
+    trade_space_denominators,
+)
 from inequality_mechanisms.audits.v4_4_artifact import strict_json
 from inequality_mechanisms.experiments.v4.integrated_application import (
     IntegratedApplicationError,
@@ -89,6 +94,21 @@ def test_joined_envelope_binds_all_columns_to_exact_arm_and_task():
         "config_digest": "b" * 64,
     }
     paired = join_integrated_task(records, **context)
+    trade_space_context = {**context, "case_id": context["case_or_pair_id"]}
+    del trade_space_context["case_or_pair_id"]
+    trade_space = build_integrated_trade_space_rows(records, **trade_space_context)
+    assert len(trade_space) == 3
+    assert {item["tracking_reference"]["mode"] for item in trade_space} == {
+        "common_physical"
+    }
+    assert all(
+        item["n_attempted_tasks"] == 1 for item in trade_space_denominators(trade_space)
+    )
+    changed_witness = deepcopy(records)
+    force = next(item for item in changed_witness if item["column_id"] == "force")
+    force["result"]["u"][0] += 0.125
+    with pytest.raises(TradeSpaceComparisonError, match="witness u changed"):
+        build_integrated_trade_space_rows(changed_witness, **trade_space_context)
     outcome = summarize_integrated_bank([paired])
     assert all(item["n_attempted_pairs"] == 1 for item in outcome["policies"])
     strict_json(outcome)

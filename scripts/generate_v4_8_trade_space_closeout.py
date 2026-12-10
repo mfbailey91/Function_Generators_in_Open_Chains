@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Generate, verify, or independently re-render the V4.8 scientific review packet."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+from inequality_mechanisms.audits.v4_4_artifact import strict_json
+from inequality_mechanisms.audits.v4_artifact_guard import CANONICAL_REPO_ROOT
+from inequality_mechanisms.experiments.v4.trade_space_closeout import (
+    generate_trade_space_closeout,
+    regenerate_retained_trade_space,
+    verify_trade_space_closeout,
+)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--generate", action="store_true")
+    mode.add_argument("--verify", action="store_true")
+    mode.add_argument("--render-retained", action="store_true")
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    if args.render_retained != (args.output is not None):
+        parser.error("--output is required only with --render-retained")
+    root = CANONICAL_REPO_ROOT
+    if args.generate:
+        raw = generate_trade_space_closeout(root)
+    elif args.verify:
+        raw = verify_trade_space_closeout(root)
+    else:
+        raw = regenerate_retained_trade_space(root, args.output)
+    print(strict_json(raw))
+
+
+if __name__ == "__main__":
+    main()
