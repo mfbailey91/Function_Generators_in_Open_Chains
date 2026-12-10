@@ -1832,61 +1832,23 @@ def _verify_resume(
     completed = ledger.get("completed_shards")
     if not isinstance(completed, list):
         raise V4_5PotentialFlowArtifactError("resume completion list is invalid")
-    expected_ids = set(shards) - {_FINAL_SHARD_ID}
-    seen: set[str] = set()
-    completion_order: list[str] = []
-    for raw in completed:
+    # The writer sorts this inventory at every checkpoint. Phase dependencies
+    # are replayed from the refinement report, adaptive selection, and their
+    # exact shard bindings. This inventory has no chronological information.
+    expected_ids = sorted(set(shards) - {_FINAL_SHARD_ID})
+    if len(completed) != len(expected_ids):
+        raise V4_5PotentialFlowArtifactError("resume journal is incomplete")
+    for raw, shard_id in zip(completed, expected_ids, strict=True):
         row = _mapping(raw, "completed shard")
         _exact_fields(row, {"shard_id", "path", "sha256"}, "completed shard")
-        shard_id = row.get("shard_id")
-        if (
-            not isinstance(shard_id, str)
-            or shard_id not in expected_ids
-            or shard_id in seen
-        ):
-            raise V4_5PotentialFlowArtifactError("completed shard identity is invalid")
+        if row.get("shard_id") != shard_id:
+            raise V4_5PotentialFlowArtifactError(
+                "completed shard identity or canonical inventory order changed"
+            )
         relative = shards[shard_id]
         retained = _file_record(root / relative, relative=relative)
         if row.get("path") != relative or row.get("sha256") != retained["sha256"]:
             raise V4_5PotentialFlowArtifactError("completed shard digest mismatch")
-        seen.add(shard_id)
-        completion_order.append(shard_id)
-    if seen != expected_ids:
-        raise V4_5PotentialFlowArtifactError("resume journal is incomplete")
-    if _REFINEMENT_SHARD_ID in expected_ids:
-        refinement_index = completion_order.index(_REFINEMENT_SHARD_ID)
-        calibration_indices = [
-            completion_order.index(item)
-            for item in expected_ids
-            if item.startswith("calibration::")
-        ]
-        primary_indices = [
-            completion_order.index(item)
-            for item in expected_ids
-            if item.startswith("primary::")
-        ]
-        if (
-            not calibration_indices
-            or max(calibration_indices) >= refinement_index
-            or min(primary_indices) <= refinement_index
-        ):
-            raise V4_5PotentialFlowArtifactError("refinement freeze order changed")
-        selection_index = completion_order.index(_ADAPTIVE_SELECTION_SHARD_ID)
-        adaptive_indices = [
-            completion_order.index(item)
-            for item in expected_ids
-            if item.startswith("adaptive::")
-        ]
-        adaptive_report_index = completion_order.index(_ADAPTIVE_REFINEMENT_SHARD_ID)
-        if (
-            max((*calibration_indices, *primary_indices)) >= selection_index
-            or not adaptive_indices
-            or min(adaptive_indices) <= selection_index
-            or max(adaptive_indices) >= adaptive_report_index
-        ):
-            raise V4_5PotentialFlowArtifactError(
-                "adaptive selection/refinement freeze order changed"
-            )
 
 
 def _git_bytes(*args: str) -> bytes:

@@ -1048,3 +1048,19 @@ do not put a package's own eventual commit hash into its self-hashed files.
   The exact outputs are `/tmp/v48_flow_study_verified.{json,stderr,exit}`.
   The stage remains in progress until the full read-only check and
   evidence retention are complete.
+
+## V4.5 verifier inventory correction — 2026-12-09 20:13 PST
+
+- The first full study replay exited 1 at 20:12:11 PST from
+  `6e2ab7f93a893a702d63fa575e4953740d211d3f`. The verifier treated
+  `resume.json`'s completed inventory as completion-time order. The
+  committed writer sorts that list by shard ID on every checkpoint.
+  The exact failed outputs are `/tmp/v48_flow_study_verified_6e2ab7f9.{json,stderr,exit}`.
+- The corrected reader requires the exact sorted inventory and authenticates
+  every declared path and hash. Independently rebuilt calibration,
+  selection, and adaptive-report records retain their exact predecessor
+  bindings and outcome checks. The observed writer sequence is recorded
+  above. The finalized study bytes and scientific thresholds were preserved.
+- The actual study's 510 completed shard entries passed the corrected
+  inventory check. The focused fixture accepted the writer's sorted order
+  and rejected swapped entries. The scoped quality gate passed.

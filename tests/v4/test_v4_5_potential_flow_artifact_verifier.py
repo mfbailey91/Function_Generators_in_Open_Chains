@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import gzip
+import hashlib
 import json
 import tracemalloc
 from concurrent.futures import ProcessPoolExecutor
@@ -819,6 +820,49 @@ def test_spawned_replay_preserves_order_and_rejects_missing_attempt(
             pass
         with pytest.raises(audit.V4_5PotentialFlowArtifactError, match="count changed"):
             list(audit._replay_trajectory_shards(tasks, pool, {}))
+
+
+def test_study_resume_uses_sorted_shard_inventory(tmp_path: Path) -> None:
+    shards = {
+        "calibration::case::fourbar": "calibration.jsonl.gz",
+        "metadata::refinement": "refinement.json",
+        "primary::case::fourbar": "primary.jsonl.gz",
+        "metadata::adaptive_selection": "adaptive_selection.json",
+        "adaptive::case::fourbar": "adaptive.jsonl.gz",
+        "metadata::adaptive_refinement": "adaptive_refinement.jsonl.gz",
+        "final::manifest": "manifest.json",
+    }
+    declared = [{"shard_id": key, "path": name} for key, name in sorted(shards.items())]
+    completed = []
+    for row in declared:
+        if row["shard_id"] == "final::manifest":
+            continue
+        data = row["shard_id"].encode()
+        (tmp_path / row["path"]).write_bytes(data)
+        completed.append({**row, "sha256": hashlib.sha256(data).hexdigest()})
+    manifest = {
+        "mission_id": "fixture",
+        "registered_root": "fixture/study",
+        "production_identity": {"source_revision": "a" * 40},
+    }
+    ledger = {
+        "schema_version": audit.RESUME_SCHEMA,
+        "mission_id": manifest["mission_id"],
+        "registered_root": manifest["registered_root"],
+        "package_status": "incomplete",
+        "identity": manifest["production_identity"],
+        "expected_shards": declared,
+        "completed_shards": completed,
+        "pending_shard": None,
+    }
+    path = tmp_path / audit.RESUME_LEDGER_NAME
+    path.write_text(json.dumps(ledger))
+    audit._verify_resume(tmp_path, manifest=manifest, shards=shards)
+
+    completed[0], completed[1] = completed[1], completed[0]
+    path.write_text(json.dumps(ledger))
+    with pytest.raises(audit.V4_5PotentialFlowArtifactError, match="inventory order"):
+        audit._verify_resume(tmp_path, manifest=manifest, shards=shards)
 
 
 def test_package_entry_point_fails_closed_on_partial_manifest(tmp_path: Path) -> None:
