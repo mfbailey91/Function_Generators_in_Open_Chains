@@ -18,6 +18,7 @@ from inequality_mechanisms.audits.v4_production_guard import sha256_file
 from inequality_mechanisms.experiments.v4.integrated_calibration import (
     EDGE_SAMPLE_LADDER,
     GRID_LADDER,
+    MAX_CALIBRATION_WORKERS,
     compare_integrated_planning_levels,
     iter_integrated_planning_calibration,
     resolve_integrated_planning_calibration,
@@ -127,7 +128,7 @@ def _write_config(config_path: Path, config: dict[str, Any]) -> None:
             path.unlink()
 
 
-def _freeze() -> dict[str, Any]:
+def _freeze(*, workers: int = 1) -> dict[str, Any]:
     raw_path = ROOT / INTEGRATED_CALIBRATION_REL
     config_path = ROOT / INTEGRATED_EVALUATION_REL
     for path in (raw_path, config_path):
@@ -163,7 +164,11 @@ def _freeze() -> dict[str, Any]:
                 def collect(grid: int, samples: int) -> None:
                     retained: list[dict[str, Any]] = []
                     for item in iter_integrated_planning_calibration(
-                        bank, grid_n=grid, edge_n_samples=samples, repo_root=ROOT
+                        bank,
+                        grid_n=grid,
+                        edge_n_samples=samples,
+                        repo_root=ROOT,
+                        workers=workers,
                     ):
                         _record(stream, "arm_task", item)
                         retained.append(
@@ -251,8 +256,16 @@ def main() -> None:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--freeze", action="store_true")
     group.add_argument("--verify", action="store_true")
+    parser.add_argument(
+        "--workers",
+        type=int,
+        choices=range(1, MAX_CALIBRATION_WORKERS + 1),
+        help="parallel case workers for --freeze (default: 1)",
+    )
     args = parser.parse_args()
-    print(strict_json(_verify() if args.verify else _freeze()))
+    if args.verify and args.workers is not None:
+        parser.error("--workers requires --freeze")
+    print(strict_json(_verify() if args.verify else _freeze(workers=args.workers or 1)))
 
 
 if __name__ == "__main__":

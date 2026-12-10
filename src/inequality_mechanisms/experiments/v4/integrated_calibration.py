@@ -4,10 +4,15 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterator, Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor
+from functools import partial
+from itertools import chain
+from multiprocessing import get_context
 from pathlib import Path
 from typing import Any
 
 from inequality_mechanisms.audits.v4_artifact_guard import CANONICAL_REPO_ROOT
+from inequality_mechanisms.experiments.span_cases import RealizedSpanCase
 from inequality_mechanisms.experiments.v4.integrated_motion import IntegratedMotionTask
 from inequality_mechanisms.experiments.v4.integrated_planning import (
     build_integrated_planning_lattice,
@@ -24,6 +29,7 @@ from inequality_mechanisms.experiments.v4.span_controlled_atlas import arms_for_
 
 GRID_LADDER = (33, 65, 129)
 EDGE_SAMPLE_LADDER = (32, 64)
+MAX_CALIBRATION_WORKERS = 3
 _COST_REL_TOL = 0.01
 _ZERO_ABS_TOL = 1e-8
 _SOLVERS = ("dijkstra", "astar")
@@ -61,14 +67,57 @@ def calibration_case_ids(case_ids: Sequence[str]) -> tuple[str, str, str]:
     return ordered[0], ordered[len(ordered) // 2], ordered[-1]
 
 
+def _evaluate_calibration_case(
+    case: RealizedSpanCase,
+    *,
+    bank_digest: str,
+    selected: tuple[Mapping[str, Any], ...],
+    grid_n: int,
+    edge_n_samples: int,
+) -> list[dict[str, Any]]:
+    domain = IntegratedMotionTask.from_bank_row(selected[0]).domain
+    arms = arms_for_realized(case, L1=1.0, L2=1.0)
+    lattice = build_integrated_planning_lattice(
+        arms, domain, n=grid_n, edge_n_samples=edge_n_samples
+    )
+    rows = []
+    for row in selected:
+        task = IntegratedMotionTask.from_bank_row(row)
+        queried = solve_integrated_planning(arms, lattice, task)
+        for arm_id in FROZEN_MECHANISM_IDS:
+            rows.append(
+                {
+                    "bank_digest": bank_digest,
+                    "case_id": case.case.case_id,
+                    "task_id": task.task_id,
+                    "arm_id": arm_id,
+                    "grid_n": grid_n,
+                    "edge_n_samples": edge_n_samples,
+                    "shared_attachments": queried["shared_attachments"],
+                    "rejected_query_attachments": queried["rejected_query_attachments"],
+                    "base_admitted_topology_digest": queried[
+                        "base_admitted_topology_digest"
+                    ],
+                    "base_candidate_topology_digest": queried[
+                        "base_candidate_topology_digest"
+                    ],
+                    "policies": queried["arms"][arm_id],
+                }
+            )
+    return rows
+
+
 def iter_integrated_planning_calibration(
     bank: Mapping[str, Any],
     *,
     grid_n: int,
     edge_n_samples: int,
     repo_root: Path = CANONICAL_REPO_ROOT,
+    workers: int = 1,
 ) -> Iterator[dict[str, Any]]:
-    """Attempt the 72 declared calibration envelopes at one allowed level."""
+    """Attempt the 72 ordered calibration envelopes at one allowed level."""
+    if type(workers) is not int or not 1 <= workers <= MAX_CALIBRATION_WORKERS:
+        raise IntegratedCalibrationError("calibration requires one to three workers")
     if grid_n not in GRID_LADDER or edge_n_samples not in EDGE_SAMPLE_LADDER:
         raise IntegratedCalibrationError(
             "calibration resolution is outside the prospective ladder"
@@ -85,33 +134,23 @@ def iter_integrated_planning_calibration(
         raise IntegratedCalibrationError(
             "calibration case inventory differs from frozen geometry"
         )
-    domain = IntegratedMotionTask.from_bank_row(selected[0]).domain
-    for case_id in case_ids:
-        arms = arms_for_realized(cases[case_id], L1=1.0, L2=1.0)
-        lattice = build_integrated_planning_lattice(
-            arms, domain, n=grid_n, edge_n_samples=edge_n_samples
-        )
-        for row in selected:
-            task = IntegratedMotionTask.from_bank_row(row)
-            queried = solve_integrated_planning(arms, lattice, task)
-            for arm_id in FROZEN_MECHANISM_IDS:
-                yield {
-                    "bank_digest": bank["sha256"],
-                    "case_id": case_id,
-                    "task_id": task.task_id,
-                    "arm_id": arm_id,
-                    "grid_n": grid_n,
-                    "edge_n_samples": edge_n_samples,
-                    "shared_attachments": queried["shared_attachments"],
-                    "rejected_query_attachments": queried["rejected_query_attachments"],
-                    "base_admitted_topology_digest": queried[
-                        "base_admitted_topology_digest"
-                    ],
-                    "base_candidate_topology_digest": queried[
-                        "base_candidate_topology_digest"
-                    ],
-                    "policies": queried["arms"][arm_id],
-                }
+    planned_cases = (cases[case_id] for case_id in case_ids)
+    evaluate = partial(
+        _evaluate_calibration_case,
+        bank_digest=bank["sha256"],
+        selected=selected,
+        grid_n=grid_n,
+        edge_n_samples=edge_n_samples,
+    )
+    if workers == 1:
+        yield from chain.from_iterable(map(evaluate, planned_cases))
+        return
+
+    # Only the caller writes. Ordered map preserves the serial case order.
+    with ProcessPoolExecutor(
+        max_workers=workers, mp_context=get_context("spawn")
+    ) as executor:
+        yield from chain.from_iterable(executor.map(evaluate, planned_cases))
 
 
 def _key(row: Mapping[str, Any]) -> tuple[str, str, str, str]:

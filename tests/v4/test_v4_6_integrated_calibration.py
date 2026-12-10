@@ -9,10 +9,13 @@ import pytest
 
 from inequality_mechanisms.audits.v4_4_artifact import strict_json
 from inequality_mechanisms.audits.v4_production_guard import sha256_file
+from inequality_mechanisms.experiments.span_cases import generate_span_cases
+from inequality_mechanisms.experiments.v4 import integrated_calibration
 from inequality_mechanisms.experiments.v4.integrated_calibration import (
     IntegratedCalibrationError,
     calibration_case_ids,
     compare_integrated_planning_levels,
+    iter_integrated_planning_calibration,
     resolve_integrated_planning_calibration,
     select_calibration_tasks,
 )
@@ -24,9 +27,11 @@ from inequality_mechanisms.experiments.v4.integrated_evaluation_config import (
     load_integrated_calibration_report,
     validate_integrated_evaluation,
 )
+from inequality_mechanisms.experiments.v4.integrated_motion import IntegratedMotionError
 from inequality_mechanisms.experiments.v4.intrinsic_static_wrench_config import (
     FROZEN_MECHANISM_IDS,
 )
+from inequality_mechanisms.kinematics.planar_2r import Planar2R
 
 
 def _fixture():
@@ -61,6 +66,43 @@ def _rows(bank, n, cost, *, samples=32):
         for task in select_calibration_tasks(bank)
         for arm in FROZEN_MECHANISM_IDS
     ]
+
+
+def test_spawned_case_workers_preserve_records_and_propagate_faults(monkeypatch):
+    # A small synthetic task fixture uses the authenticated mounted mechanisms.
+    bank = _fixture()
+    case_ids = [case.case_id for case in generate_span_cases()]
+    bank["geometry"]["case_ids"] = list(reversed(case_ids))
+    fk = Planar2R()
+    for i, row in enumerate(select_calibration_tasks(bank)):
+        q_start, q_goal = [-0.23, 0.19 + i * 0.01], [0.42, -0.26]
+        row.update(
+            q_start=q_start,
+            q_goal=q_goal,
+            x_start=fk.forward(q_start).tolist(),
+            x_goal=fk.forward(q_goal).tolist(),
+            direction=[1.0, 0.0],
+            path_id="axis_x",
+            length_scale=2.0,
+            required_q_domain={"lower": [-0.6, -0.6], "upper": [0.6, 0.6]},
+        )
+    monkeypatch.setattr(integrated_calibration, "GRID_LADDER", (5, 9, 13))
+    monkeypatch.setattr(integrated_calibration, "EDGE_SAMPLE_LADDER", (8, 16))
+
+    options = {"grid_n": 5, "edge_n_samples": 8}
+    serial = list(iter_integrated_planning_calibration(bank, **options))
+    parallel = list(iter_integrated_planning_calibration(bank, **options, workers=3))
+    assert strict_json(parallel, indent=None) == strict_json(serial, indent=None)
+    assert [(row["case_id"], row["task_id"], row["arm_id"]) for row in parallel] == [
+        (case_id, task["task_id"], arm_id)
+        for case_id in calibration_case_ids(case_ids)
+        for task in select_calibration_tasks(bank)
+        for arm_id in FROZEN_MECHANISM_IDS
+    ]
+    # A physical validation error raised during case replay reaches the writer.
+    select_calibration_tasks(bank)[1]["q_goal"] = [0.8, 0.8]
+    with pytest.raises(IntegratedMotionError, match="endpoint lies outside B"):
+        next(iter_integrated_planning_calibration(bank, **options, workers=2))
 
 
 def test_exact_calibration_denominator_and_no_mixed_resolutions():

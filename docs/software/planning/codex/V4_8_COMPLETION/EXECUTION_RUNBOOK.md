@@ -215,6 +215,8 @@ python scripts/generate_v4_6_integrated_application.py --scope study --resume
 ```
 
 Commit the verified physical task bank before the evaluation freeze.
+Use `--freeze --workers 3` to evaluate the three fixed calibration cases
+concurrently. The parent writes their rows in the original case order.
 The calibration preserves every attempted resolution, keeps the V4.5
 evidence identity, and records a typed resolution disposition. Commit the
 verified calibration and resolved settings before generation. The smoke
