@@ -14,10 +14,14 @@ import hashlib
 import math
 import os
 import subprocess
-from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections import Counter, deque
+from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import Future, ProcessPoolExecutor
 from copy import deepcopy
+from dataclasses import dataclass
+from functools import lru_cache
 from itertools import islice
+from multiprocessing import get_context
 from pathlib import Path
 from typing import Any
 
@@ -116,6 +120,7 @@ from inequality_mechanisms.visualization.v4.integrated_application import (
 TRIAL_SCHEMA = "v4.6.integrated_trial.v1"
 PAIRED_TASK_SCHEMA = "v4.6.integrated_paired_task.v1"
 BANK_SUMMARY_SCHEMA = "v4.6.integrated_bank_summary.v1"
+MAX_INTEGRATED_REPLAY_WORKERS = 8
 
 _ARMS = tuple(FROZEN_MECHANISM_IDS)
 _FOURBAR = "fourbar"
@@ -1479,6 +1484,220 @@ def _verify_group_reference(records: Sequence[Mapping[str, Any]]) -> None:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class _BlockReplayJob:
+    root: Path
+    repository: Path
+    shard: IntegratedTaskShard
+    scope: str
+    rows: Mapping[str, Mapping[str, Any]]
+    bank_digest: str
+    config_digest: str
+    config: Mapping[str, Any]
+    deep: bool
+    deep_stride: int
+    view_paths: Mapping[str, str]
+    view_source: Mapping[str, Any]
+    raw_inventory: Mapping[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class _BlockReplayResult:
+    shard_id: str
+    joined: list[dict[str, Any]]
+    statuses: Counter[str]
+    column_statuses: dict[str, Counter[str]]
+
+
+def _realized_replay_cases(repo_root: Path) -> dict[str, Any]:
+    return {
+        case.case.case_id: case
+        for case in realize_mounted_cases(
+            load_frozen_v3_6d_registry(repo_root=repo_root)
+        )
+    }
+
+
+@lru_cache(maxsize=1)
+def _worker_replay_cases(repo_root: Path) -> dict[str, Any]:
+    return _realized_replay_cases(repo_root)
+
+
+@lru_cache(maxsize=4)
+def _worker_replay_arms(repo_root: Path, case_id: str) -> Mapping[str, Any]:
+    # These caches belong to one spawned process and expire when its pool closes.
+    return arms_for_realized(_worker_replay_cases(repo_root)[case_id], L1=1.0, L2=1.0)
+
+
+def _replay_integrated_block(
+    job: _BlockReplayJob,
+    *,
+    serial_arms: Mapping[str, Any] | None = None,
+) -> _BlockReplayResult:
+    shard = job.shard
+    live_arms = serial_arms
+    if job.deep and live_arms is None:
+        live_arms = _worker_replay_arms(job.repository, shard.case_id)
+    statuses: Counter[str] = Counter()
+    column_statuses: dict[str, Counter[str]] = {
+        column: Counter() for column in ("planning", "tracking", "force", "flow")
+    }
+    expected_order = [
+        (task_id, arm_id) for task_id in shard.task_ids for arm_id in _ARMS
+    ]
+    envelopes = list(
+        islice(
+            iter_hydrated_envelopes(
+                _iter_bounded_gzip(job.root / shard.relative_path),
+                compact_flow=job.scope == "study",
+            ),
+            len(expected_order) + 1,
+        )
+    )
+    if [
+        (envelope.attempts[0].key.task_id, envelope.attempts[0].key.arm_id)
+        for envelope in envelopes
+    ] != expected_order:
+        raise V4_6IntegratedApplicationArtifactError(
+            "raw shard envelope inventory or order changed"
+        )
+    grouped: dict[str, list[dict[str, Any]]] = {
+        task_id: [] for task_id in shard.task_ids
+    }
+    for envelope in envelopes:
+        key = envelope.attempts[0].key
+        task_row = job.rows[key.task_id]
+        task = _task(task_row)
+        if (
+            key.case_or_pair_id != shard.case_id
+            or envelope.bank_id != shard.bank_id
+            or not math.isclose(
+                envelope.task_weight,
+                float(task_row["weight"]),
+                rel_tol=0.0,
+                abs_tol=0.0,
+            )
+        ):
+            raise V4_6IntegratedApplicationArtifactError(
+                "raw envelope case, bank, task, or weight changed"
+            )
+        _verify_direct_reference(envelope.direct_reference, task=task)
+        attempt_records: list[dict[str, Any]] = []
+        for attempt in envelope.attempts:
+            record = attempt.to_dict()
+            robot = live_arms[key.arm_id].robot if live_arms is not None else None
+            verified = verify_integrated_trial(
+                record,
+                task_row=task_row,
+                bank_digest=job.bank_digest,
+                config_digest=job.config_digest,
+                case_or_pair_id=shard.case_id,
+                arm_id=key.arm_id,
+                live_robot=robot,
+                deep_stride=job.deep_stride,
+            )
+            result = _mapping(verified["result"], "integrated trial result")
+            if verified["column_id"] == "planning" and (
+                result.get("grid_n") != job.config["grid_n"]
+                or result.get("edge_n_samples") != job.config["edge_n_samples"]
+            ):
+                raise V4_6IntegratedApplicationArtifactError(
+                    "planning resolution differs from the frozen config"
+                )
+            if (
+                verified["column_id"] == "tracking"
+                and _mapping(result["tracking"], "tracking result").get("dt")
+                != job.config["tracking_dt"]
+            ):
+                raise V4_6IntegratedApplicationArtifactError(
+                    "tracking timestep differs from the frozen config"
+                )
+            if (
+                verified["column_id"] == "flow"
+                and _mapping(result["spec"], "flow spec").get("dt")
+                != job.config["flow_dt"]
+            ):
+                raise V4_6IntegratedApplicationArtifactError(
+                    "flow timestep differs from the frozen config"
+                )
+            attempt_records.append(verified)
+            status = str(verified["status"])
+            column = str(verified["column_id"])
+            statuses[status] += 1
+            column_statuses[column][status] += 1
+        plans = [item for item in attempt_records if item["column_id"] == "planning"]
+        left, right = (_mapping(item["result"], "planning result") for item in plans)
+        if left["status"] != right["status"] or (
+            left["objective_cost"] is not None
+            and not math.isclose(
+                float(left["objective_cost"]),
+                float(right["objective_cost"]),
+                rel_tol=0.0,
+                abs_tol=1e-8,
+            )
+        ):
+            raise V4_6IntegratedApplicationArtifactError(
+                "Dijkstra and A* disagree on the represented optimum"
+            )
+        grouped[key.task_id].extend(attempt_records)
+    joined = []
+    for task_id, records in grouped.items():
+        _verify_group_reference(records)
+        joined.append(
+            rebuild_integrated_joined_row(
+                records,
+                task_row=job.rows[task_id],
+                bank_digest=job.bank_digest,
+                config_digest=job.config_digest,
+                case_or_pair_id=shard.case_id,
+            )
+        )
+    _verify_view_block(
+        job.root,
+        shard=shard,
+        task_rows=[job.rows[task_id] for task_id in shard.task_ids],
+        envelopes=envelopes,
+        paths=job.view_paths,
+        source_identity=job.view_source,
+        inventory_by_path={shard.relative_path: job.raw_inventory},
+    )
+    return _BlockReplayResult(shard.shard_id, joined, statuses, column_statuses)
+
+
+def _iter_integrated_block_replays(
+    jobs: Iterable[_BlockReplayJob],
+    *,
+    workers: int,
+    serial_arms_by_case: Mapping[str, Mapping[str, Any]],
+) -> Generator[_BlockReplayResult, None, None]:
+    if workers == 1:
+        for job in jobs:
+            yield _replay_integrated_block(
+                job, serial_arms=serial_arms_by_case.get(job.shard.case_id)
+            )
+        return
+
+    remaining = iter(jobs)
+    with ProcessPoolExecutor(
+        max_workers=workers, mp_context=get_context("spawn")
+    ) as pool:
+        pending: deque[Future[_BlockReplayResult]] = deque()
+        try:
+            pending.extend(
+                pool.submit(_replay_integrated_block, job)
+                for job in islice(remaining, 2 * workers)
+            )
+            while pending:
+                result = pending.popleft().result()
+                next_job = next(remaining, None)
+                if next_job is not None:
+                    pending.append(pool.submit(_replay_integrated_block, next_job))
+                yield result
+        finally:
+            for future in pending:
+                future.cancel()
+
+
 def _verify_raw_population(
     root: Path,
     *,
@@ -1491,166 +1710,75 @@ def _verify_raw_population(
     view_paths: Mapping[str, str],
     view_source: Mapping[str, Any],
     inventory_by_path: Mapping[str, Mapping[str, Any]],
+    workers: int = 1,
 ) -> tuple[
     dict[tuple[str, str], list[dict[str, Any]]],
     Counter[str],
     dict[str, Counter[str]],
 ]:
-    """Replay one raw/view block at a time and retain only compact joined rows."""
+    """Replay declared blocks with bounded memory and join results in order."""
     rows = _task_rows(bank)
     bank_digest = str(bank["sha256"])
     config_digest = integrated_evaluation_digest(config)
     selected = integrated_task_shards(bank, scope=scope)
-    arms_by_case: dict[str, Mapping[str, Any]] = {}
-    if deep:
-        realized = {
-            case.case.case_id: case
-            for case in realize_mounted_cases(
-                load_frozen_v3_6d_registry(repo_root=repo_root)
-            )
-        }
-        arms_by_case = {
+    serial_arms_by_case: dict[str, Mapping[str, Any]] = {}
+    if deep and workers == 1:
+        realized = _realized_replay_cases(repo_root)
+        serial_arms_by_case = {
             case_id: arms_for_realized(realized[case_id], L1=1.0, L2=1.0)
             for case_id in {item.case_id for item in selected}
         }
+
+    def jobs() -> Iterator[_BlockReplayJob]:
+        for shard in selected:
+            raw_inventory = inventory_by_path.get(shard.relative_path)
+            if raw_inventory is None:
+                raise V4_6IntegratedApplicationArtifactError(
+                    "integrated view lacks its raw source shard"
+                )
+            prefix = f"view::{shard.shard_id}::"
+            yield _BlockReplayJob(
+                root=root,
+                repository=repo_root,
+                shard=shard,
+                scope=scope,
+                rows={task_id: rows[task_id] for task_id in shard.task_ids},
+                bank_digest=bank_digest,
+                config_digest=config_digest,
+                config=config,
+                deep=deep,
+                deep_stride=deep_stride,
+                view_paths={
+                    key: view_paths[key]
+                    for key in (prefix + "payload", prefix + "html")
+                    if key in view_paths
+                },
+                view_source=view_source,
+                raw_inventory=raw_inventory,
+            )
+
     statuses: Counter[str] = Counter()
     column_statuses: dict[str, Counter[str]] = {
         column: Counter() for column in ("planning", "tracking", "force", "flow")
     }
-
-    def verify_block(shard: IntegratedTaskShard) -> list[dict[str, Any]]:
-        expected_order = [
-            (task_id, arm_id) for task_id in shard.task_ids for arm_id in _ARMS
-        ]
-        envelopes = list(
-            islice(
-                iter_hydrated_envelopes(
-                    _iter_bounded_gzip(root / shard.relative_path),
-                    compact_flow=scope == "study",
-                ),
-                len(expected_order) + 1,
-            )
-        )
-        if [
-            (envelope.attempts[0].key.task_id, envelope.attempts[0].key.arm_id)
-            for envelope in envelopes
-        ] != expected_order:
-            raise V4_6IntegratedApplicationArtifactError(
-                "raw shard envelope inventory or order changed"
-            )
-        grouped: dict[str, list[dict[str, Any]]] = {
-            task_id: [] for task_id in shard.task_ids
-        }
-        for envelope in envelopes:
-            key = envelope.attempts[0].key
-            task_row = rows[key.task_id]
-            task = _task(task_row)
-            if (
-                key.case_or_pair_id != shard.case_id
-                or envelope.bank_id != shard.bank_id
-                or not math.isclose(
-                    envelope.task_weight,
-                    float(task_row["weight"]),
-                    rel_tol=0.0,
-                    abs_tol=0.0,
-                )
-            ):
-                raise V4_6IntegratedApplicationArtifactError(
-                    "raw envelope case, bank, task, or weight changed"
-                )
-            _verify_direct_reference(envelope.direct_reference, task=task)
-            attempt_records: list[dict[str, Any]] = []
-            for attempt in envelope.attempts:
-                record = attempt.to_dict()
-                robot = (
-                    None if not deep else arms_by_case[shard.case_id][key.arm_id].robot
-                )
-                verified = verify_integrated_trial(
-                    record,
-                    task_row=task_row,
-                    bank_digest=bank_digest,
-                    config_digest=config_digest,
-                    case_or_pair_id=shard.case_id,
-                    arm_id=key.arm_id,
-                    live_robot=robot,
-                    deep_stride=deep_stride,
-                )
-                result = _mapping(verified["result"], "integrated trial result")
-                if verified["column_id"] == "planning" and (
-                    result.get("grid_n") != config["grid_n"]
-                    or result.get("edge_n_samples") != config["edge_n_samples"]
-                ):
-                    raise V4_6IntegratedApplicationArtifactError(
-                        "planning resolution differs from the frozen config"
-                    )
-                if (
-                    verified["column_id"] == "tracking"
-                    and _mapping(result["tracking"], "tracking result").get("dt")
-                    != config["tracking_dt"]
-                ):
-                    raise V4_6IntegratedApplicationArtifactError(
-                        "tracking timestep differs from the frozen config"
-                    )
-                if (
-                    verified["column_id"] == "flow"
-                    and _mapping(result["spec"], "flow spec").get("dt")
-                    != config["flow_dt"]
-                ):
-                    raise V4_6IntegratedApplicationArtifactError(
-                        "flow timestep differs from the frozen config"
-                    )
-                attempt_records.append(verified)
-                status = str(verified["status"])
-                column = str(verified["column_id"])
-                statuses[status] += 1
-                column_statuses[column][status] += 1
-            plans = [
-                item for item in attempt_records if item["column_id"] == "planning"
-            ]
-            left, right = (
-                _mapping(item["result"], "planning result") for item in plans
-            )
-            if left["status"] != right["status"] or (
-                left["objective_cost"] is not None
-                and not math.isclose(
-                    float(left["objective_cost"]),
-                    float(right["objective_cost"]),
-                    rel_tol=0.0,
-                    abs_tol=1e-8,
-                )
-            ):
-                raise V4_6IntegratedApplicationArtifactError(
-                    "Dijkstra and A* disagree on the represented optimum"
-                )
-            grouped[key.task_id].extend(attempt_records)
-        joined = []
-        for task_id, records in grouped.items():
-            _verify_group_reference(records)
-            joined.append(
-                rebuild_integrated_joined_row(
-                    records,
-                    task_row=rows[task_id],
-                    bank_digest=bank_digest,
-                    config_digest=config_digest,
-                    case_or_pair_id=shard.case_id,
-                )
-            )
-        _verify_view_block(
-            root,
-            shard=shard,
-            task_rows=[rows[task_id] for task_id in shard.task_ids],
-            envelopes=envelopes,
-            paths=view_paths,
-            source_identity=view_source,
-            inventory_by_path=inventory_by_path,
-        )
-        return joined
-
     joined_by_pair: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    for shard in selected:
-        joined_by_pair.setdefault((shard.case_id, shard.bank_id), []).extend(
-            verify_block(shard)
-        )
+    results = _iter_integrated_block_replays(
+        jobs(), workers=workers, serial_arms_by_case=serial_arms_by_case
+    )
+    try:
+        for shard, result in zip(selected, results, strict=True):
+            if result.shard_id != shard.shard_id:
+                raise V4_6IntegratedApplicationArtifactError(
+                    "integrated replay response differs from its declared block"
+                )
+            joined_by_pair.setdefault((shard.case_id, shard.bank_id), []).extend(
+                result.joined
+            )
+            statuses.update(result.statuses)
+            for column, counts in result.column_statuses.items():
+                column_statuses[column].update(counts)
+    finally:
+        results.close()
     return joined_by_pair, statuses, column_statuses
 
 
@@ -2110,6 +2238,7 @@ def _verify_v4_6_package_contents(
     revision: str,
     deep: bool,
     deep_stride: int,
+    workers: int,
 ) -> dict[str, Any]:
     shards = expected_integrated_application_shards(bank, config, scope=scope)
     inventory = _inventory(package, manifest=manifest, shards=shards)
@@ -2169,6 +2298,7 @@ def _verify_v4_6_package_contents(
         view_paths=view_paths,
         view_source=view_source,
         inventory_by_path=inventory_by_path,
+        workers=workers,
     )
     joined = _verify_joined_population(
         package,
@@ -2225,10 +2355,15 @@ def verify_v4_6_integrated_application_artifact(
     repo_root: Path | None = None,
     deep: bool = True,
     deep_stride: int = 1,
+    workers: int = 1,
 ) -> dict[str, Any]:
     """Verify one finalized V4.6 package from its immutable raw records."""
     if deep_stride < 1:
         raise ValueError("deep_stride must be positive")
+    if type(workers) is not int or not 1 <= workers <= MAX_INTEGRATED_REPLAY_WORKERS:
+        raise ValueError(
+            f"workers must be between 1 and {MAX_INTEGRATED_REPLAY_WORKERS}"
+        )
     repository = (
         Path(__file__).resolve().parents[3]
         if repo_root is None
@@ -2257,6 +2392,10 @@ def verify_v4_6_integrated_application_artifact(
             "integrated manifest scope changed"
         )
     assert isinstance(scope, str)
+    if workers > 1 and (scope != "study" or not deep or deep_stride != 1):
+        raise ValueError(
+            "parallel replay requires stride-one live geometry for the study"
+        )
     registered_root = _registered_root(scope)
     if (
         manifest.get("registered_root") != registered_root
@@ -2344,6 +2483,7 @@ def verify_v4_6_integrated_application_artifact(
         revision=revision,
         deep=deep,
         deep_stride=deep_stride,
+        workers=workers,
     )
 
 

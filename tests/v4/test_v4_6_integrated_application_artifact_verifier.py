@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import copy
 import gzip
+import sys
 from collections.abc import Iterable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from scripts import generate_v4_6_integrated_application as cli
 
 from inequality_mechanisms.analysis.v4.integrated_application import (
     join_integrated_task,
@@ -121,6 +123,7 @@ def integrated_fixture() -> dict[str, Any]:
         "bank_digest": bank_digest,
         "config_digest": config_digest,
         "config": config,
+        "lattice": lattice,
         "envelopes": envelopes,
         "records": records,
         "shard": shard,
@@ -597,6 +600,153 @@ def test_raw_block_replays_join_and_exact_view_before_advancing(
         audit.V4_6IntegratedApplicationArtifactError, match="inventory or order"
     ):
         replay()
+
+
+def test_parallel_study_replay_preserves_block_order_and_rejects_corruption(
+    integrated_fixture: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixture = integrated_fixture
+    root = tmp_path.resolve()
+    bank = {"sha256": fixture["bank_digest"]}
+    source = {**fixture["source_identity"], "scope": "study"}
+    source.pop("raw_shard_sha256")
+    config = fixture["config"]
+    case_id = fixture["case_id"]
+    task_rows = [fixture["row"], {**fixture["row"], "task_id": "neutral_001"}]
+    evaluator = IntegratedCaseEvaluator(
+        case_id,
+        fixture["arms"],
+        fixture["lattice"],
+        fixture["bank_digest"],
+        fixture["config_digest"],
+        flow_dt=config["flow_dt"],
+    )
+    # Reverse lexical task IDs to exercise the declared block order.
+    blocks = [
+        (
+            IntegratedTaskShard(case_id, "neutral", index, (row["task_id"],)),
+            row,
+            envelopes,
+        )
+        for index, (row, envelopes) in enumerate(
+            (
+                (task_rows[1], tuple(evaluator.evaluate(task_rows[1]))),
+                (task_rows[0], fixture["envelopes"]),
+            )
+        )
+    ]
+    view_paths: dict[str, str] = {}
+    inventory_by_path: dict[str, dict[str, str]] = {}
+    for shard, row, envelopes in blocks:
+        raw_path = root / shard.relative_path
+        _write_gzip(
+            raw_path,
+            (
+                record
+                for envelope in envelopes
+                for record in iter_integrated_envelope_records(
+                    envelope, compact_flow=True
+                )
+            ),
+        )
+        raw_digest = audit.sha256_file(raw_path)
+        inventory_by_path[shard.relative_path] = {"sha256": raw_digest}
+        payload_relative = f"view-{shard.block}.json"
+        html_relative = f"view-{shard.block}.html"
+        view_paths[f"view::{shard.shard_id}::payload"] = payload_relative
+        view_paths[f"view::{shard.shard_id}::html"] = html_relative
+        view = build_integrated_application_block_view(
+            shard,
+            task_rows=[row],
+            envelopes=envelopes,
+            source_identity={**source, "raw_shard_sha256": raw_digest},
+        )
+        _write_json(root / payload_relative, view)
+        (root / html_relative).write_text(
+            integrated_application_block_html(view), encoding="utf-8"
+        )
+    monkeypatch.setattr(
+        audit, "_task_rows", lambda _bank: {row["task_id"]: row for row in task_rows}
+    )
+    monkeypatch.setattr(
+        audit,
+        "integrated_task_shards",
+        lambda _bank, *, scope: tuple(shard for shard, _, _ in blocks),
+    )
+
+    def replay(workers: int) -> Any:
+        return audit._verify_raw_population(
+            root,
+            repo_root=Path(audit.__file__).resolve().parents[3],
+            scope="study",
+            bank=bank,
+            config=config,
+            deep=True,
+            deep_stride=1,
+            view_paths=view_paths,
+            view_source=source,
+            inventory_by_path=inventory_by_path,
+            workers=workers,
+        )
+
+    serial = replay(1)
+    parallel = replay(2)
+    assert serial == parallel
+    joined, statuses, column_statuses = parallel
+    assert [item["task_id"] for item in joined[case_id, "neutral"]] == [
+        "neutral_001",
+        "neutral_000",
+    ]
+    assert sum(statuses.values()) == 42
+    assert sum(column_statuses["flow"].values()) == 18
+    assert all(len(item["policies"]) == 7 for item in joined[case_id, "neutral"])
+
+    _write_gzip(root / blocks[0][0].relative_path, ())
+    with pytest.raises(
+        audit.V4_6IntegratedApplicationArtifactError, match="inventory or order"
+    ):
+        replay(2)
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["--scope", "smoke", "--verify", "--verify-workers", "2"],
+        ["--scope", "study", "--verify-workers", "2"],
+        ["--scope", "study", "--resume", "--verify-workers", "2"],
+        ["--scope", "study", "--verify", "--verify-workers", "0"],
+        ["--scope", "study", "--verify", "--verify-workers", "9"],
+    ],
+)
+def test_cli_rejects_workers_outside_admitted_study_verification(
+    arguments: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["v4.6", *arguments])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 2
+
+
+def test_cli_keeps_smoke_serial_and_forwards_study_worker_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    observed = []
+
+    def verify(scope: str, *, workers: int) -> dict[str, Any]:
+        observed.append((scope, workers))
+        return {}
+
+    monkeypatch.setattr(cli, "_verify", verify)
+    monkeypatch.setattr(sys, "argv", ["v4.6", "--scope", "smoke", "--verify"])
+    cli.main()
+    monkeypatch.setattr(
+        sys, "argv", ["v4.6", "--scope", "study", "--verify", "--verify-workers", "3"]
+    )
+    cli.main()
+    assert observed == [("smoke", 1), ("study", 3)]
 
 
 def test_package_entrypoint_binds_manifest_source_and_config(
