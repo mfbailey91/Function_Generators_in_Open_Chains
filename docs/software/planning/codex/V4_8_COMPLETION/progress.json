@@ -15,7 +15,9 @@
         "V4-403",
         "V4-404",
         "V4-405",
-        "V4-406"
+        "V4-406",
+        "V4-407",
+        "V4-408"
       ],
       "evidence": [
         {
@@ -25,6 +27,10 @@
         {
           "root": "results/v4_review/v4_4_velocity_tracking_smoke",
           "files_digest": "452b7fc0f6c609d720683ee30dd13f1051d4cbd94980eb32353cc254e54905f2"
+        },
+        {
+          "root": "results/v4_review/v4_4_velocity_tracking_study",
+          "files_digest": "b9ca85174109e5d9777e1356f8b138c3d4d255dc30fa0d7886dd7449a8487ec9"
         }
       ],
       "gate_records": [],
@@ -59,6 +65,6 @@
       "blockers": []
     }
   },
-  "next_action": "Collect the running full tracking-study replay. If it passes, commit and push the retained study evidence separately, run the committed-state checks, and complete the V4.4 gate. Integrate the three V4.5 preparation commits recorded in RUN_LOG.md before generating its smoke evidence.",
-  "last_checkpoint": "2026-12-09 13:48 PST: the full repository test suite on the repaired V4.4 source passed 1,855 tests in 1,846.43 seconds (exit 0). The second independent tracking replay on the original full 40,800-run study is still running. The study root with files digest b9ca85174109e5d9777e1356f8b138c3d4d255dc30fa0d7886dd7449a8487ec9 remains pending its evidence commit. V4.5 and later source preparation is recorded in RUN_LOG.md."
+  "next_action": "Commit and publish the original verified V4.4 tracking study. Check the committed evidence, close V4-409, and integrate the three V4.5 source commits before smoke generation.",
+  "last_checkpoint": "2026-12-09 16:49 PST: the repaired full replay independently verified all 17 cases, 40,800 runs, 3,794,474 timestep records, and 2,040 refinement triplets at geometry stride one (exit 0). The verified files digest is b9ca85174109e5d9777e1356f8b138c3d4d255dc30fa0d7886dd7449a8487ec9. The full repository regression passed 1,855 tests. The V4.4 evidence commit and closeout come next."
 }

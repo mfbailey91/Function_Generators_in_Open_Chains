@@ -642,3 +642,41 @@ do not put a package's own eventual commit hash into its self-hashed files.
   real local fixture trajectories and corrupted sample rejection. No
   production geometry bank, population calibration, pilot, production, or
   confirmation outcomes have been produced.
+
+## Full V4.4 tracking replay passed — 2026-12-09 16:49 PST
+
+- `/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_4_velocity_tracking.py --scope study --verify`
+  exited 0 with live geometry replay at stride one. The retained package has
+  17 cases, 40,800 runs, 3,794,474 retained timestep records, and 12,114
+  typed terminal outcomes. The independently reproduced digest is
+  `b9ca85174109e5d9777e1356f8b138c3d4d255dc30fa0d7886dd7449a8487ec9`.
+  Source `458286cc574290db836cdc1f2d27e47692fa4f66` generated the study.
+  The repaired audit source is `0f664de9c666ff2f44d280cd47c0e444e828ac7a`.
+  The immutable verification receipt is
+  `verification/v4_4_tracking_study.json`.
+- The verified counts include 28,686 full-duration completions, 1,914
+  domain-boundary exits, and 10,200 path-undefined outcomes. The refinement
+  report retains 2,040 matched triplets, with 1,799 stable nonincreasing,
+  117 divergence flags, and 124 inconclusive status changes. The browser
+  check opened the portable report index and validation payload before
+  this numerical replay.
+- Across the common-physical base matrix, 3,652 of 6,120 physical
+  three-arm tasks completed in all three arms. For the common-physical
+  counterclockwise circle with damping 0.05, uniform rate scaling, and
+  `dt = 0.01`, the 102 of 153 common-success tasks had mean Cartesian RMS
+  errors of 0.0122604, 0.0174942, and 0.00306970 for four-bar, matched
+  gearbox, and identity respectively. This comparison describes that
+  deterministic task stratum and retains its common-success denominator.
+- The isolated V4.6 package source is checkpointed at
+  `53b0dbc1bf318bf18f69667817de24d88bce0706` with 38 focused tests.
+  Its scoped quality and command registry are at
+  `ee921134c630320d52e847251cd03afa48528f60` (26 formatted files and
+  15 strict mypy source modules). Apply the shared policy inventory from
+  the two integrated application paths in `6b67c248` before the V4.6
+  writer checkpoint. The V4.6 task and campaign freezes are pending.
+- The V4.7 model freeze, phase persistence, and bounded campaign source
+  are checkpointed at `6ad158defa5d4496c6791a42895d79739bc1eec4`,
+  `6570f730ea9a4a95fe05ad9e2cb94948ec3e1f84`, and
+  `1de65d4829199c2226bf4c80b93795fb8e89b3d9`. The V4.7 suite passed 42
+  tests with scoped Ruff and strict mypy over 19 source files. These
+  source checks establish no population or confirmation evidence.
