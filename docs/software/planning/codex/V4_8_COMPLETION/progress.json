@@ -119,10 +119,28 @@
     "V4.6": {
       "state": "in_progress",
       "completed_work_packages": [
-        "V4-600"
+        "V4-600",
+        "V4-601",
+        "V4-602"
       ],
       "evidence": [],
-      "gate_records": [],
+      "gate_records": [
+        {
+          "command": "venv/v48-py311/bin/python scripts/check_v4_6_quality.py",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "/usr/bin/caffeinate -i venv/v48-py311/bin/python -m pytest -q tests/v4/test_v4_6_*.py",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "venv/v48-py311/bin/python scripts/author_v4_6_integrated_tasks.py --verify",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        }
+      ],
       "blockers": []
     },
     "V4.7": {
@@ -140,6 +158,6 @@
       "blockers": []
     }
   },
-  "next_action": "Run the V4.6 source gates on the committed mission branch before authoring and verifying the official task bank. Commit the bank before freezing the V4.6 calibration and resolved evaluation settings.",
-  "last_checkpoint": "2026-12-09 21:01 PST: All 512 V4.5 study objects match the independently verified package in eae2ea7d. The isolated V4.6 source gates passed and the source stack is on the mission branch."
+  "next_action": "Run registered V4.6 planning calibration on this committed task bank with freeze_v4_6_integrated_evaluation.py --freeze --workers 3. Verify and commit its raw calibration and resolved settings before generating the integrated smoke.",
+  "last_checkpoint": "2026-12-09 21:03 PST: V4.5 study is published at eae2ea7d. The V4.6 mission source passed its scoped gate and independently verified the frozen 64-neutral and 64-application physical tasks."
 }

@@ -1127,3 +1127,21 @@ stopped-endpoint discrepancies and stopping times.
   `1581a4d66a234a408611caa3727b15525be86aa6c2b77b7a4ffd7541b432165c`.
   Wall times in that fixture were 203.23 and 65.63 seconds respectively.
   The registered V4.6 bank and calibration are still pending at this checkpoint.
+
+## V4.6 physical task bank frozen — 2026-12-09 21:03 PST
+
+- The V4.5 study manifest and receipt are published in `eae2ea7d`.
+  The V4.6 source gate passed again on `7046c3bd3e418f9a05ddd5c4d861a76bf8bc51dd`.
+  All 39 scoped tests passed in 78.94 seconds. Ruff, formatting and strict
+  typing passed. The host-local source gate is `/tmp/v48_v46_actual_source.*`.
+- `/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/author_v4_6_integrated_tasks.py --freeze`
+  and the read-only `--verify` both exited 0 and produced identical summaries.
+  Bank digest `f3148274bac32e63f58731ec7ed40a81bdad50779cfb113655e8dc94b1802762` binds 64 neutral and 64 application
+  tasks with 64 proposals per bank. The mounted Q interval is
+  `[-0.6619575835217318, 0.6619575835217318]` on each axis. The bank records
+  authoring revision `7046c3bd3e418f9a05ddd5c4d861a76bf8bc51dd`.
+- From this committed bank, run
+  `/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/freeze_v4_6_integrated_evaluation.py --freeze --workers 3`.
+  Keep stdout, stderr, and exact status under `/tmp/v48_v46_calibration_freeze.*`.
+  Independently replay the retained calibration decision before committing the
+  resolved evaluation settings or starting any comparative V4.6 package.
