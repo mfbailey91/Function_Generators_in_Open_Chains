@@ -201,7 +201,10 @@
     },
     "V4.7": {
       "state": "in_progress",
-      "completed_work_packages": [],
+      "completed_work_packages": [
+        "V4-700",
+        "V4-701"
+      ],
       "evidence": [],
       "gate_records": [
         {
@@ -211,6 +214,26 @@
         },
         {
           "command": "venv/v48-py311/bin/python -m pytest -q tests/v4/test_v4_7_*.py",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "Resolved design, historical and task-bank locks before V4.7 comparative outcomes",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "venv/v48-py311/bin/python scripts/author_v4_7_population_geometry.py --freeze",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "venv/v48-py311/bin/python scripts/author_v4_7_population_geometry.py --verify",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "venv/v48-py311/bin/python scripts/author_v4_7_population_geometry.py --replay",
           "exit_code": 0,
           "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
         }
@@ -225,6 +248,6 @@
       "blockers": []
     }
   },
-  "next_action": "Freeze the registered V4.7 geometry bank with scripts/author_v4_7_population_geometry.py --freeze on the clean mission branch. Run its --verify and --replay, record measured CPU, and commit the retained geometry bank before running the bounded campaign with scripts/generate_v4_7_paired_population.py --generate --geometry-cpu-seconds.",
+  "next_action": "Run the registered V4.7 campaign from the clean geometry-bank commit with venv/v48-py311/bin/python scripts/generate_v4_7_paired_population.py --generate --geometry-cpu-seconds 445.545832. Inspect the cumulative budget, calibration, and exact remaining ledger. Host-local logs use /tmp/v48_v47_campaign_generation.*. Use --resume on the same source only for a valid incomplete campaign.",
   "last_checkpoint": "At 2026-12-09 23:15 PST, the full-study source passed scoped tests and quality checks, the frozen bank and calibration reverified, and the new study source independently replayed the retained smoke package."
 }

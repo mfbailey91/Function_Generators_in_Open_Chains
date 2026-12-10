@@ -1428,3 +1428,26 @@ all 221 tests in 350.71 seconds. Exact host-local outputs are
   and exact source. Commit the bank before comparative outcomes begin.
   The campaign receives the measured geometry CPU in its resource charge.
   No registered V4.7 outcomes existed at this checkpoint.
+
+## V4.7 frozen paired population bank — 2026-12-10
+
+- The clean geometry source is `004cb610f4fe1ea5989bafd85add0fc6e0cfb3cb`. Authoring accepted 256
+  pairs from 2,539 proposals. The other 2,283 lacked full coverage
+  of the required Q box. The independent readback found 512 unique
+  axes, four geometry-only strata of 64, and disjoint allocations
+  of 8 calibration, 16 pilot, 128 production, 32 held-out, and 72
+  unused pairs. The CLI verified and replayed the full proposal and
+  certificate records before any comparative outcome.
+- The canonical geometry digest is `4f3e5d8f6b494e6b695d9227a63f2c246baa123faa7284f9227c73be0510dee9`.
+  The gzip file SHA-256 is `7adeb8ff5d4aa0b0f4ef9a5709c676cc4cf7671f05dda74dfafab743099a095a`.
+  The resolved design digest is `406e8f439fe015a1d0def148805dcce12b9a09c08e0422af4310a62ebb93998a`.
+  The accepted protocol permits 24 CPU hours, 8 GiB of evidence,
+  half of available RAM, and one initial worker. The production,
+  held-out, and fixed refinement scopes have 344,064, 86,016, and
+  18,432 planned policy cells respectively.
+- Geometry authoring, validation and replay used `445.545832` CPU
+  seconds in total. The campaign uses that measured charge. The
+  exact wall, CPU and peak child RSS measurements are in
+  `/tmp/v48_v47_geometry_registered.resource.json`. The V4.6 shared
+  numerical audit regression also passed 20 tests in 183.80 seconds
+  on the adopted V4.7 source.
