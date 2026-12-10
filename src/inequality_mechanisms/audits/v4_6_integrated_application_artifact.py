@@ -17,6 +17,7 @@ import subprocess
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from copy import deepcopy
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -1289,6 +1290,7 @@ def rebuild_integrated_joined_row(
         "reference_speed",
         "path_id",
         "duration",
+        "dt",
     )
     reference = {name: tracking[0].get(name) for name in reference_fields}
     if (
@@ -1304,12 +1306,15 @@ def rebuild_integrated_joined_row(
         )
     reference_paths = [
         [
-            (step["x_ref"], step["v_ff"])
-            for step in _mapping(result, "tracking result")["steps"]
+            (step["index"], step["t"], step["x_ref"], step["v_ff"])
+            for step in result["steps"]
         ]
         for result in tracking
     ]
-    if any(path != reference_paths[0] for path in reference_paths[1:]):
+    # Each arm's replay validates its absolute reference. Boundary exits can
+    # end its retained prefix sooner than the other arms.
+    longest_path = max(reference_paths, key=len)
+    if any(path != longest_path[: len(path)] for path in reference_paths):
         raise V4_6IntegratedApplicationArtifactError(
             "tracking retained reference path differs across arms"
         )
@@ -1480,13 +1485,17 @@ def _verify_raw_population(
     config: Mapping[str, Any],
     deep: bool,
     deep_stride: int,
+    view_paths: Mapping[str, str],
+    view_source: Mapping[str, Any],
+    inventory_by_path: Mapping[str, Mapping[str, Any]],
 ) -> tuple[
-    dict[str, list[ArmTaskEnvelope]],
     dict[tuple[str, str], list[dict[str, Any]]],
     Counter[str],
     dict[str, Counter[str]],
 ]:
+    """Replay one raw/view block at a time and retain only compact joined rows."""
     rows = _task_rows(bank)
+    bank_digest = str(bank["sha256"])
     config_digest = integrated_evaluation_digest(config)
     selected = integrated_task_shards(bank, scope=scope)
     arms_by_case: dict[str, Mapping[str, Any]] = {}
@@ -1501,27 +1510,34 @@ def _verify_raw_population(
             case_id: arms_for_realized(realized[case_id], L1=1.0, L2=1.0)
             for case_id in {item.case_id for item in selected}
         }
-    envelopes_by_shard: dict[str, list[ArmTaskEnvelope]] = {}
-    grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
     statuses: Counter[str] = Counter()
     column_statuses: dict[str, Counter[str]] = {
         column: Counter() for column in ("planning", "tracking", "force", "flow")
     }
-    for shard in selected:
-        envelopes = list(
-            iter_hydrated_envelopes(_iter_bounded_gzip(root / shard.relative_path))
-        )
+
+    def verify_block(shard: IntegratedTaskShard) -> list[dict[str, Any]]:
         expected_order = [
             (task_id, arm_id) for task_id in shard.task_ids for arm_id in _ARMS
         ]
-        observed_order: list[tuple[str, str]] = []
+        envelopes = list(
+            islice(
+                iter_hydrated_envelopes(_iter_bounded_gzip(root / shard.relative_path)),
+                len(expected_order) + 1,
+            )
+        )
+        if [
+            (envelope.attempts[0].key.task_id, envelope.attempts[0].key.arm_id)
+            for envelope in envelopes
+        ] != expected_order:
+            raise V4_6IntegratedApplicationArtifactError(
+                "raw shard envelope inventory or order changed"
+            )
+        grouped: dict[str, list[dict[str, Any]]] = {
+            task_id: [] for task_id in shard.task_ids
+        }
         for envelope in envelopes:
             key = envelope.attempts[0].key
-            task_row = rows.get(key.task_id)
-            if task_row is None:
-                raise V4_6IntegratedApplicationArtifactError(
-                    "raw envelope references an unknown physical task"
-                )
+            task_row = rows[key.task_id]
             task = _task(task_row)
             if (
                 key.case_or_pair_id != shard.case_id
@@ -1536,7 +1552,6 @@ def _verify_raw_population(
                 raise V4_6IntegratedApplicationArtifactError(
                     "raw envelope case, bank, task, or weight changed"
                 )
-            observed_order.append((key.task_id, key.arm_id))
             _verify_direct_reference(envelope.direct_reference, task=task)
             attempt_records: list[dict[str, Any]] = []
             for attempt in envelope.attempts:
@@ -1547,7 +1562,7 @@ def _verify_raw_population(
                 verified = verify_integrated_trial(
                     record,
                     task_row=task_row,
-                    bank_digest=str(bank["sha256"]),
+                    bank_digest=bank_digest,
                     config_digest=config_digest,
                     case_or_pair_id=shard.case_id,
                     arm_id=key.arm_id,
@@ -1601,15 +1616,36 @@ def _verify_raw_population(
                 raise V4_6IntegratedApplicationArtifactError(
                     "Dijkstra and A* disagree on the represented optimum"
                 )
-            grouped.setdefault((shard.case_id, key.task_id), []).extend(attempt_records)
-        if observed_order != expected_order:
-            raise V4_6IntegratedApplicationArtifactError(
-                "raw shard envelope inventory or order changed"
+            grouped[key.task_id].extend(attempt_records)
+        joined = []
+        for task_id, records in grouped.items():
+            _verify_group_reference(records)
+            joined.append(
+                rebuild_integrated_joined_row(
+                    records,
+                    task_row=rows[task_id],
+                    bank_digest=bank_digest,
+                    config_digest=config_digest,
+                    case_or_pair_id=shard.case_id,
+                )
             )
-        envelopes_by_shard[shard.shard_id] = envelopes
-    for records in grouped.values():
-        _verify_group_reference(records)
-    return envelopes_by_shard, grouped, statuses, column_statuses
+        _verify_view_block(
+            root,
+            shard=shard,
+            task_rows=[rows[task_id] for task_id in shard.task_ids],
+            envelopes=envelopes,
+            paths=view_paths,
+            source_identity=view_source,
+            inventory_by_path=inventory_by_path,
+        )
+        return joined
+
+    joined_by_pair: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for shard in selected:
+        joined_by_pair.setdefault((shard.case_id, shard.bank_id), []).extend(
+            verify_block(shard)
+        )
+    return joined_by_pair, statuses, column_statuses
 
 
 def _verify_joined_population(
@@ -1617,43 +1653,38 @@ def _verify_joined_population(
     *,
     scope: str,
     bank: Mapping[str, Any],
-    config: Mapping[str, Any],
-    grouped: Mapping[tuple[str, str], Sequence[Mapping[str, Any]]],
-) -> list[dict[str, Any]]:
-    rows = _task_rows(bank)
-    config_digest = integrated_evaluation_digest(config)
+    joined_by_pair: Mapping[tuple[str, str], Sequence[Mapping[str, Any]]],
+) -> list[Mapping[str, Any]]:
     by_pair: dict[tuple[str, str], list[str]] = {}
     for shard in integrated_task_shards(bank, scope=scope):
         by_pair.setdefault((shard.case_id, shard.bank_id), []).extend(shard.task_ids)
-    joined: list[dict[str, Any]] = []
+    if set(joined_by_pair) != set(by_pair):
+        raise V4_6IntegratedApplicationArtifactError(
+            "integrated paired case/task population changed"
+        )
+    joined: list[Mapping[str, Any]] = []
     for (case_id, bank_id), task_ids in sorted(by_pair.items()):
-        stored = list(_iter_bounded_gzip(root / f"joined/{case_id}/{bank_id}.jsonl.gz"))
+        rebuilt_rows = joined_by_pair[case_id, bank_id]
+        if [row["task_id"] for row in rebuilt_rows] != task_ids:
+            raise V4_6IntegratedApplicationArtifactError(
+                "integrated paired case/task population changed"
+            )
+        stored = list(
+            islice(
+                _iter_bounded_gzip(root / f"joined/{case_id}/{bank_id}.jsonl.gz"),
+                len(task_ids) + 1,
+            )
+        )
         if len(stored) != len(task_ids):
             raise V4_6IntegratedApplicationArtifactError(
                 "joined shard row count changed"
             )
-        for retained, task_id in zip(stored, task_ids, strict=True):
-            rebuilt = rebuild_integrated_joined_row(
-                grouped.get((case_id, task_id), ()),
-                task_row=rows[task_id],
-                bank_digest=str(bank["sha256"]),
-                config_digest=config_digest,
-                case_or_pair_id=case_id,
-            )
+        for retained, rebuilt in zip(stored, rebuilt_rows, strict=True):
             if strict_json(retained) != strict_json(rebuilt):
                 raise V4_6IntegratedApplicationArtifactError(
                     "stored paired row differs from independent reconstruction"
                 )
             joined.append(rebuilt)
-    expected = sum(len(value) for value in by_pair.values())
-    if len(joined) != expected or set(grouped) != {
-        (case_id, task_id)
-        for (case_id, _bank_id), task_ids in by_pair.items()
-        for task_id in task_ids
-    }:
-        raise V4_6IntegratedApplicationArtifactError(
-            "integrated paired case/task population changed"
-        )
     return joined
 
 
@@ -1767,55 +1798,52 @@ def _verify_ompl_population(
     return len(stored), statuses
 
 
-def _verify_views(
+def _verify_view_block(
+    root: Path,
+    *,
+    shard: IntegratedTaskShard,
+    task_rows: Sequence[Mapping[str, Any]],
+    envelopes: Sequence[ArmTaskEnvelope],
+    paths: Mapping[str, str],
+    source_identity: Mapping[str, Any],
+    inventory_by_path: Mapping[str, Mapping[str, Any]],
+) -> None:
+    payload_id = f"view::{shard.shard_id}::payload"
+    relative = paths.get(payload_id)
+    if not isinstance(relative, str):
+        raise V4_6IntegratedApplicationArtifactError(
+            "integrated view payload path is missing"
+        )
+    payload = _read_bounded_json(
+        root / relative, label=f"integrated view {shard.shard_id}"
+    )
+    raw_inventory = inventory_by_path.get(shard.relative_path)
+    if raw_inventory is None:
+        raise V4_6IntegratedApplicationArtifactError(
+            "integrated view lacks its raw source shard"
+        )
+    verify_integrated_block_view_payload(
+        payload,
+        shard=shard,
+        task_rows=task_rows,
+        envelopes=envelopes,
+        source_identity={
+            **source_identity,
+            "raw_shard_sha256": raw_inventory["sha256"],
+        },
+    )
+    html_id = f"view::{shard.shard_id}::html"
+    expected_html = integrated_application_block_html(payload)
+    _verify_text(root / paths[html_id], expected_html, label=html_id)
+
+
+def _verify_view_assets(
     root: Path,
     *,
     scope: str,
     bank: Mapping[str, Any],
-    config: Mapping[str, Any],
-    manifest: Mapping[str, Any],
-    identity: Mapping[str, Any],
-    envelopes_by_shard: Mapping[str, Sequence[ArmTaskEnvelope]],
-    inventory_by_path: Mapping[str, Mapping[str, Any]],
+    paths: Mapping[str, str],
 ) -> None:
-    rows = _task_rows(bank)
-    paths = integrated_application_view_shard_paths(bank, scope=scope)
-    for shard in integrated_task_shards(bank, scope=scope):
-        payload_id = f"view::{shard.shard_id}::payload"
-        relative = paths.get(payload_id)
-        if not isinstance(relative, str):
-            raise V4_6IntegratedApplicationArtifactError(
-                "integrated view payload path is missing"
-            )
-        payload = _read_bounded_json(
-            root / relative, label=f"integrated view {shard.shard_id}"
-        )
-        raw_inventory = inventory_by_path.get(shard.relative_path)
-        if raw_inventory is None:
-            raise V4_6IntegratedApplicationArtifactError(
-                "integrated view lacks its raw source shard"
-            )
-        source_identity = {
-            "scope": scope,
-            "mission_id": manifest["mission_id"],
-            "source_git_revision": manifest["source_git_revision"],
-            "config_digest": identity["config_digest"],
-            "bank_digest": identity["bank_digest"],
-            "task_digest": identity["task_digest"],
-            "campaign_id": identity["campaign_id"],
-            "calibration_sha256": config["calibration_sha256"],
-            "raw_shard_sha256": raw_inventory["sha256"],
-        }
-        verify_integrated_block_view_payload(
-            payload,
-            shard=shard,
-            task_rows=[rows[task_id] for task_id in shard.task_ids],
-            envelopes=envelopes_by_shard[shard.shard_id],
-            source_identity=source_identity,
-        )
-        html_id = f"view::{shard.shard_id}::html"
-        expected_html = integrated_application_block_html(payload)
-        _verify_text(root / paths[html_id], expected_html, label=html_id)
     assets = integrated_application_view_assets()
     _verify_text(
         root / paths["view::asset::css"],
@@ -2099,7 +2127,18 @@ def _verify_v4_6_package_contents(
         raise V4_6IntegratedApplicationArtifactError(
             "integrated calibration replay report changed"
         )
-    envelopes, grouped, statuses, column_statuses = _verify_raw_population(
+    view_paths = integrated_application_view_shard_paths(bank, scope=scope)
+    view_source = {
+        "scope": scope,
+        "mission_id": manifest["mission_id"],
+        "source_git_revision": manifest["source_git_revision"],
+        "config_digest": identity["config_digest"],
+        "bank_digest": identity["bank_digest"],
+        "task_digest": identity["task_digest"],
+        "campaign_id": identity["campaign_id"],
+        "calibration_sha256": config["calibration_sha256"],
+    }
+    joined_by_pair, statuses, column_statuses = _verify_raw_population(
         package,
         repo_root=repository,
         scope=scope,
@@ -2107,13 +2146,15 @@ def _verify_v4_6_package_contents(
         config=config,
         deep=deep,
         deep_stride=deep_stride,
+        view_paths=view_paths,
+        view_source=view_source,
+        inventory_by_path=inventory_by_path,
     )
     joined = _verify_joined_population(
         package,
         scope=scope,
         bank=bank,
-        config=config,
-        grouped=grouped,
+        joined_by_pair=joined_by_pair,
     )
     ompl_count, ompl_statuses = _verify_ompl_population(
         package,
@@ -2122,16 +2163,7 @@ def _verify_v4_6_package_contents(
         config=config,
         repo_root=repository,
     )
-    _verify_views(
-        package,
-        scope=scope,
-        bank=bank,
-        config=config,
-        manifest=manifest,
-        identity=identity,
-        envelopes_by_shard=envelopes,
-        inventory_by_path=inventory_by_path,
-    )
+    _verify_view_assets(package, scope=scope, bank=bank, paths=view_paths)
     aggregate = _verify_metadata(
         package,
         scope=scope,

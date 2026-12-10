@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import copy
+import gzip
+from collections.abc import Iterable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from inequality_mechanisms.analysis.v4.integrated_application import (
+    join_integrated_task,
+)
 from inequality_mechanisms.audits import (
     v4_6_integrated_application_artifact as audit,
 )
@@ -21,6 +26,9 @@ from inequality_mechanisms.experiments.v4.integrated_application_artifact import
     INTEGRATED_APPLICATION_MANIFEST_SCHEMA,
     INTEGRATED_APPLICATION_PACKAGE_SCHEMA,
 )
+from inequality_mechanisms.experiments.v4.integrated_evaluation_config import (
+    integrated_evaluation_digest,
+)
 from inequality_mechanisms.experiments.v4.integrated_motion import (
     IntegratedMotionTask,
     snapshot_at_shared_q,
@@ -31,6 +39,7 @@ from inequality_mechanisms.experiments.v4.integrated_planning import (
 )
 from inequality_mechanisms.experiments.v4.integrated_transport import (
     IntegratedTaskShard,
+    iter_integrated_envelope_records,
 )
 from inequality_mechanisms.experiments.v4.span_common_physical_bank import (
     load_frozen_v3_6d_registry,
@@ -42,6 +51,7 @@ from inequality_mechanisms.experiments.v4.span_controlled_atlas import (
 from inequality_mechanisms.kinematics.planar_2r import Planar2R
 from inequality_mechanisms.visualization.v4.integrated_application import (
     build_integrated_application_block_view,
+    integrated_application_block_html,
 )
 
 
@@ -72,7 +82,8 @@ def integrated_fixture() -> dict[str, Any]:
     lattice = build_integrated_planning_lattice(
         arms, task.domain, n=5, edge_n_samples=8
     )
-    bank_digest, config_digest = "a" * 64, "b" * 64
+    config = {"grid_n": 5, "edge_n_samples": 8, "tracking_dt": 0.01, "flow_dt": 0.01}
+    bank_digest, config_digest = "a" * 64, integrated_evaluation_digest(config)
     evaluator = IntegratedCaseEvaluator(
         case.case.case_id,
         arms,
@@ -109,6 +120,7 @@ def integrated_fixture() -> dict[str, Any]:
         "task": task,
         "bank_digest": bank_digest,
         "config_digest": config_digest,
+        "config": config,
         "envelopes": envelopes,
         "records": records,
         "shard": shard,
@@ -292,6 +304,78 @@ def test_arm_specific_reference_and_wrong_case_capability_are_rejected(
         _verify(fixture, copied)
 
 
+def test_asymmetric_tracking_exit_retains_a_common_timed_prefix(
+    integrated_fixture: dict[str, Any],
+) -> None:
+    fixture = integrated_fixture
+    fk = Planar2R()
+    q_start = (0.25246093427907623, -0.12343346150336365)
+    q_goal = (-0.06362749538818224, 0.6343255003063456)
+    bound = 0.6619575835217318
+    row = {
+        **fixture["row"],
+        "task_id": "neutral_047",
+        "q_start": list(q_start),
+        "q_goal": list(q_goal),
+        "x_start": fk.forward(q_start).tolist(),
+        "x_goal": fk.forward(q_goal).tolist(),
+        "path_id": "circle_ccw",
+        "required_q_domain": {"lower": [-bound, -bound], "upper": [bound, bound]},
+    }
+    task = IntegratedMotionTask.from_bank_row(row)
+    lattice = build_integrated_planning_lattice(
+        fixture["arms"], task.domain, n=5, edge_n_samples=8
+    )
+    evaluator = IntegratedCaseEvaluator(
+        fixture["case_id"],
+        fixture["arms"],
+        lattice,
+        fixture["bank_digest"],
+        fixture["config_digest"],
+        flow_dt=0.01,
+    )
+    records = [
+        attempt.to_dict()
+        for envelope in evaluator.evaluate(row)
+        for attempt in envelope.attempts
+    ]
+    tracking = {
+        record["arm_id"]: record
+        for record in records
+        if record["column_id"] == "tracking"
+    }
+    assert tracking["identity_on_shared_q"]["status"] == "domain_boundary_exit"
+    assert (
+        tracking["fourbar"]["status"]
+        == tracking["span_matched_gearbox"]["status"]
+        == "ok"
+    )
+    exit_steps = tracking["identity_on_shared_q"]["result"]["tracking"]["steps"]
+    assert 0 < len(exit_steps) < len(tracking["fourbar"]["result"]["tracking"]["steps"])
+    for record in tracking.values():
+        _verify({**fixture, "row": row}, record)
+    join_args = {
+        "task_row": row,
+        "bank_digest": fixture["bank_digest"],
+        "config_digest": fixture["config_digest"],
+        "case_or_pair_id": fixture["case_id"],
+    }
+    joined = audit.rebuild_integrated_joined_row(records, **join_args)
+    assert joined == join_integrated_task(records, **join_args)
+    assert joined["policies"][2]["arms"]["identity_on_shared_q"]["value"] is None
+
+    for field in ("t", "x_ref"):
+        original = exit_steps[-1][field]
+        exit_steps[-1][field] = (
+            original + 1e-4 if field == "t" else [original[0] + 1e-4, original[1]]
+        )
+        with pytest.raises(
+            audit.V4_6IntegratedApplicationArtifactError, match="reference path"
+        ):
+            audit.rebuild_integrated_joined_row(records, **join_args)
+        exit_steps[-1][field] = original
+
+
 def test_missing_failed_row_and_duplicate_join_key_are_rejected(
     integrated_fixture: dict[str, Any],
 ) -> None:
@@ -368,6 +452,107 @@ def test_nonfinite_json_and_fabricated_view_are_rejected(
 def _write_json(path: Path, value: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(strict_json(value) + "\n", encoding="utf-8")
+
+
+def _write_gzip(path: Path, rows: Iterable[dict[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with gzip.open(path, "wt", encoding="utf-8") as stream:
+        for row in rows:
+            stream.write(strict_json(row, indent=None) + "\n")
+
+
+def test_raw_block_replays_join_and_exact_view_before_advancing(
+    integrated_fixture: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixture = integrated_fixture
+    shard = fixture["shard"]
+    row = fixture["row"]
+    envelopes = fixture["envelopes"]
+    root = tmp_path.resolve()
+    raw_path = root / shard.relative_path
+    bank = {"sha256": fixture["bank_digest"]}
+    source = dict(fixture["source_identity"])
+    source.pop("raw_shard_sha256")
+    view_paths = {
+        f"view::{shard.shard_id}::payload": "view.json",
+        f"view::{shard.shard_id}::html": "view.html",
+    }
+    _write_gzip(
+        raw_path,
+        (
+            record
+            for envelope in envelopes
+            for record in iter_integrated_envelope_records(envelope)
+        ),
+    )
+    raw_digest = audit.sha256_file(raw_path)
+    view = build_integrated_application_block_view(
+        shard,
+        task_rows=[row],
+        envelopes=envelopes,
+        source_identity={**source, "raw_shard_sha256": raw_digest},
+    )
+    _write_json(root / "view.json", view)
+    view_html = integrated_application_block_html(view)
+    (root / "view.html").write_text(view_html, encoding="utf-8")
+    monkeypatch.setattr(audit, "_task_rows", lambda _bank: {row["task_id"]: row})
+    monkeypatch.setattr(
+        audit, "integrated_task_shards", lambda _bank, *, scope: (shard,)
+    )
+
+    def replay() -> Any:
+        return audit._verify_raw_population(
+            root,
+            repo_root=Path.cwd(),
+            scope="smoke",
+            bank=bank,
+            config=fixture["config"],
+            deep=False,
+            deep_stride=1,
+            view_paths=view_paths,
+            view_source=source,
+            inventory_by_path={shard.relative_path: {"sha256": raw_digest}},
+        )
+
+    joined_by_pair, statuses, column_statuses = replay()
+    joined_path = root / f"joined/{shard.case_id}/{shard.bank_id}.jsonl.gz"
+    expected = join_integrated_task(
+        fixture["records"],
+        task_row=row,
+        bank_digest=fixture["bank_digest"],
+        config_digest=fixture["config_digest"],
+        case_or_pair_id=shard.case_id,
+    )
+    _write_gzip(joined_path, [expected])
+    assert audit._verify_joined_population(
+        root,
+        scope="smoke",
+        bank=bank,
+        joined_by_pair=joined_by_pair,
+    ) == [expected]
+    assert sum(statuses.values()) == 21
+    assert sum(column_statuses["tracking"].values()) == 3
+
+    (root / "view.html").write_text(view_html + "edited", encoding="utf-8")
+    with pytest.raises(audit.V4_6IntegratedApplicationArtifactError, match="view::"):
+        replay()
+
+    with gzip.open(raw_path, "at", encoding="utf-8") as stream:
+        for record in iter_integrated_envelope_records(envelopes[0]):
+            stream.write(strict_json(record, indent=None) + "\n")
+
+    def unexpected_replay(*_args: Any, **_kwargs: Any) -> None:
+        raise AssertionError(
+            "replayed science before authenticating the block inventory"
+        )
+
+    monkeypatch.setattr(audit, "verify_integrated_trial", unexpected_replay)
+    with pytest.raises(
+        audit.V4_6IntegratedApplicationArtifactError, match="inventory or order"
+    ):
+        replay()
 
 
 def test_package_entrypoint_binds_manifest_source_and_config(
