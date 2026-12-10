@@ -733,35 +733,185 @@ def _new_ledger(identity_payload: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _bootstrap_transaction_fingerprint(path: Path) -> tuple[int, int, int, int, int]:
+    stat = path.stat()
+    return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+def _inspect_phase_bootstrap_transactions(
+    root: Path,
+    *,
+    identity_payload: Mapping[str, Any],
+    ledger_payload: Mapping[str, Any],
+    matrix_sha256: str,
+    max_matrix_bytes: int,
+    active_matrix_temp: Path | None = None,
+) -> tuple[
+    frozenset[str],
+    tuple[tuple[Path, tuple[int, int, int, int, int]], ...],
+]:
+    """Authenticate every bootstrap transaction without mutating the package."""
+    recovered: set[str] = set()
+    transactions: list[tuple[Path, tuple[int, int, int, int, int]]] = []
+    matrix_pattern = re.compile(
+        rf"\.{re.escape(root.name)}\.matrix\.[0-9a-f]{{32}}\.partial"
+    )
+    if root.parent.is_dir():
+        for member in tuple(root.parent.iterdir()):
+            if matrix_pattern.fullmatch(member.name) is None:
+                continue
+            if member == active_matrix_temp:
+                continue
+            if member.is_symlink() or not member.is_file():
+                raise PopulationPhaseError("phase bootstrap transaction is unsafe")
+            if (
+                member.stat().st_size > max_matrix_bytes
+                or sha256_file(member) != matrix_sha256
+            ):
+                raise PopulationPhaseError("phase bootstrap matrix transaction changed")
+            recovered.add(_MATRIX_NAME)
+            transactions.append((member, _bootstrap_transaction_fingerprint(member)))
+    if not root.exists() and not root.is_symlink():
+        return frozenset(recovered), tuple(transactions)
+    if root.is_symlink() or not root.is_dir():
+        raise PopulationPhaseError("phase bootstrap root is not a directory")
+    pending = root / ".phase_pending"
+    if not pending.exists() and not pending.is_symlink():
+        return frozenset(recovered), tuple(transactions)
+    if pending.is_symlink() or not pending.is_dir():
+        raise PopulationPhaseError("phase bootstrap transaction is unsafe")
+    bootstrap_pattern = re.compile(
+        rf"(?P<target>{re.escape(_IDENTITY_NAME)}|{re.escape(_LEDGER_NAME)})\."
+        r"[0-9a-f]{32}\.partial"
+    )
+    for member in tuple(pending.iterdir()):
+        match = bootstrap_pattern.fullmatch(member.name)
+        if match is None or member.is_symlink() or not member.is_file():
+            raise PopulationPhaseError("phase bootstrap transaction is unsafe")
+        target_name = match.group("target")
+        expected_payload = (
+            identity_payload if target_name == _IDENTITY_NAME else ledger_payload
+        )
+        if _bounded_json(member) != expected_payload:
+            raise PopulationPhaseError("phase bootstrap JSON transaction changed")
+        recovered.add(target_name)
+        transactions.append((member, _bootstrap_transaction_fingerprint(member)))
+    return frozenset(recovered), tuple(transactions)
+
+
+def _remove_phase_bootstrap_transactions(
+    root: Path,
+    transactions: tuple[tuple[Path, tuple[int, int, int, int, int]], ...],
+) -> None:
+    """Unlink a fully authenticated transaction set without partial cleanup."""
+    for member, fingerprint in transactions:
+        if (
+            member.is_symlink()
+            or not member.is_file()
+            or _bootstrap_transaction_fingerprint(member) != fingerprint
+        ):
+            raise PopulationPhaseError("phase bootstrap transaction changed")
+    for member, _ in transactions:
+        member.unlink()
+    pending = root / ".phase_pending"
+    if not pending.exists() and not pending.is_symlink():
+        return
+    if pending.is_symlink() or not pending.is_dir():
+        raise PopulationPhaseError("phase bootstrap transaction is unsafe")
+    try:
+        pending.rmdir()
+    except OSError:
+        pass
+
+
+def _phase_bootstrap_incomplete(root: Path) -> bool:
+    required = (_IDENTITY_NAME, _MATRIX_NAME, _LEDGER_NAME)
+    return (
+        root.is_dir()
+        and not root.is_symlink()
+        and not all(
+            (root / name).is_file() and not (root / name).is_symlink()
+            for name in required
+        )
+    )
+
+
 def _initialize_phase(
     root: Path,
     *,
     identity: PopulationPhaseIdentity,
     cells: Iterable[PopulationCell],
     limits: PopulationPhaseLimits,
+    recover: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    if root.exists() or root.is_symlink():
-        raise PopulationPhaseError("fresh phase root is already occupied")
     root.parent.mkdir(parents=True, exist_ok=True)
+    occupied = root.exists() or root.is_symlink()
+    if occupied and not recover:
+        raise PopulationPhaseError("fresh phase root is already occupied")
+    if recover and not occupied:
+        raise PopulationPhaseError("phase bootstrap recovery requires its directory")
     matrix_temp = root.parent / f".{root.name}.matrix.{uuid.uuid4().hex}.partial"
-    n_cells, cell_bank_digest, pairs = _write_matrix_temp(
-        matrix_temp, cells=cells, identity=identity
-    )
-    matrix_sha256 = sha256_file(matrix_temp)
-    identity_payload = _identity_payload(
-        identity,
-        limits=limits,
-        matrix_sha256=matrix_sha256,
-        cell_bank_digest=cell_bank_digest,
-        n_cells=n_cells,
-        pairs=pairs,
-    )
-    root.mkdir(parents=False, exist_ok=False)
     try:
-        _publish_json(root / _IDENTITY_NAME, identity_payload)
-        os.link(matrix_temp, root / _MATRIX_NAME)
+        n_cells, cell_bank_digest, pairs = _write_matrix_temp(
+            matrix_temp, cells=cells, identity=identity
+        )
+        matrix_sha256 = sha256_file(matrix_temp)
+        identity_payload = _identity_payload(
+            identity,
+            limits=limits,
+            matrix_sha256=matrix_sha256,
+            cell_bank_digest=cell_bank_digest,
+            n_cells=n_cells,
+            pairs=pairs,
+        )
         ledger = _new_ledger(identity_payload)
+        recovered, transactions = _inspect_phase_bootstrap_transactions(
+            root,
+            identity_payload=identity_payload,
+            ledger_payload=ledger,
+            matrix_sha256=matrix_sha256,
+            max_matrix_bytes=limits.max_phase_bytes,
+            active_matrix_temp=matrix_temp,
+        )
+        if occupied:
+            if root.is_symlink() or not root.is_dir():
+                raise PopulationPhaseError("phase bootstrap root is not a directory")
+            actual: set[str] = set()
+            for member in root.iterdir():
+                if member.name == ".phase_pending":
+                    continue
+                if member.is_symlink() or not member.is_file():
+                    raise PopulationPhaseError("phase bootstrap inventory is unsafe")
+                actual.add(member.name)
+            prefixes: tuple[set[str], ...] = (
+                set(),
+                {_IDENTITY_NAME},
+                {_IDENTITY_NAME, _MATRIX_NAME},
+            )
+            if actual not in prefixes or (
+                not actual and _IDENTITY_NAME not in recovered
+            ):
+                raise PopulationPhaseError("phase bootstrap prefix is not recoverable")
+        identity_path = root / _IDENTITY_NAME
+        if identity_path.exists() or identity_path.is_symlink():
+            if _bounded_json(identity_path) != identity_payload:
+                raise PopulationPhaseError("phase bootstrap identity changed")
+        matrix_path = root / _MATRIX_NAME
+        if matrix_path.exists() or matrix_path.is_symlink():
+            if (
+                matrix_path.is_symlink()
+                or not matrix_path.is_file()
+                or sha256_file(matrix_path) != matrix_sha256
+            ):
+                raise PopulationPhaseError("phase bootstrap matrix changed")
+        if not occupied:
+            root.mkdir(parents=False, exist_ok=False)
+        if not identity_path.exists() and not identity_path.is_symlink():
+            _publish_json(identity_path, identity_payload)
+        if not matrix_path.exists() and not matrix_path.is_symlink():
+            os.link(matrix_temp, matrix_path)
         _publish_json(root / _LEDGER_NAME, ledger)
+        _remove_phase_bootstrap_transactions(root, transactions)
     finally:
         if matrix_temp.exists() and not matrix_temp.is_symlink():
             matrix_temp.unlink()
@@ -837,6 +987,15 @@ def _recover_pending_ledger(
     checkpoint_delta = len(pending_checkpoints) - len(current_checkpoints)
     current_attempts = int(current["current_attempts"])
     pending_attempts = int(pending["current_attempts"])
+    peak_only = (
+        cursor_delta == 0
+        and attempt_delta == 0
+        and pending_attempts == current_attempts
+        and pair_delta == 0
+        and checkpoint_delta == 0
+        and pending["cpu_seconds"] == current["cpu_seconds"]
+        and int(pending["peak_rss_bytes"]) > int(current["peak_rss_bytes"])
+    )
     attempt_failure = (
         cursor_delta == 0
         and attempt_delta == 1
@@ -858,7 +1017,6 @@ def _recover_pending_ledger(
         and pair_delta == 1
         and checkpoint_delta == 0
         and pending["cpu_seconds"] == current["cpu_seconds"]
-        and pending["peak_rss_bytes"] == current["peak_rss_bytes"]
     )
     checkpoint = (
         cursor_delta == 0
@@ -867,13 +1025,13 @@ def _recover_pending_ledger(
         and pair_delta == 0
         and checkpoint_delta == 1
         and pending["cpu_seconds"] == current["cpu_seconds"]
-        and pending["peak_rss_bytes"] == current["peak_rss_bytes"]
     )
     identical = pending == current
     if (
         sum(
             int(value)
             for value in (
+                peak_only,
                 attempt_failure,
                 attempt_success,
                 pair_completion,
@@ -2103,6 +2261,7 @@ def _verify_completed_phase_inventory(
         != max(0.0, limits.max_cpu_seconds - attempt_cpu - validation_cpu)
         or type(totals.get("peak_rss_bytes")) is not int
         or int(totals["peak_rss_bytes"]) <= 0
+        or int(totals["peak_rss_bytes"]) > limits.max_rss_bytes
         or type(totals.get("artifact_bytes_before_manifest")) is not int
         or int(totals["artifact_bytes_before_manifest"]) < 0
         or totals.get("max_pair_archive_bytes")
@@ -2536,6 +2695,10 @@ def _stop_result(
     limits: PopulationPhaseLimits,
     reason: str,
 ) -> dict[str, Any]:
+    observed_peak = max(int(ledger["peak_rss_bytes"]), _peak_rss_bytes())
+    if observed_peak != int(ledger["peak_rss_bytes"]):
+        ledger["peak_rss_bytes"] = observed_peak
+        _replace_ledger(root / _LEDGER_NAME, ledger)
     remaining = _write_remaining_inventory(root, ledger=ledger, reason=reason)
     progress = _progress(root, identity=identity, ledger=ledger)
     completed = _completed_pair_records(ledger)
@@ -2910,12 +3073,29 @@ def run_population_phase(
     identity_payload: dict[str, Any]
     ledger: dict[str, Any]
     if resume:
-        identity_payload, ledger = _load_phase(
-            root,
-            identity=identity,
-            cells=cells,
-            limits=limits,
-        )
+        if _phase_bootstrap_incomplete(root):
+            identity_payload, ledger = _initialize_phase(
+                root,
+                identity=identity,
+                cells=cells,
+                limits=limits,
+                recover=True,
+            )
+        else:
+            identity_payload, ledger = _load_phase(
+                root,
+                identity=identity,
+                cells=cells,
+                limits=limits,
+            )
+            _, transactions = _inspect_phase_bootstrap_transactions(
+                root,
+                identity_payload=identity_payload,
+                ledger_payload=ledger,
+                matrix_sha256=str(identity_payload["matrix_sha256"]),
+                max_matrix_bytes=limits.max_phase_bytes,
+            )
+            _remove_phase_bootstrap_transactions(root, transactions)
     else:
         identity_payload, ledger = _initialize_phase(
             root,
@@ -2941,8 +3121,24 @@ def run_population_phase(
             _call_progress(on_progress, root, identity=identity, ledger=ledger)
             last_progress = now
 
+    def rss_stop() -> dict[str, Any] | None:
+        observed = max(int(ledger["peak_rss_bytes"]), _peak_rss_bytes())
+        if observed <= limits.max_rss_bytes:
+            ledger["peak_rss_bytes"] = observed
+            return None
+        return _stop_result(
+            root,
+            identity=identity,
+            ledger=ledger,
+            limits=limits,
+            reason="rss_limit",
+        )
+
     pair_blocks = _iter_pair_cell_blocks(matrix, descriptors)
     for pair_index, (descriptor, pair_cells) in enumerate(pair_blocks):
+        stopped = rss_stop()
+        if stopped is not None:
+            return stopped
         target = root / "pairs" / f"{descriptor.pair_id}.zip"
         if pair_index < len(completed_records):
             record = completed_records[pair_index]
@@ -2969,6 +3165,9 @@ def run_population_phase(
                 or stats["scientific_digest"] != record.get("scientific_digest")
             ):
                 raise PopulationPhaseError("completed pair shard counts changed")
+            stopped = rss_stop()
+            if stopped is not None:
+                return stopped
             _cleanup_runtime_pair(root, descriptor.pair_id)
             continue
 
@@ -2989,6 +3188,9 @@ def run_population_phase(
                 progress_tick=progress_tick,
             )
             _cleanup_published_pair_transaction(target)
+            stopped = rss_stop()
+            if stopped is not None:
+                return stopped
             completion = _pair_completion_record(
                 root,
                 descriptor,
@@ -3052,6 +3254,9 @@ def run_population_phase(
                     evaluate=evaluate,
                     validate=validate,
                 )
+                stopped = rss_stop()
+                if stopped is not None:
+                    return stopped
                 if interrupted:
                     return _stop_result(
                         root,
@@ -3138,6 +3343,9 @@ def run_population_phase(
             progress_tick=progress_tick,
         )
         _cleanup_published_pair_transaction(target)
+        stopped = rss_stop()
+        if stopped is not None:
+            return stopped
         completion = _pair_completion_record(
             root,
             descriptor,
@@ -3198,7 +3406,7 @@ def run_population_phase(
             ),
             "artifact_bytes_before_manifest": artifact_bytes_before_manifest,
             "full_phase_ledger_cpu_seconds": float(ledger["cpu_seconds"]),
-            "peak_rss_bytes": max(int(ledger["peak_rss_bytes"]), _peak_rss_bytes()),
+            "peak_rss_bytes": int(ledger["peak_rss_bytes"]),
             "max_pair_archive_bytes": max(
                 int(record["byte_count"]) for record in completed_records
             ),
@@ -3214,6 +3422,10 @@ def run_population_phase(
             ),
         },
     }
+    stopped = rss_stop()
+    if stopped is not None:
+        return stopped
+    manifest["resource_totals"]["peak_rss_bytes"] = int(ledger["peak_rss_bytes"])
     _publish_json(root / _MANIFEST_NAME, manifest)
     return {
         "schema_version": "v4.7.population_phase_run.v1",

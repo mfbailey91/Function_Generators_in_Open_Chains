@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import tracemalloc
 import zipfile
 from collections.abc import Iterator, Mapping
@@ -177,7 +178,10 @@ def test_phase_completes_manifest_last_and_reader_replays_exact_order(
 def test_streaming_writer_preserves_previous_deterministic_pair_bytes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(population_phase_artifact.time, "process_time", lambda: 1.0)
+    monkeypatch.setattr(
+        "inequality_mechanisms.experiments.v4.population_phase_artifact.time.process_time",
+        lambda: 1.0,
+    )
     root = tmp_path / "phase"
     run_population_phase(
         root,
@@ -261,7 +265,7 @@ def test_pair_readback_streams_large_payloads_with_bounded_retention(
     original_inventory = population_phase_artifact._safe_zip_inventory
     pair_inventory_calls = 0
 
-    def counted_inventory(path: Path, *, limit: int):
+    def counted_inventory(path: Path, *, limit: int) -> Any:
         nonlocal pair_inventory_calls
         if path == pair_path:
             pair_inventory_calls += 1
@@ -349,6 +353,268 @@ def test_controlled_stop_resumes_only_remaining_cells_with_same_science(
         _manifest(interrupted)["scientific_digest"]
         == _manifest(uninterrupted)["scientific_digest"]
     )
+
+
+def test_last_verified_cell_rss_overrun_stays_incomplete_and_durable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "phase"
+    cells = (_cells()[0],)
+    low_rss = 8_000_000
+    max_rss = 16_000_000
+    high_rss = max_rss + 1
+    crossed = False
+    calls = 0
+    limits = PopulationPhaseLimits(
+        max_phase_bytes=64_000_000,
+        max_pair_bytes=4_000_000,
+        max_blob_bytes=1_000_000,
+        max_cell_blob_bytes=2_000_000,
+        max_cpu_seconds=3_600.0,
+        max_rss_bytes=max_rss,
+    )
+
+    def peak_rss() -> int:
+        return high_rss if crossed else low_rss
+
+    def emission(cell: PopulationCell) -> PopulationCellEmission:
+        nonlocal calls, crossed
+        calls += 1
+        crossed = True
+        return _emission(cell)
+
+    monkeypatch.setattr(population_phase_artifact, "_peak_rss_bytes", peak_rss)
+    stopped = run_population_phase(
+        root,
+        identity=_identity(),
+        cells=cells,
+        evaluate=emission,
+        validate=_validate,
+        limits=limits,
+    )
+    assert stopped["status"] == "incomplete_execution"
+    assert stopped["reason"] == "rss_limit"
+    assert calls == 1
+    assert not (root / "phase_manifest.json").exists()
+    assert list(iter_remaining_population_cell_ids(root)) == []
+    ledger = json.loads((root / "phase_ledger.json").read_text())
+    assert ledger["next_cell_index"] == 1
+    assert ledger["n_verified"] == 1
+    assert ledger["peak_rss_bytes"] == high_rss
+    result_events = list(root.rglob("*.result.json"))
+    assert len(result_events) == 1
+    assert json.loads(result_events[0].read_text())["disposition"] == "verified_outcome"
+
+    crossed = False
+    resumed = run_population_phase(
+        root,
+        identity=_identity(),
+        cells=cells,
+        evaluate=emission,
+        validate=_validate,
+        limits=limits,
+        resume=True,
+    )
+    assert resumed["status"] == "incomplete_execution"
+    assert resumed["reason"] == "rss_limit"
+    assert calls == 1
+    assert list(iter_remaining_population_cell_ids(root)) == []
+    assert len(list(root.rglob("*.result.json"))) == 1
+
+
+def test_failed_attempt_rss_overrun_stops_before_retry_and_retains_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "phase"
+    cells = (_cells()[0],)
+    max_rss = 16_000_000
+    crossed = False
+    calls = 0
+    limits = PopulationPhaseLimits(
+        max_phase_bytes=64_000_000,
+        max_pair_bytes=4_000_000,
+        max_blob_bytes=1_000_000,
+        max_cell_blob_bytes=2_000_000,
+        max_cpu_seconds=3_600.0,
+        max_rss_bytes=max_rss,
+    )
+
+    def peak_rss() -> int:
+        return max_rss + 1 if crossed else 8_000_000
+
+    def broken(_cell: PopulationCell) -> PopulationCellEmission:
+        nonlocal calls, crossed
+        calls += 1
+        crossed = True
+        raise RuntimeError("worker retained allocation")
+
+    monkeypatch.setattr(population_phase_artifact, "_peak_rss_bytes", peak_rss)
+    stopped = run_population_phase(
+        root,
+        identity=_identity(),
+        cells=cells,
+        evaluate=broken,
+        validate=_validate,
+        limits=limits,
+    )
+    assert stopped["reason"] == "rss_limit"
+    assert calls == 1
+    assert list(iter_remaining_population_cell_ids(root)) == [cells[0].cell_id]
+    ledger = json.loads((root / "phase_ledger.json").read_text())
+    assert ledger["next_cell_index"] == 0
+    assert ledger["current_attempts"] == 1
+    assert ledger["n_attempts"] == 1
+    result_events = list(root.rglob("*.result.json"))
+    assert len(result_events) == 1
+    result = json.loads(result_events[0].read_text())
+    assert result["disposition"] == "infrastructure_failure"
+    assert "worker retained allocation" in result["detail"]
+
+    crossed = False
+    resumed = run_population_phase(
+        root,
+        identity=_identity(),
+        cells=cells,
+        evaluate=broken,
+        validate=_validate,
+        limits=limits,
+        resume=True,
+    )
+    assert resumed["reason"] == "rss_limit"
+    assert calls == 1
+    assert len(list(root.rglob("*.result.json"))) == 1
+
+
+def test_pair_finalization_rss_overrun_recovers_pending_peak_transition(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "phase"
+    cells = (_cells()[0],)
+    max_rss = 16_000_000
+    limits = PopulationPhaseLimits(
+        max_phase_bytes=64_000_000,
+        max_pair_bytes=4_000_000,
+        max_blob_bytes=1_000_000,
+        max_cell_blob_bytes=2_000_000,
+        max_cpu_seconds=3_600.0,
+        max_rss_bytes=max_rss,
+    )
+    pair = root / "pairs" / "pair_000.zip"
+    original_replace = os.replace
+    crashed = False
+
+    monkeypatch.setattr(
+        population_phase_artifact,
+        "_peak_rss_bytes",
+        lambda: max_rss + 1 if pair.exists() else 8_000_000,
+    )
+
+    def interrupted_replace(source: Path, destination: Path) -> None:
+        nonlocal crashed
+        if Path(destination) == root / "phase_ledger.json" and pair.exists():
+            crashed = True
+            raise RuntimeError("simulated death while persisting RSS peak")
+        original_replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", interrupted_replace)
+    with pytest.raises(RuntimeError, match="persisting RSS peak"):
+        run_population_phase(
+            root,
+            identity=_identity(),
+            cells=cells,
+            evaluate=_emission,
+            validate=_validate,
+            limits=limits,
+        )
+    assert crashed
+    pending = root / ".phase_pending" / "phase_ledger.json.next"
+    assert pending.is_file()
+    assert pair.is_file()
+
+    monkeypatch.setattr(os, "replace", original_replace)
+    resumed = run_population_phase(
+        root,
+        identity=_identity(),
+        cells=cells,
+        evaluate=_emission,
+        validate=_validate,
+        limits=limits,
+        resume=True,
+    )
+    assert resumed["status"] == "incomplete_execution"
+    assert resumed["reason"] == "rss_limit"
+    assert list(iter_remaining_population_cell_ids(root)) == []
+    ledger = json.loads((root / "phase_ledger.json").read_text())
+    assert ledger["peak_rss_bytes"] == max_rss + 1
+    assert ledger["completed_pairs"] == []
+    assert not pending.exists()
+
+
+def test_resume_adopts_pair_completion_with_monotonic_peak_increase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "phase"
+    cells = (_cells()[0],)
+    pair = root / "pairs" / "pair_000.zip"
+    original_replace = os.replace
+    crashed = False
+    calls = 0
+
+    monkeypatch.setattr(
+        population_phase_artifact,
+        "_peak_rss_bytes",
+        lambda: 12_000_000 if pair.exists() else 8_000_000,
+    )
+
+    def counted(cell: PopulationCell) -> PopulationCellEmission:
+        nonlocal calls
+        calls += 1
+        return _emission(cell)
+
+    def interrupted_replace(source: Path, destination: Path) -> None:
+        nonlocal crashed
+        payload = json.loads(Path(source).read_text())
+        if (
+            Path(destination) == root / "phase_ledger.json"
+            and payload["completed_pairs"]
+            and not crashed
+        ):
+            crashed = True
+            raise RuntimeError("simulated death while registering pair")
+        original_replace(source, destination)
+
+    monkeypatch.setattr(os, "replace", interrupted_replace)
+    with pytest.raises(RuntimeError, match="registering pair"):
+        run_population_phase(
+            root,
+            identity=_identity(),
+            cells=cells,
+            evaluate=counted,
+            validate=_validate,
+            limits=_limits(),
+        )
+    assert crashed
+    pending = root / ".phase_pending" / "phase_ledger.json.next"
+    pending_ledger = json.loads(pending.read_text())
+    current_ledger = json.loads((root / "phase_ledger.json").read_text())
+    assert pending_ledger["peak_rss_bytes"] > current_ledger["peak_rss_bytes"]
+    assert len(pending_ledger["completed_pairs"]) == 1
+    assert current_ledger["completed_pairs"] == []
+
+    monkeypatch.setattr(os, "replace", original_replace)
+    resumed = run_population_phase(
+        root,
+        identity=_identity(),
+        cells=cells,
+        evaluate=counted,
+        validate=_validate,
+        limits=_limits(),
+        resume=True,
+    )
+    assert resumed["status"] == "complete"
+    assert calls == 1
+    assert _manifest(root)["resource_totals"]["peak_rss_bytes"] == 12_000_000
+    assert not pending.exists()
 
 
 def test_infrastructure_failure_retries_once_and_retains_both_attempts(
@@ -521,6 +787,246 @@ def test_invalid_ordering_fails_before_creating_phase_root(tmp_path: Path) -> No
             limits=_limits(),
         )
     assert not duplicate.exists()
+
+
+@pytest.mark.parametrize(
+    "crash_point", ["identity_partial", "matrix_link", "ledger_partial"]
+)
+def test_resume_recovers_authenticated_interrupted_phase_bootstrap(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    crash_point: str,
+) -> None:
+    root = tmp_path / f"interrupted-{crash_point}"
+    cells = _cells()
+    original_publish = population_phase_artifact._publish_bytes
+    crash_member = (
+        "phase_ledger.json"
+        if crash_point == "ledger_partial"
+        else "phase_identity.json"
+    )
+
+    def interrupted_publish(path: Path, payload: bytes, *, limit: int) -> None:
+        if path.name == crash_member:
+            if crash_point == "matrix_link":
+                original_publish(path, payload, limit=limit)
+                raise RuntimeError("simulated process death during phase bootstrap")
+            pending = path.parent / ".phase_pending" / f"{path.name}.{'a' * 32}.partial"
+            pending.parent.mkdir(parents=True, exist_ok=True)
+            pending.write_bytes(payload)
+            raise RuntimeError("simulated process death during phase bootstrap")
+        original_publish(path, payload, limit=limit)
+
+    monkeypatch.setattr(
+        population_phase_artifact, "_publish_bytes", interrupted_publish
+    )
+    with pytest.raises(RuntimeError, match="simulated process death"):
+        run_population_phase(
+            root,
+            identity=_identity(),
+            cells=cells,
+            evaluate=_emission,
+            validate=_validate,
+            limits=_limits(),
+        )
+    partials = list(root.rglob("*.partial"))
+    if crash_point == "matrix_link":
+        assert partials == []
+        assert {member.name for member in root.iterdir()} == {"phase_identity.json"}
+    else:
+        assert len(partials) == 1
+        assert partials[0].name.startswith(crash_member)
+
+    monkeypatch.setattr(population_phase_artifact, "_publish_bytes", original_publish)
+    before = {
+        path.relative_to(root): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file()
+    }
+    with pytest.raises(PopulationPhaseError):
+        run_population_phase(
+            root,
+            identity=_identity(config_digest="9" * 64),
+            cells=cells,
+            evaluate=_emission,
+            validate=_validate,
+            limits=_limits(),
+            resume=True,
+        )
+    after = {
+        path.relative_to(root): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file()
+    }
+    assert after == before
+
+    resumed = run_population_phase(
+        root,
+        identity=_identity(),
+        cells=cells,
+        evaluate=_emission,
+        validate=_validate,
+        limits=_limits(),
+        resume=True,
+    )
+    assert resumed["status"] == "complete"
+    assert not list(root.rglob("*.partial"))
+
+    uninterrupted = tmp_path / f"uninterrupted-{crash_point}"
+    run_population_phase(
+        uninterrupted,
+        identity=_identity(),
+        cells=cells,
+        evaluate=_emission,
+        validate=_validate,
+        limits=_limits(),
+    )
+    assert (
+        _manifest(root)["scientific_digest"]
+        == _manifest(uninterrupted)["scientific_digest"]
+    )
+
+
+def test_bootstrap_recovery_reinterruption_retains_authentication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "phase"
+    original_publish = population_phase_artifact._publish_bytes
+
+    def interrupted_publish(path: Path, payload: bytes, *, limit: int) -> None:
+        if path.name == "phase_identity.json":
+            pending = (
+                path.parent
+                / ".phase_pending"
+                / f"phase_identity.json.{'a' * 32}.partial"
+            )
+            pending.parent.mkdir(parents=True, exist_ok=True)
+            pending.write_bytes(payload)
+            raise RuntimeError("first bootstrap interruption")
+        original_publish(path, payload, limit=limit)
+
+    monkeypatch.setattr(
+        population_phase_artifact, "_publish_bytes", interrupted_publish
+    )
+    with pytest.raises(RuntimeError, match="first bootstrap interruption"):
+        run_population_phase(
+            root,
+            identity=_identity(),
+            cells=_cells(),
+            evaluate=_emission,
+            validate=_validate,
+            limits=_limits(),
+        )
+    monkeypatch.setattr(population_phase_artifact, "_publish_bytes", original_publish)
+
+    original_link = os.link
+
+    def interrupted_link(source: Path, destination: Path) -> None:
+        if Path(destination) == root / "matrix.jsonl.gz":
+            raise RuntimeError("second bootstrap interruption")
+        original_link(source, destination)
+
+    monkeypatch.setattr(os, "link", interrupted_link)
+    with pytest.raises(RuntimeError, match="second bootstrap interruption"):
+        run_population_phase(
+            root,
+            identity=_identity(),
+            cells=_cells(),
+            evaluate=_emission,
+            validate=_validate,
+            limits=_limits(),
+            resume=True,
+        )
+    assert (root / "phase_identity.json").is_file()
+    assert not (root / "matrix.jsonl.gz").exists()
+    assert not (root / "phase_ledger.json").exists()
+    assert len(list(root.rglob("*.partial"))) == 1
+
+    monkeypatch.setattr(os, "link", original_link)
+    resumed = run_population_phase(
+        root,
+        identity=_identity(),
+        cells=_cells(),
+        evaluate=_emission,
+        validate=_validate,
+        limits=_limits(),
+        resume=True,
+    )
+    assert resumed["status"] == "complete"
+    assert not list(root.rglob("*.partial"))
+
+
+def test_resume_rejects_and_preserves_unauthenticated_bootstrap_transaction(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "phase"
+    pending = root / ".phase_pending" / f"phase_identity.json.{'b' * 32}.partial"
+    pending.parent.mkdir(parents=True)
+    payload = b"{}\n"
+    pending.write_bytes(payload)
+
+    with pytest.raises(PopulationPhaseError, match="JSON transaction changed"):
+        run_population_phase(
+            root,
+            identity=_identity(),
+            cells=_cells(),
+            evaluate=_emission,
+            validate=_validate,
+            limits=_limits(),
+            resume=True,
+        )
+    assert pending.read_bytes() == payload
+    assert set(root.iterdir()) == {pending.parent}
+
+
+def test_bootstrap_recovery_validates_all_transactions_before_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "phase"
+    original_publish = population_phase_artifact._publish_bytes
+
+    def interrupted_publish(path: Path, payload: bytes, *, limit: int) -> None:
+        if path.name == "phase_identity.json":
+            pending = (
+                path.parent
+                / ".phase_pending"
+                / f"phase_identity.json.{'a' * 32}.partial"
+            )
+            pending.parent.mkdir(parents=True, exist_ok=True)
+            pending.write_bytes(payload)
+            raise RuntimeError("simulated bootstrap interruption")
+        original_publish(path, payload, limit=limit)
+
+    monkeypatch.setattr(
+        population_phase_artifact, "_publish_bytes", interrupted_publish
+    )
+    with pytest.raises(RuntimeError, match="bootstrap interruption"):
+        run_population_phase(
+            root,
+            identity=_identity(),
+            cells=_cells(),
+            evaluate=_emission,
+            validate=_validate,
+            limits=_limits(),
+        )
+    monkeypatch.setattr(population_phase_artifact, "_publish_bytes", original_publish)
+    corrupt = root / ".phase_pending" / f"phase_ledger.json.{'b' * 32}.partial"
+    corrupt.write_text("{}\n")
+    before = {path.name: path.read_bytes() for path in corrupt.parent.iterdir()}
+
+    with pytest.raises(PopulationPhaseError, match="JSON transaction changed"):
+        run_population_phase(
+            root,
+            identity=_identity(),
+            cells=_cells(),
+            evaluate=_emission,
+            validate=_validate,
+            limits=_limits(),
+            resume=True,
+        )
+    after = {path.name: path.read_bytes() for path in corrupt.parent.iterdir()}
+    assert after == before
+    assert len(after) == 2
 
 
 def test_cell_storage_limit_is_durable_and_never_retries(tmp_path: Path) -> None:
