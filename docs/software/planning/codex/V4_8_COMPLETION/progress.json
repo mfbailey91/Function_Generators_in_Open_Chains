@@ -2,9 +2,9 @@
   "schema_version": 1,
   "mission_id": "v4_8_completion_2026_12_08",
   "mission_state": "in_progress",
-  "current_stage": "V4.5",
+  "current_stage": "V4.6",
   "owner_review": "pending",
-  "last_source_commit": "8c9883da2bd79c8665faa9ca5d37e54135c7e344",
+  "last_source_commit": "fbbe2fa4cf6b8157c05f7a767c272d8cc4bef69c",
   "stages": {
     "V4.4": {
       "state": "internally_complete",
@@ -64,18 +64,27 @@
       "blockers": []
     },
     "V4.5": {
-      "state": "in_progress",
+      "state": "internally_complete",
       "completed_work_packages": [
         "V4-500",
         "V4-501",
         "V4-502",
         "V4-503",
-        "V4-504"
+        "V4-504",
+        "V4-505",
+        "V4-506",
+        "V4-507",
+        "V4-508",
+        "V4-509"
       ],
       "evidence": [
         {
           "root": "results/v4_review/v4_5_potential_flow_smoke",
           "files_digest": "df5644dc692717116db82bd5b7ed22b21ba71588d818dc8d7879305e53bcc027"
+        },
+        {
+          "root": "results/v4_review/v4_5_potential_flow",
+          "files_digest": "a7c322d4fdfc679260b9b788192851bea34a41be010c0a0b1c3891c0f6b436e9"
         }
       ],
       "gate_records": [
@@ -83,6 +92,26 @@
           "command": "/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_5_potential_flow.py --scope smoke --verify",
           "exit_code": 0,
           "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_5_potential_flow_smoke.json"
+        },
+        {
+          "command": "venv/v48-py311/bin/python scripts/check_v4_5_quality.py",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_5_potential_flow.py --scope study --verify --verify-workers 6",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_5_potential_flow.json"
+        },
+        {
+          "command": "Observed browser review of the registered V4.5 case views and inspector",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "/usr/bin/caffeinate -i venv/v48-py311/bin/python -m pytest -q -o cache_dir=/tmp/v48_pytest_v45_final_regression",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
         }
       ],
       "blockers": []
@@ -109,6 +138,6 @@
       "blockers": []
     }
   },
-  "next_action": "Verify the finalized V4.5 study read-only using --scope study --verify --verify-workers 6. Read the exact audit status in /tmp/v48_flow_study_verified.exit. Preserve the canonical package and complete its evidence commits only after the full stride-one audit succeeds, then advance to the V4.6 source and bank gates.",
-  "last_checkpoint": "2026-12-09 20:10 PST: The registered V4.5 study writer exited 0 on 37642a71. It finalized all 24,786 fields, 2,754 primary attempts, and 612 fixed refinements. The browser inspected the actual case views. Full independent stage verification is pending."
+  "next_action": "Advance the isolated V4.6 source stack to the mission branch, run its source gates, then author and verify the official physical task bank before committing it and running planning calibration.",
+  "last_checkpoint": "2026-12-09 20:51 PST: The clean V4.5 generation and independent stride-one replay passed, including all 6,120,159 states, 306 fixed refinement groups, and 17 canonical case views. The final evidence commit contains the manifest and retained verification receipt."
 }

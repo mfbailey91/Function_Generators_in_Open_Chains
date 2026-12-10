@@ -1064,3 +1064,50 @@ do not put a package's own eventual commit hash into its self-hashed files.
 - The actual study's 510 completed shard entries passed the corrected
   inventory check. The focused fixture accepted the writer's sorted order
   and rejected swapped entries. The scoped quality gate passed.
+
+## V4.5 study independent acceptance — 2026-12-09 20:51 PST
+
+- `/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_5_potential_flow.py --scope study --verify --verify-workers 6` exited 0 at 20:51:42 PST from `fbbe2fa4cf6b8157c05f7a767c272d8cc4bef69c`. It checked live
+  geometry at stride one, rebuilt both paired banks and the fixed and
+  adaptive refinement records, and verified all 17 canonical view payloads.
+  The retained receipt is `verification/v4_5_potential_flow.json`.
+- The exact-source full regression exited 0 with 1,979 passes in 1,894.89
+  seconds. It reported the existing V4.2D plot-layout warning. The logs
+  are `/tmp/v48_v45_final_source_regression.{stdout,stderr,exit}`.
+- The 512 package files total 3,059,800,067 bytes. They are retained in four
+  ordered Git batches for GitHub transport. The final batch introduces
+  `manifest.json` with its independent receipt and marks the study complete.
+  The full inventory digest remains `a7c322d4fdfc679260b9b788192851bea34a41be010c0a0b1c3891c0f6b436e9`.
+- The isolated V4.6 source stack ending at `035ac6ef` passed all 39 scoped
+  tests and its Ruff, formatting, and strict typing checks. The read-only
+  geometry preflight found all 51 retained case and arm domains eligible.
+  The official physical bank freeze is the next stage step.
+
+### V4.5 study readout
+
+The 2,754 primary trajectories returned 1,404 successes, 1,341 timeouts,
+and nine stalls. The 612 fixed finer-step trajectories returned 266
+successes and 346 timeouts. The adaptive selector consumed all primary
+attempts and selected zero successors. All 24,786 declared field rows
+were available. The fixed trajectory inventory contains 6,120,159 states
+and 6,116,793 steps.
+
+There were 918 primary Fourbar–gearbox pairs, with 393 common successes
+and 525 paired non-successes. For the joint-space quadratic under
+`q_euclidean`, all 153 pairs succeeded and the median Fourbar minus gearbox
+actuator travel was `-0.392932580733659` radians. The covariant control also
+had 153 common successes and a median of `-0.3929330233507651` radians.
+Under `u_euclidean`, the same potential produced 86 Fourbar-success and
+gearbox-timeout pairs, 50 paired timeouts, and 17 common successes. Those
+17 runs started at the target. For the Cartesian potential, common-success
+counts were 24 of 153 for each coordinate control and 22 of 153 for
+actuator-Euclidean descent. These results describe the declared starts,
+finite horizon, and explicit policies on the retained cases.
+
+The primary coordinate controls agreed on terminal status for all 918
+pairs. Both controls succeeded in 531 pairs. The largest stopped-endpoint
+differences among the primary pairs were `0.0008120998472509806` in Q and
+`0.00006407950150557292` in X/L. The fixed `(8,24)` timestep calibration
+separately recorded 247 converged and 59 stopping-event-sensitive groups.
+The event-sensitive witnesses use equal pre-terminal times and retain the
+stopped-endpoint discrepancies and stopping times.
