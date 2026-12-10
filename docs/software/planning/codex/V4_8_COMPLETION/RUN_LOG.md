@@ -1370,3 +1370,23 @@ all 221 tests in 350.71 seconds. Exact host-local outputs are
   `/tmp/v48_v46_study_publication_plan.json` has the independently
   hash-checked publication batches. Study acceptance and evidence commits
   follow the full replay. Human review remains pending.
+
+## V4.6 independent full-study audit — 2026-12-10 11:15 PST
+
+- The full six-worker read-only replay started at `09:16:33` and
+  exited 0 at `11:15:39` PST. It checked the native numerical states at
+  stride one, reconstructed every paired row, authenticated the frozen
+  OMPL request inventory, and checked the retained inspector projection
+  and manifest. Exact verifier stdout is retained in
+  [the study receipt](verification/v4_6_integrated_application_study.json).
+  Both generation and verification used
+  `4431f5c9aab23bff6bd23c3a1a958fe5899fbb5b`.
+- The normal `--resume` commands for both sealed V4.6 scopes exited 1
+  with `ProductionResumeError: a finalized package may never be resumed`.
+  The two check wrappers passed after confirming the diagnostic and
+  byte-identical manifests and ledgers before and after the probes.
+- The scientific readout keeps separate neutral and application
+  denominators. Among jointly successful pairs, the actuator-Euclidean
+  flow time comparison has support from one neutral pair and 13
+  application pairs. The planning grid remains resolution-limited.
+  See the [V4.6 integrated study readout](../../../architecture/notes/V4_6_INTEGRATED_APPLICATION_STUDY_READOUT.md).
