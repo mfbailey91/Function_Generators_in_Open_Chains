@@ -785,3 +785,41 @@ do not put a package's own eventual commit hash into its self-hashed files.
   Live stride-one geometry, exact denominators, and byte-exact view
   reconstruction remain required. The complete smoke replay will also
   exercise this memory change against original data.
+
+## V4.5 third smoke replay and study preflight — 2026-12-09 17:39 PST
+
+- Committed and pushed the exact pair-distance and bounded reader fixes as
+  `87bd00a44456c12111e74502aa58a27249e2dabe`. The merged verifier and
+  visualization tests passed 26 checks. V4.5 quality passed all 28
+  formatting checks and strict type checking over 13 modules.
+- Started `/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_5_potential_flow.py --scope smoke --verify`
+  at 17:33 PST. The process is reading the unchanged smoke artifact.
+  The current run's stdout and stderr are the host-local files
+  `/tmp/v48_flow_smoke_verify_87bd00a4.json` and
+  `/tmp/v48_flow_smoke_verify_87bd00a4.stderr`. Its measured resident
+  size at about four minutes was 987,408 KiB. The final result is pending.
+- Started a read-only calibration diagnosis from the same source at
+  17:36 PST. It replays the fixed `(8,24)` start in the declared study
+  bank at all three accepted timesteps and reports each classification
+  to `/tmp/v48_flow_calibration_readonly_87bd00a4.jsonl`. It does not
+  write the canonical study root or advance any evidence gate.
+- Started the repository regression on verifier source `87bd00a4` with
+  `/usr/bin/caffeinate -i venv/v48-py311/bin/python -m pytest -q` at
+  17:40 PST. The output paths are `/tmp/v48_flow_regression_87bd00a4.stdout`
+  and `/tmp/v48_flow_regression_87bd00a4.stderr`. Its result is pending.
+
+## V4.8 independent source preparation — 2026-12-09 17:40 PST
+
+- The attached `codex/v4.5-implementation-prep` checkout now has
+  review-packet source at `f2ad701745999eba61ef4278ad9195e0dac1ffd6`.
+  Its predecessor commits `6a005707`, `a6cf36db`, `91bc1472`, and
+  `1e4062de` cover monotonic population replay, the isolated reproduction
+  entry point, source and claim authentication, and vector figures.
+- Independent review reproduced a missing/duplicate refinement-readout
+  acceptance and identified weak receipt binding and unrecoverable
+  direct publication on a render error. Tests now reject those mutations.
+  The prep quality gate passed Ruff, 21 formatting checks and 12 strict
+  mypy modules. The V4.8 and integrated-readout tests passed 54 checks in
+  that checkout. A task/mechanism inspector is still being implemented.
+- These are source and fixture checks. There is no V4.5 study, integrated
+  campaign, population study, or canonical V4.8 packet from the prep work.
