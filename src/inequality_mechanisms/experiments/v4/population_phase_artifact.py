@@ -1940,12 +1940,15 @@ def _peak_rss_bytes() -> int:
     return value if sys.platform == "darwin" else value * 1024
 
 
-def _tree_usage(root: Path) -> tuple[int, int]:
-    total = 0
-    entries = 0
-    stack = [root]
+def _scan_tree_usage(
+    root: Path, *, pair_root: Path | None = None
+) -> tuple[int, int, int]:
+    """Measure current phase and active pair bytes in one bounded traversal."""
+    total = pair_total = entries = 0
+    active_path = os.fspath(pair_root.absolute()) if pair_root is not None else None
+    stack = [(os.fspath(root.absolute()), False)]
     while stack:
-        directory = stack.pop()
+        directory, in_pair = stack.pop()
         with os.scandir(directory) as stream:
             for entry in stream:
                 entries += 1
@@ -1954,11 +1957,23 @@ def _tree_usage(root: Path) -> tuple[int, int]:
                 if entry.is_symlink():
                     raise PopulationPhaseError("phase tree contains a symlink")
                 if entry.is_dir(follow_symlinks=False):
-                    stack.append(Path(entry.path))
+                    if entry.path == active_path:
+                        # Measure the currently growing subtree after its siblings.
+                        stack.insert(0, (entry.path, True))
+                    else:
+                        stack.append((entry.path, in_pair))
                 elif entry.is_file(follow_symlinks=False):
-                    total += entry.stat(follow_symlinks=False).st_size
+                    size = entry.stat(follow_symlinks=False).st_size
+                    total += size
+                    if in_pair:
+                        pair_total += size
                 else:
                     raise PopulationPhaseError("phase tree contains a special member")
+    return total, entries, pair_total
+
+
+def _tree_usage(root: Path) -> tuple[int, int]:
+    total, entries, _ = _scan_tree_usage(root)
     return total, entries
 
 
@@ -2741,22 +2756,21 @@ def _call_progress(
         callback(_progress(root, identity=identity, ledger=ledger))
 
 
-def _resource_blocker_for_identity(
+def _resource_blocker(
     root: Path,
     *,
-    identity: PopulationPhaseIdentity,
     ledger: Mapping[str, Any],
     limits: PopulationPhaseLimits,
     pair_id: str,
 ) -> str | None:
-    usage = _progress(root, identity=identity, ledger=ledger)
-    pair_root = _runtime_pair(root, pair_id)
-    pair_bytes = _tree_usage(pair_root)[0] if pair_root.is_dir() else 0
-    if usage.cpu_seconds >= limits.max_cpu_seconds:
+    phase_bytes, _, pair_bytes = _scan_tree_usage(
+        root, pair_root=_runtime_pair(root, pair_id)
+    )
+    if float(ledger["cpu_seconds"]) >= limits.max_cpu_seconds:
         return "cpu_limit"
-    if usage.peak_rss_bytes > limits.max_rss_bytes:
+    if max(int(ledger["peak_rss_bytes"]), _peak_rss_bytes()) > limits.max_rss_bytes:
         return "rss_limit"
-    if usage.artifact_bytes >= limits.max_phase_bytes:
+    if phase_bytes >= limits.max_phase_bytes:
         return "phase_storage_limit"
     if pair_bytes >= limits.max_pair_bytes:
         return "pair_storage_limit"
@@ -3229,9 +3243,8 @@ def run_population_phase(
         while offset < len(pair_cells):
             cell = pair_cells[offset]
             cell_index = descriptor.first_cell_index + offset
-            blocker = _resource_blocker_for_identity(
+            blocker = _resource_blocker(
                 root,
-                identity=identity,
                 ledger=ledger,
                 limits=limits,
                 pair_id=descriptor.pair_id,

@@ -6,6 +6,8 @@ import os
 import tracemalloc
 import zipfile
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
+from itertools import count
 from pathlib import Path
 from typing import Any
 
@@ -1072,6 +1074,114 @@ def test_cell_storage_limit_is_durable_and_never_retries(tmp_path: Path) -> None
     )
     assert resumed["reason"] == "cell_storage_limit"
     assert calls == 1
+
+
+def test_phase_resource_scan_counts_each_directory_once_and_rechecks_mutations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "phase"
+    pair = population_phase_artifact._runtime_pair(root, "pair_000")
+    (pair / "active").mkdir(parents=True)
+    (root / "pairs").mkdir()
+    (root / "pairs" / "finished.zip").write_bytes(b"a" * 8)
+    pending = pair / "active" / "pending"
+    pending.write_bytes(b"p" * 7)
+    total, entries = population_phase_artifact._tree_usage(root)
+    pair_total, _ = population_phase_artifact._tree_usage(pair)
+
+    scanned = []
+    scandir = os.scandir
+
+    def recording_scandir(path):
+        scanned.append(Path(path))
+        return scandir(path)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(population_phase_artifact.os, "scandir", recording_scandir)
+        assert population_phase_artifact._scan_tree_usage(root, pair_root=pair) == (
+            total,
+            entries,
+            pair_total,
+        )
+    assert len(scanned) == len(set(scanned))
+    assert scanned[-2:] == [pair, pair / "active"]
+
+    monkeypatch.setattr(population_phase_artifact, "_peak_rss_bytes", lambda: 1)
+    limits = replace(
+        _limits(),
+        max_phase_bytes=17,
+        max_pair_bytes=8,
+        max_blob_bytes=2,
+        max_cell_blob_bytes=4,
+        max_rss_bytes=32,
+    )
+    ledger = {"cpu_seconds": 0.0, "peak_rss_bytes": 1}
+
+    def blocker():
+        return population_phase_artifact._resource_blocker(
+            root, ledger=ledger, limits=limits, pair_id="pair_000"
+        )
+
+    assert blocker() is None
+    pending.write_bytes(b"p" * 8)
+    assert blocker() == "pair_storage_limit"
+    (root / "pairs" / "finished.zip").write_bytes(b"a" * 9)
+    assert blocker() == "phase_storage_limit"
+    ledger["peak_rss_bytes"] = 33
+    assert blocker() == "rss_limit"
+    ledger["cpu_seconds"] = limits.max_cpu_seconds
+    assert blocker() == "cpu_limit"
+    (pair / "alias").symlink_to(pending)
+    with pytest.raises(PopulationPhaseError, match="symlink"):
+        blocker()
+
+
+def test_single_resource_scan_preserves_all_bytes_of_a_frozen_clock_phase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    phase = population_phase_artifact
+
+    def previous_blocker(root, *, ledger, limits, pair_id):
+        artifact_bytes, _ = phase._tree_usage(root)
+        peak_rss_bytes = max(ledger["peak_rss_bytes"], phase._peak_rss_bytes())
+        pair = phase._runtime_pair(root, pair_id)
+        pair_bytes = phase._tree_usage(pair)[0] if pair.is_dir() else 0
+        if ledger["cpu_seconds"] >= limits.max_cpu_seconds:
+            return "cpu_limit"
+        if peak_rss_bytes > limits.max_rss_bytes:
+            return "rss_limit"
+        if artifact_bytes >= limits.max_phase_bytes:
+            return "phase_storage_limit"
+        if pair_bytes >= limits.max_pair_bytes:
+            return "pair_storage_limit"
+        return None
+
+    compact = phase._resource_blocker
+    packages = []
+    for index, blocker in enumerate((previous_blocker, compact)):
+        root = tmp_path / f"phase_{index}"
+        ticks = count()
+        with monkeypatch.context() as patch:
+            patch.setattr(phase, "_resource_blocker", blocker)
+            patch.setattr(phase.time, "process_time", lambda: next(ticks) / 1024)
+            patch.setattr(phase, "_peak_rss_bytes", lambda: 8_000_000)
+            result = run_population_phase(
+                root,
+                identity=_identity(),
+                cells=_cells(),
+                evaluate=_emission,
+                validate=_validate,
+                limits=_limits(),
+            )
+        assert result["status"] == "complete"
+        packages.append(
+            {
+                item.relative_to(root): item.read_bytes()
+                for item in root.rglob("*")
+                if item.is_file()
+            }
+        )
+    assert packages[0] == packages[1]
 
 
 def test_phase_readers_scan_matrix_monotonically_not_once_per_pair(
