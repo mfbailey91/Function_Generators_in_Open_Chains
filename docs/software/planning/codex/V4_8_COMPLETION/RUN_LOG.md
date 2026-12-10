@@ -1407,3 +1407,24 @@ all 221 tests in 350.71 seconds. Exact host-local outputs are
   receipts from their original Git objects. The full V4.6 receipt binds
   its generation and verification to `4431f5c9` and its evidence to
   `96a57f90`.
+
+## V4.7 source and geometry authoring checkpoint — 2026-12-10 11:33 PST
+
+- The reviewed V4.7 protocol is committed on the mission branch at
+  `b5b83774734e2a21a2d84a7702344ed8d0d670b7`. All 33 V4.7-specific
+  source, test, and runbook paths match their prepared Git objects. The
+  shared V4.6 numerical audit also contains the exact reviewed V4.7 patch
+  while retaining the later accepted V4.6 study verifier. The first
+  cherry-pick sequence stopped with a Git index freshness diagnostic.
+  I confirmed a clean worktree, refreshed the index, resumed, and applied
+  the skipped storage-accounting patch explicitly. Adoption commands and
+  outcomes are in `/tmp/v48_v47_actual_adoption.log`.
+- The exact committed V4.7 source passed all 131 scoped tests in 13.87
+  seconds. Ruff, formatting, and strict typing passed. Logs are
+  `/tmp/v48_v47_actual_tests.*` and `/tmp/v48_v47_actual_quality.*`.
+- The next registered operation is geometry-only authoring. Run
+  `scripts/author_v4_7_population_geometry.py --freeze`, then `--verify`
+  and `--replay` under the mission Python. Record each operation's CPU
+  and exact source. Commit the bank before comparative outcomes begin.
+  The campaign receives the measured geometry CPU in its resource charge.
+  No registered V4.7 outcomes existed at this checkpoint.

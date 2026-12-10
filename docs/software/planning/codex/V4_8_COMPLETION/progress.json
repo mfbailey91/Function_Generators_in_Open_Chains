@@ -4,7 +4,7 @@
   "mission_state": "in_progress",
   "current_stage": "V4.7",
   "owner_review": "pending",
-  "last_source_commit": "de8bd2d7b6fde89cfbb9a7f770e694517bbd4c77",
+  "last_source_commit": "b5b83774734e2a21a2d84a7702344ed8d0d670b7",
   "stages": {
     "V4.4": {
       "state": "internally_complete",
@@ -200,10 +200,21 @@
       "blockers": []
     },
     "V4.7": {
-      "state": "not_started",
+      "state": "in_progress",
       "completed_work_packages": [],
       "evidence": [],
-      "gate_records": [],
+      "gate_records": [
+        {
+          "command": "venv/v48-py311/bin/python scripts/check_v4_7_quality.py",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "venv/v48-py311/bin/python -m pytest -q tests/v4/test_v4_7_*.py",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        }
+      ],
       "blockers": []
     },
     "V4.8": {
@@ -214,6 +225,6 @@
       "blockers": []
     }
   },
-  "next_action": "Adopt the prepared V4.7 source and run its scoped suite and quality gate. Freeze and independently replay the registered geometry-only bank on the mission branch, commit the exact bank, and execute the bounded paired population and confirmation campaign with measured geometry CPU charged to the campaign.",
+  "next_action": "Freeze the registered V4.7 geometry bank with scripts/author_v4_7_population_geometry.py --freeze on the clean mission branch. Run its --verify and --replay, record measured CPU, and commit the retained geometry bank before running the bounded campaign with scripts/generate_v4_7_paired_population.py --generate --geometry-cpu-seconds.",
   "last_checkpoint": "At 2026-12-09 23:15 PST, the full-study source passed scoped tests and quality checks, the frozen bank and calibration reverified, and the new study source independently replayed the retained smoke package."
 }
