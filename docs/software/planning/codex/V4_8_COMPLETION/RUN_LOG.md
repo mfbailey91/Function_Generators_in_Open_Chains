@@ -943,3 +943,34 @@ do not put a package's own eventual commit hash into its self-hashed files.
   `b3de001fb615ee2e1d6ea7ea046b612a2383ec02`. On an authentic retained
   triplet the production and independent witness agreed byte for byte
   from 8,995 raw records. The fixed-start diagnostic remains in progress.
+
+## V4.5 registered study source gate — 2026-12-09 18:13 PST
+
+- Evidence commit `7a6e1136e90f2ad2ca7e713934fa90f7fe2677b1` is published.
+  All 48 smoke package paths, including its manifest, match the retained
+  bytes in the Git objects. The V4.8 reader authenticated the committed
+  smoke receipt. The clean registered study preflight verified all 16
+  mission Git locks with the study directory absent.
+- The read-only study calibration completed 918 attempts over all 306
+  fixed triplets. The original endpoint-only readout had 247 converged
+  and 59 flagged triplets. All 59 resolved as stopping-event sensitivity
+  on the common pre-terminal grids. None remained unresolved. The
+  largest finer distances among these candidates were
+  `0.00034495836555326065` in Q and `0.0003378941907056405` in X/L.
+  The main read-only probe used 2,162.29 CPU seconds. These checks do not
+  advance the canonical study evidence gate.
+- The earlier overlapping repository regression reported 1,971 passes
+  and one failure in `test_manifest_is_the_only_final_marker_and_is_declared_last`.
+  The test was reading `inspect.getsource` while the writer file moved
+  under an already imported module. The restored stable committed-source
+  invocation of that test exited 0. Run a full regression against the
+  same clean Python source used for study generation.
+- From this clean checkpoint, start
+  `/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_5_potential_flow.py --scope study`.
+  Host-local stdout, stderr, and exit status are
+  `/tmp/v48_flow_study_generation.{json,stderr,exit}`. Completion
+  requires the registered manifest and an independent exit-zero study
+  replay. For an interrupted incomplete package, keep the generation
+  revision pinned and consult the existing append-only resume command.
+  The parallel source regression uses
+  `/tmp/v48_flow_study_source_regression.{stdout,stderr,exit}`.
