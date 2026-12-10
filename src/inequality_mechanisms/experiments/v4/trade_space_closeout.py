@@ -66,6 +66,10 @@ from inequality_mechanisms.visualization.v4.trade_space_closeout import (
     render_integrated_trade_space_comparisons_html,
     render_trade_space_closeout_html,
 )
+from inequality_mechanisms.visualization.v4.trade_space_inspector import (
+    iter_trade_space_inspector_documents,
+    trade_space_inspector_paths,
+)
 
 REGISTERED_CLOSEOUT_ROOT = "results/v4_review/v4_8_trade_space_closeout"
 _MANIFEST_SCHEMA = "v4.8.trade_space_closeout.manifest.v1"
@@ -159,6 +163,7 @@ def _report_sources(
     *,
     inventory: Mapping[str, Any],
     revision: str,
+    execution_status: str = "ready_for_review",
 ) -> dict[str, Any]:
     declarations = trade_space_source_declarations(repo, inventory)
     catalog = build_v4_8_claim_source_catalog(inventory, declarations, repo_root=repo)
@@ -187,7 +192,7 @@ def _report_sources(
             "evidence_inventory_sha256": inventory["sha256"],
             "claim_ledger_sha256": claims["sha256"],
         },
-        execution_status="ready_for_review",
+        execution_status=execution_status,
     )
     return {
         "declarations": declarations,
@@ -217,10 +222,14 @@ def _write_rows(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
             pending.unlink()
 
 
-def _file_inventory(root: Path, *, required: set[str]) -> list[dict[str, Any]]:
+def _file_inventory(
+    root: Path, *, required: set[str], allow_manifest: bool = False
+) -> list[dict[str, Any]]:
     if root.is_symlink() or root.resolve(strict=True) != root:
         raise TradeSpaceCloseoutArtifactError("review packet root is aliased")
-    required_directories = {Path(name).parent.as_posix() for name in required} - {"."}
+    required_directories = {
+        parent.as_posix() for name in required for parent in Path(name).parents
+    } - {"."}
     output = []
     for path in sorted(root.rglob("*")):
         if path.is_symlink() or path.resolve(strict=True) != path:
@@ -232,7 +241,7 @@ def _file_inventory(root: Path, *, required: set[str]) -> list[dict[str, Any]]:
                     f"unexpected review packet directory: {relative}"
                 )
             continue
-        if relative == "manifest.json" and required == _PACKET_PATHS:
+        if relative == "manifest.json" and allow_manifest:
             continue
         if not path.is_file():
             raise TradeSpaceCloseoutArtifactError(
@@ -318,6 +327,10 @@ def _render(
         "coverage": plot_trade_space_coverage(readout, figure_root / "coverage.svg"),
     }
     cross = plot_integrated_trade_space_comparisons(sources["comparisons"], output)
+    for relative, document in iter_trade_space_inspector_documents(cross):
+        path = output / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        publish_population_bytes(path, document.encode())
     numeric_path = "joined_comparisons.jsonl.gz"
     _write_rows(output / numeric_path, cross["records"])
     publish_population_json(
@@ -346,6 +359,7 @@ def _render(
     links = (
         '<nav><a href="RESEARCH_REPORT.md">Research report</a> · '
         '<a href="tradeoffs.html">Physical tradeoffs</a> · '
+        '<a href="inspector/index.html">Inspect a task</a> · '
         '<a href="REVIEW_HANDOFF.md">Review handoff</a> · '
         '<a href="claims.json">Claim ledger</a> · '
         '<a href="evidence_inventory.json">Evidence inventory</a></nav>'
@@ -388,7 +402,7 @@ def _write_packet(
     records: Sequence[Mapping[str, Any]],
     inventory: Mapping[str, Any],
     sources: Mapping[str, Any],
-    canonical: bool,
+    scope: str,
 ) -> dict[str, Any]:
     destination.mkdir()
     environment = _environment()
@@ -409,14 +423,19 @@ def _write_packet(
         publish_population_json(destination / filename, payload)
     _write_rows(destination / "trade_space.jsonl.gz", sources["comparisons"])
     _render(destination, inventory=inventory, sources=sources)
-    files = _file_inventory(destination, required=_PACKET_PATHS)
+    files = _file_inventory(
+        destination,
+        required=_PACKET_PATHS | trade_space_inspector_paths(sources["comparisons"]),
+    )
     manifest = {
         "schema_version": _MANIFEST_SCHEMA,
         "package_status": "complete",
         "package": _CAMPAIGN_ID,
         "mission_id": mission["mission_id"],
-        "registered_root": REGISTERED_CLOSEOUT_ROOT if canonical else None,
-        "scope": "canonical_review" if canonical else "isolated_derived_view",
+        "registered_root": REGISTERED_CLOSEOUT_ROOT
+        if scope == "canonical_review"
+        else None,
+        "scope": scope,
         "source_git_revision": identity.source_revision,
         "production_identity": identity_payload,
         "environment_digest": canonical_digest(environment),
@@ -439,7 +458,7 @@ def _publish_packet(
     records: Sequence[Mapping[str, Any]],
     inventory: Mapping[str, Any],
     sources: Mapping[str, Any],
-    canonical: bool,
+    scope: str,
 ) -> dict[str, Any]:
     if (
         destination.parent.resolve(strict=True) != destination.parent
@@ -461,7 +480,7 @@ def _publish_packet(
             records=records,
             inventory=inventory,
             sources=sources,
-            canonical=canonical,
+            scope=scope,
         )
         if destination.exists() or destination.is_symlink():
             raise TradeSpaceCloseoutArtifactError(
@@ -472,8 +491,13 @@ def _publish_packet(
     return result
 
 
-def generate_trade_space_closeout(repo: Path) -> dict[str, Any]:
-    """Create the registered review packet from the committed prerequisite evidence."""
+def generate_trade_space_closeout(
+    repo: Path, *, preview_output: Path | None = None
+) -> dict[str, Any]:
+    """Build the registered review packet or a disjoint visual-audit preview."""
+    preview = (
+        None if preview_output is None else _fresh_disjoint_output(repo, preview_output)
+    )
     mission, progress = read_trade_space_mission(repo)
     _required_predecessors(mission, progress)
     revision = _git(repo, "rev-parse", "HEAD").decode().strip()
@@ -488,16 +512,23 @@ def generate_trade_space_closeout(repo: Path) -> dict[str, Any]:
         or plan.mission_id != mission["mission_id"]
     ):
         raise TradeSpaceCloseoutArtifactError("V4.8 source changed during input checks")
-    sources = _report_sources(repo, inventory=inventory, revision=revision)
+    sources = _report_sources(
+        repo,
+        inventory=inventory,
+        revision=revision,
+        execution_status="ready_for_review"
+        if preview is None
+        else "incomplete_execution",
+    )
     return _publish_packet(
-        plan.destination,
+        plan.destination if preview is None else preview,
         mission=mission,
         progress=progress,
         identity=plan.identity,
         records=records,
         inventory=inventory,
         sources=sources,
-        canonical=True,
+        scope="canonical_review" if preview is None else "inspection_preview",
     )
 
 
@@ -508,7 +539,6 @@ def _verified_packet(
 ]:
     root = repo / REGISTERED_CLOSEOUT_ROOT
     manifest = read_population_json(root / "manifest.json")
-    actual = _file_inventory(root, required=_PACKET_PATHS)
     if (
         manifest["schema_version"] != _MANIFEST_SCHEMA
         or manifest["package"] != _CAMPAIGN_ID
@@ -516,13 +546,8 @@ def _verified_packet(
         or manifest["scope"] != "canonical_review"
         or manifest["package_status"] != "complete"
         or manifest["owner_review"] != "pending"
-        or manifest["n_files"] != len(actual)
-        or manifest["files"] != actual
-        or manifest["files_digest"] != inventory_digest(actual)
     ):
-        raise TradeSpaceCloseoutArtifactError(
-            "V4.8 manifest or inventoried bytes changed"
-        )
+        raise TradeSpaceCloseoutArtifactError("V4.8 manifest identity changed")
     revision = manifest["source_git_revision"]
     mission = read_population_json(root / "mission_at_freeze.json")
     progress = read_population_json(root / "progress_at_freeze.json")
@@ -574,6 +599,17 @@ def _verified_packet(
         )
     _verify_environment(root, manifest["environment_digest"])
     sources = _report_sources(repo, inventory=retained, revision=revision)
+    actual = _file_inventory(
+        root,
+        required=_PACKET_PATHS | trade_space_inspector_paths(sources["comparisons"]),
+        allow_manifest=True,
+    )
+    if (
+        manifest["n_files"] != len(actual)
+        or manifest["files"] != actual
+        or manifest["files_digest"] != inventory_digest(actual)
+    ):
+        raise TradeSpaceCloseoutArtifactError("V4.8 inventoried bytes changed")
     for filename, expected in (
         ("claim_source_declarations.json", {"declarations": sources["declarations"]}),
         ("claim_sources.json", sources["catalog"]),
@@ -607,7 +643,8 @@ def verify_trade_space_closeout(repo: Path) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="v4-8-review-replay-") as directory:
         scratch = Path(directory).resolve()
         _render(scratch, inventory=inventory, sources=sources)
-        for entry in _file_inventory(scratch, required=_RENDERED_PATHS):
+        rendered = _RENDERED_PATHS | trade_space_inspector_paths(sources["comparisons"])
+        for entry in _file_inventory(scratch, required=rendered):
             if entry != retained[entry["path"]]:
                 raise TradeSpaceCloseoutArtifactError(
                     f"re-rendered review file differs: {entry['path']}"
@@ -637,5 +674,5 @@ def regenerate_retained_trade_space(repo: Path, output: Path) -> dict[str, Any]:
         records=records,
         inventory=inventory,
         sources=sources,
-        canonical=False,
+        scope="isolated_derived_view",
     )

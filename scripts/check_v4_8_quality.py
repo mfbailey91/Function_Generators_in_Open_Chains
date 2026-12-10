@@ -21,6 +21,7 @@ SOURCES = (
     "src/inequality_mechanisms/experiments/v4/trade_space_provenance.py",
     "src/inequality_mechanisms/experiments/v4/trade_space_sources.py",
     "src/inequality_mechanisms/visualization/v4/trade_space_closeout.py",
+    "src/inequality_mechanisms/visualization/v4/trade_space_inspector.py",
 )
 
 

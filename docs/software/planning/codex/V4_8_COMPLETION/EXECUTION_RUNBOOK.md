@@ -280,10 +280,13 @@ exact scientific claim sources.
 python scripts/check_v4_8_quality.py
 python -m pytest -q tests/v4/test_v4_8*.py
 
+v48_reproduction_parent=$(mktemp -d)
+python scripts/generate_v4_8_trade_space_closeout.py --preview --output "$v48_reproduction_parent/browser_review"
+
+# Inspect the preview in a browser and record the observed UI checks.
 python scripts/generate_v4_8_trade_space_closeout.py --generate
 python scripts/generate_v4_8_trade_space_closeout.py --verify
 
-v48_reproduction_parent=$(mktemp -d)
 python scripts/reproduce_v4_8.py validate --output "$v48_reproduction_parent/validation"
 python scripts/reproduce_v4_8.py verify-validation --root "$v48_reproduction_parent/validation"
 python scripts/reproduce_v4_8.py render --output "$v48_reproduction_parent/derived_review"
@@ -297,6 +300,9 @@ The matching `resume` subcommand delegates to that campaign's guarded
 writer. `verify-evidence --campaign` delegates to its read-only audit.
 The isolated render rebuilds the report from the authenticated
 prerequisite rows and cannot target the canonical tree.
+The preview uses the same retained prerequisite rows and renderer in a
+disjoint root while the UI gate is open. Its execution state is incomplete
+and the canonical target remains available for the reviewed packet.
 
 Canonical closeout stages its files outside the registered root and
 publishes the complete package with its manifest in one directory

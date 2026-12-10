@@ -51,7 +51,7 @@ def test_packet_publication_only_exposes_a_completed_directory(
         "records": [],
         "inventory": {},
         "sources": {},
-        "canonical": False,
+        "scope": "isolated_derived_view",
     }
     monkeypatch.setattr(closeout, "_write_packet", interrupted)
     with pytest.raises(RuntimeError, match="render interrupted"):

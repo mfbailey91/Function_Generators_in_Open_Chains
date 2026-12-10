@@ -1002,7 +1002,7 @@ def _extension_decision(execution_status: str) -> str:
         return (
             "**Decision: defer every dimensional extension.** The present package is "
             f"{_code(execution_status)}, so the evidence-backed next action is to "
-            "complete or repair the explicitly missing V4.4–V4.7 gate. A 3R study "
+            "complete the remaining execution and review gates. A 3R study "
             "remains only a candidate question; it is not authorized or counted as "
             "work performed."
         )

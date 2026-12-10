@@ -20,14 +20,17 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--generate", action="store_true")
     mode.add_argument("--verify", action="store_true")
+    mode.add_argument("--preview", action="store_true")
     mode.add_argument("--render-retained", action="store_true")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    if args.render_retained != (args.output is not None):
-        parser.error("--output is required only with --render-retained")
+    if (args.preview or args.render_retained) != (args.output is not None):
+        parser.error("--output is required only with --preview or --render-retained")
     root = CANONICAL_REPO_ROOT
     if args.generate:
         raw = generate_trade_space_closeout(root)
+    elif args.preview:
+        raw = generate_trade_space_closeout(root, preview_output=args.output)
     elif args.verify:
         raw = verify_trade_space_closeout(root)
     else:
