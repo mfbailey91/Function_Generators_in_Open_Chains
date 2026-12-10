@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import tracemalloc
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,9 @@ from inequality_mechanisms.experiments.v4.intrinsic_static_wrench_config import 
 from inequality_mechanisms.experiments.v4.potential_flow import (
     PotentialFlowFieldResult,
     PotentialFlowFieldSpec,
+)
+from inequality_mechanisms.experiments.v4.potential_flow_artifact import (
+    _paired_readout_records as write_paired_readout_records,
 )
 from inequality_mechanisms.experiments.v4.potential_flow_artifact import (
     trajectory_records,
@@ -423,6 +427,45 @@ def test_paired_readout_and_aggregate_reject_fabrication(
         )
 
 
+def test_paired_readout_replays_retained_endpoint_arithmetic(
+    canonical_matrix: tuple[
+        list[dict[str, Any]],
+        dict[str, list[dict[str, Any]]],
+        list[dict[str, Any]],
+    ],
+) -> None:
+    _fields, _runs, original_summaries = canonical_matrix
+    summaries = copy.deepcopy(original_summaries)
+    # Fourbar phi_x endpoints from the smoke start span_j1_095_j2_175__q_0024_0008.
+    endpoints = {
+        "q_euclidean": (
+            [0.7025127537255726, -0.6594880672121299],
+            [1.7622955949588706, 0.6891489252383417],
+        ),
+        "u_covariant_q_control": (
+            [0.7024930163448468, -0.6594493735524731],
+            [1.7623075323564135, 0.6891527998574553],
+        ),
+    }
+    for summary in summaries:
+        policy = summary["policy_id"]
+        if summary["mechanism_id"] == "fourbar" and policy in endpoints:
+            summary["final_q"], summary["final_x"] = endpoints[policy]
+    stored = write_paired_readout_records(summaries)
+    assert audit.verify_potential_flow_paired_readout(stored, summaries=summaries)
+    pair = next(
+        row
+        for row in stored
+        if row["record_kind"] == "coordinate_control_pair"
+        and row["mechanism_id"] == "fourbar"
+    )
+    distance = pair["endpoint_q_discrepancy"]
+    assert distance == 4.343689095172677e-05
+    pair["endpoint_q_discrepancy"] = float(np.nextafter(distance, np.inf))
+    with pytest.raises(audit.V4_5PotentialFlowArtifactError, match="paired"):
+        audit.verify_potential_flow_paired_readout(stored, summaries=summaries)
+
+
 def test_fabricated_inspector_is_rejected_from_canonical_records(
     canonical_matrix: tuple[
         list[dict[str, Any]],
@@ -510,6 +553,84 @@ def test_adaptive_view_cannot_fabricate_a_sampled_path(
             canonical_fields_by_id={str(row["field_id"]): row for row in fields},
             canonical_runs_by_id=adaptive_runs,
         )
+
+
+def test_streamed_view_binding_matches_canonical_one_pass_projection(
+    canonical_matrix: tuple[
+        list[dict[str, Any]],
+        dict[str, list[dict[str, Any]]],
+        list[dict[str, Any]],
+    ],
+) -> None:
+    fields, runs, _summaries = canonical_matrix
+    iterated = False
+
+    def one_pass_records() -> Any:
+        nonlocal iterated
+        if iterated:
+            raise AssertionError("canonical trajectory stream was reused")
+        iterated = True
+        for run_id in sorted(runs):
+            yield from runs[run_id]
+
+    collector = audit._ViewBindingCollector()
+    payload = build_case_view_payload(
+        "synthetic_case",
+        iter(fields),
+        collector.capture(one_pass_records()),
+    )
+    bindings = collector.bindings()
+    assert set(bindings) == set(runs)
+    audit._verify_view_trajectory_projection_bindings(
+        payload["chunks"]["trajectories"],
+        payload["chunks"]["inspector"],
+        canonical_bindings_by_id=bindings,
+    )
+    for run_id, records in runs.items():
+        assert bindings[run_id]["canonical_flattened_records_sha256"] == (
+            audit._flattened_digest(records)
+        )
+
+
+def test_view_binding_memory_is_independent_of_raw_state_count() -> None:
+    n_states = 25_000
+
+    def records() -> Any:
+        yield {
+            "schema_version": audit.POTENTIAL_FLOW_TRAJECTORY_RECORD_SCHEMA,
+            "record_kind": "attempt_summary",
+            "run_id": "large-run",
+            "run_kind": "primary",
+            "payload": {
+                "spec": {"source_identity": {"run_kind": "primary"}},
+                "retained_state_records": n_states,
+                "retained_step_records": 0,
+                "metrics": {"path_length_q": 1.0},
+            },
+        }
+        for index in range(n_states):
+            yield {
+                "schema_version": audit.POTENTIAL_FLOW_TRAJECTORY_RECORD_SCHEMA,
+                "record_kind": "state",
+                "run_id": "large-run",
+                "payload": {"index": index},
+            }
+        yield {
+            "schema_version": audit.POTENTIAL_FLOW_TRAJECTORY_RECORD_SCHEMA,
+            "record_kind": "terminal_event",
+            "run_id": "large-run",
+            "payload": {"code": "timeout"},
+        }
+
+    collector = audit._ViewBindingCollector()
+    tracemalloc.start()
+    for _record in collector.capture(records()):
+        pass
+    _current, peak = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    binding = collector.bindings()["large-run"]
+    assert binding["retained_state_records"] == n_states
+    assert peak < 4_000_000
 
 
 def test_package_entry_point_fails_closed_on_partial_manifest(tmp_path: Path) -> None:

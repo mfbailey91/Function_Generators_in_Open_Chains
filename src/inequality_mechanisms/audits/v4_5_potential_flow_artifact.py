@@ -13,10 +13,10 @@ import math
 import os
 import subprocess
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import numpy as np
 from numpy.typing import NDArray
@@ -121,6 +121,8 @@ _ADAPTIVE_REASON_ORDER = (
     "q_covariant_endpoint_q_above_tolerance",
     "q_covariant_endpoint_x_over_l_above_tolerance",
 )
+_Left = TypeVar("_Left")
+_Right = TypeVar("_Right")
 _POTENTIAL_FIELDS = {
     "potential_id",
     "value",
@@ -2027,6 +2029,31 @@ def _group_attempts(
         yield current
 
 
+def _zip_exact(
+    left: Iterable[_Left],
+    right: Iterable[_Right],
+    *,
+    label: str,
+) -> Iterator[tuple[_Left, _Right]]:
+    """Pair two streams exactly without catching scientific validation errors."""
+    left_iterator = iter(left)
+    right_iterator = iter(right)
+    while True:
+        try:
+            left_item = next(left_iterator)
+        except StopIteration:
+            try:
+                next(right_iterator)
+            except StopIteration:
+                return
+            raise V4_5PotentialFlowArtifactError(f"{label} count changed") from None
+        try:
+            right_item = next(right_iterator)
+        except StopIteration:
+            raise V4_5PotentialFlowArtifactError(f"{label} count changed") from None
+        yield left_item, right_item
+
+
 def _paired_summary_metrics(summary: Mapping[str, Any]) -> dict[str, Any]:
     metrics = _mapping(summary.get("metrics"), "paired summary metrics")
     return {
@@ -2057,6 +2084,15 @@ def _paired_summary_metrics(summary: Mapping[str, Any]) -> dict[str, Any]:
 def _paired_key_role(summary: Mapping[str, Any]) -> tuple[float, str]:
     spec = _mapping(summary.get("spec"), "paired run spec")
     return _finite_float(spec.get("dt"), "paired dt"), _run_kind(spec)
+
+
+def _paired_endpoint_distance(left: Any, right: Any, label: str) -> float:
+    left_vector = _vector(left, f"{label} left")
+    right_vector = _vector(right, f"{label} right", size=left_vector.size)
+    # The paired readout stores the binary64 square root of the component sum.
+    return math.sqrt(
+        sum((float(a) - float(b)) ** 2 for a, b in zip(left_vector, right_vector))
+    )
 
 
 def _paired_readout_records(
@@ -2173,11 +2209,11 @@ def _paired_readout_records(
                 ),
                 "q_euclidean": baseline_metrics,
                 "u_covariant_q_control": covariant_metrics,
-                "endpoint_q_discrepancy": _norm_difference(
+                "endpoint_q_discrepancy": _paired_endpoint_distance(
                     baseline["final_q"], covariant["final_q"], "paired endpoint Q"
                 ),
                 "endpoint_x_normalized_discrepancy": (
-                    _norm_difference(
+                    _paired_endpoint_distance(
                         baseline["final_x"],
                         covariant["final_x"],
                         "paired endpoint X",
@@ -3312,25 +3348,144 @@ def _flattened_digest(records: Sequence[Mapping[str, Any]]) -> str:
     return digest.hexdigest()
 
 
-def _verify_view_trajectory_projection(
+class _ViewBindingCollector:
+    """Retain only audit bindings while canonical trajectory rows stream onward."""
+
+    def __init__(self) -> None:
+        self._current: dict[str, Any] | None = None
+        self._bindings: dict[str, dict[str, Any]] = {}
+        self._finished = False
+
+    @staticmethod
+    def _update_digest(state: Mapping[str, Any], record: Mapping[str, Any]) -> None:
+        digest: Any = state["digest"]
+        if not hasattr(digest, "update"):
+            raise V4_5PotentialFlowArtifactError("view digest state is invalid")
+        digest.update(strict_json(record, indent=None).encode("utf-8"))
+        digest.update(b"\n")
+
+    def _finish_current(self) -> None:
+        current = self._current
+        if current is None:
+            return
+        run_id = str(current["run_id"])
+        if (
+            current["observed_states"] != current["expected_states"]
+            or current["observed_steps"] != current["expected_steps"]
+            or current["observed_events"] != 1
+            or current["terminal_event"] is None
+            or run_id in self._bindings
+        ):
+            raise V4_5PotentialFlowArtifactError(
+                f"trajectory view binding coverage changed for {run_id}"
+            )
+        digest = current["digest"]
+        self._bindings[run_id] = {
+            "canonical_summary_sha256": current["canonical_summary_sha256"],
+            "canonical_flattened_records_sha256": digest.hexdigest(),
+            "run_kind": current["run_kind"],
+            "metrics": current["metrics"],
+            "retained_state_records": current["expected_states"],
+            "retained_step_records": current["expected_steps"],
+            "terminal_event": current["terminal_event"],
+        }
+        self._current = None
+
+    def _consume(self, record: Mapping[str, Any]) -> None:
+        if record.get("schema_version") != POTENTIAL_FLOW_TRAJECTORY_RECORD_SCHEMA:
+            raise V4_5PotentialFlowArtifactError("view trajectory schema changed")
+        run_id = record.get("run_id")
+        kind = record.get("record_kind")
+        payload = record.get("payload")
+        if not isinstance(run_id, str) or not isinstance(payload, Mapping):
+            raise V4_5PotentialFlowArtifactError("view trajectory envelope is invalid")
+        if kind == "attempt_summary":
+            self._finish_current()
+            spec = _mapping(payload.get("spec"), "trajectory view run spec")
+            source = _mapping(spec.get("source_identity"), "trajectory view source")
+            run_kind = str(source.get("run_kind"))
+            if record.get("run_kind") != run_kind:
+                raise V4_5PotentialFlowArtifactError("trajectory view run kind changed")
+            expected_states = payload.get("retained_state_records")
+            expected_steps = payload.get("retained_step_records")
+            metrics = payload.get("metrics")
+            if (
+                type(expected_states) is not int
+                or expected_states < 0
+                or type(expected_steps) is not int
+                or expected_steps < 0
+                or not isinstance(metrics, Mapping)
+            ):
+                raise V4_5PotentialFlowArtifactError(
+                    "view trajectory summary counts changed"
+                )
+            self._current = {
+                "run_id": run_id,
+                "canonical_summary_sha256": _sha256_json(payload),
+                "run_kind": run_kind,
+                "metrics": dict(metrics),
+                "expected_states": expected_states,
+                "expected_steps": expected_steps,
+                "observed_states": 0,
+                "observed_steps": 0,
+                "observed_events": 0,
+                "terminal_event": None,
+                "digest": hashlib.sha256(),
+            }
+            self._update_digest(self._current, record)
+            return
+        current = self._current
+        if current is None or current["run_id"] != run_id:
+            raise V4_5PotentialFlowArtifactError(
+                "view trajectory child is not adjacent to its summary"
+            )
+        self._update_digest(current, record)
+        if kind == "state":
+            current["observed_states"] += 1
+        elif kind == "step":
+            current["observed_steps"] += 1
+        elif kind == "terminal_event":
+            current["observed_events"] += 1
+            current["terminal_event"] = dict(payload)
+        else:
+            raise V4_5PotentialFlowArtifactError(
+                f"unknown view trajectory record kind {kind!r}"
+            )
+
+    def capture(
+        self, records: Iterable[Mapping[str, Any]]
+    ) -> Iterator[Mapping[str, Any]]:
+        """Yield records once while independently hashing compact run bindings."""
+        if self._finished:
+            raise V4_5PotentialFlowArtifactError(
+                "view binding collector cannot be reused"
+            )
+        for record in records:
+            self._consume(record)
+            yield record
+        self._finish_current()
+        self._finished = True
+
+    def bindings(self) -> dict[str, Mapping[str, Any]]:
+        if not self._finished or self._current is not None:
+            raise V4_5PotentialFlowArtifactError(
+                "view binding stream was not fully consumed"
+            )
+        return dict(self._bindings)
+
+
+def _verify_view_trajectory_projection_bindings(
     trajectory_chunk: Mapping[str, Any],
     inspector_chunk: Mapping[str, Any],
     *,
-    canonical_runs_by_id: Mapping[str, Sequence[Mapping[str, Any]]],
+    canonical_bindings_by_id: Mapping[str, Mapping[str, Any]],
 ) -> None:
+    """Check stored compact views against independently streamed raw bindings."""
     table = _mapping(trajectory_chunk.get("records"), "trajectory view table")
     if table.get("identity_column") != "run_id":
         raise V4_5PotentialFlowArtifactError("trajectory view identity column changed")
     columns_raw = table.get("columns")
     rows = _mapping(table.get("rows"), "trajectory view rows")
-    if (
-        not isinstance(columns_raw, Sequence)
-        or isinstance(columns_raw, (str, bytes))
-        or any(not isinstance(item, str) for item in columns_raw)
-        or len(set(columns_raw)) != len(columns_raw)
-    ):
-        raise V4_5PotentialFlowArtifactError("trajectory view columns changed")
-    columns = tuple(str(item) for item in columns_raw)
     required = {
         "canonical_summary_sha256",
         "canonical_flattened_records_sha256",
@@ -3343,52 +3498,46 @@ def _verify_view_trajectory_projection(
         "command_samples",
         "terminal_event",
     }
+    if (
+        not isinstance(columns_raw, Sequence)
+        or isinstance(columns_raw, (str, bytes))
+        or any(not isinstance(item, str) for item in columns_raw)
+        or len(set(columns_raw)) != len(columns_raw)
+    ):
+        raise V4_5PotentialFlowArtifactError("trajectory view columns changed")
+    columns = tuple(str(item) for item in columns_raw)
     if not required.issubset(columns) or len(rows) > 600:
         raise V4_5PotentialFlowArtifactError(
             "trajectory view projection contract changed"
         )
-    if set(str(key) for key in rows) != set(canonical_runs_by_id):
+    if set(str(key) for key in rows) != set(canonical_bindings_by_id):
         raise V4_5PotentialFlowArtifactError("trajectory view run coverage changed")
-    for run_id, records in canonical_runs_by_id.items():
+    for run_id, binding in canonical_bindings_by_id.items():
         values = rows.get(run_id)
         if (
             not isinstance(values, Sequence)
             or isinstance(values, (str, bytes))
             or len(values) != len(columns)
-            or not records
         ):
             raise V4_5PotentialFlowArtifactError("trajectory view row is malformed")
         row = dict(zip(columns, values, strict=True))
-        summary_envelope = records[0]
-        summary = _mapping(
-            summary_envelope.get("payload"), "trajectory view canonical summary"
-        )
-        source = _mapping(summary.get("spec"), "trajectory view run spec")
-        source_identity = _mapping(
-            source.get("source_identity"), "trajectory view source identity"
-        )
-        run_kind = str(source_identity.get("run_kind"))
-        states = sum(record.get("record_kind") == "state" for record in records)
-        steps = sum(record.get("record_kind") == "step" for record in records)
-        events = [
-            _mapping(record.get("payload"), "trajectory view terminal event")
-            for record in records
-            if record.get("record_kind") == "terminal_event"
-        ]
-        if (
-            summary_envelope.get("record_kind") != "attempt_summary"
-            or len(events) != 1
-            or row["canonical_summary_sha256"] != _sha256_json(summary)
-            or row["canonical_flattened_records_sha256"] != _flattened_digest(records)
-            or strict_json(row["metrics"]) != strict_json(summary.get("metrics"))
-            or row["retained_state_records"] != states
-            or row["retained_step_records"] != steps
-            or strict_json(row["terminal_event"]) != strict_json(events[0])
+        for name in (
+            "canonical_summary_sha256",
+            "canonical_flattened_records_sha256",
+            "run_kind",
+            "retained_state_records",
+            "retained_step_records",
         ):
-            raise V4_5PotentialFlowArtifactError(
-                "trajectory view summary/digest binding changed"
-            )
-        if run_kind == "adaptive_refinement":
+            if row[name] != binding[name]:
+                raise V4_5PotentialFlowArtifactError(
+                    "trajectory view summary/digest binding changed"
+                )
+        for name in ("metrics", "terminal_event"):
+            if strict_json(row[name]) != strict_json(binding[name]):
+                raise V4_5PotentialFlowArtifactError(
+                    "trajectory view summary/digest binding changed"
+                )
+        if binding["run_kind"] == "adaptive_refinement":
             if (
                 row["display_projection"] != "summary_only"
                 or row["display_points"] != []
@@ -3397,7 +3546,7 @@ def _verify_view_trajectory_projection(
                 raise V4_5PotentialFlowArtifactError(
                     "adaptive trajectory view exposed a sampled path"
                 )
-        elif run_kind in {"primary", "retained_refinement"}:
+        elif binding["run_kind"] in {"primary", "retained_refinement"}:
             if row["display_projection"] != "sampled_path":
                 raise V4_5PotentialFlowArtifactError(
                     "fixed trajectory view omitted its sampled path"
@@ -3430,7 +3579,7 @@ def _verify_view_trajectory_projection(
                     "trajectory inspector run IDs changed"
                 )
             used_run_ids.update(str(item) for item in run_ids)
-    if used_run_ids != set(canonical_runs_by_id):
+    if used_run_ids != set(canonical_bindings_by_id):
         raise V4_5PotentialFlowArtifactError(
             "trajectory inspector run coverage changed"
         )
@@ -3462,10 +3611,18 @@ def verify_potential_flow_view_payload(
     }
     if strict_json(catalog.get("chunk_sha256")) != strict_json(expected_digests):
         raise V4_5PotentialFlowArtifactError("stored view chunk digest changed")
-    _verify_view_trajectory_projection(
+    collector = _ViewBindingCollector()
+    for _record in collector.capture(
+        record for records in canonical_runs_by_id.values() for record in records
+    ):
+        pass
+    bindings = collector.bindings()
+    if set(bindings) != set(canonical_runs_by_id):
+        raise V4_5PotentialFlowArtifactError("trajectory view run coverage changed")
+    _verify_view_trajectory_projection_bindings(
         _mapping(chunks["trajectories"], "view trajectories chunk"),
         _mapping(chunks["inspector"], "view inspector chunk"),
-        canonical_runs_by_id=canonical_runs_by_id,
+        canonical_bindings_by_id=bindings,
     )
     try:
         from inequality_mechanisms.visualization.v4.potential_flow import (
@@ -3672,18 +3829,58 @@ def _expected_runs_by_shard(
     return result
 
 
+def _iter_case_view_trajectory_records(
+    root: Path,
+    *,
+    case_id: str,
+    config: Mapping[str, Any],
+    scope: str,
+    shards: Mapping[str, str],
+    adaptive_specs_by_shard: Mapping[str, Sequence[FlowRunSpec]],
+) -> Iterator[Mapping[str, Any]]:
+    """Re-read one case as a bounded stream for canonical view reconstruction."""
+    partitions = ("primary",) if scope == "smoke" else ("calibration", "primary")
+    mechanisms = tuple(str(item) for item in config["common"]["mechanisms"])
+    for partition in partitions:
+        for mechanism_id in mechanisms:
+            shard_id = f"{partition}::{case_id}::{mechanism_id}"
+            yield from _iter_gzip(
+                root / shards[shard_id],
+                max_records=_trajectory_record_ceiling(
+                    config,
+                    scope=scope,
+                    partition=partition,
+                ),
+            )
+    if scope == "study":
+        for shard_id in sorted(adaptive_specs_by_shard):
+            parts = shard_id.split("::")
+            if len(parts) != 5:
+                raise V4_5PotentialFlowArtifactError(
+                    "adaptive view shard identity changed"
+                )
+            if parts[1] != case_id:
+                continue
+            specs = adaptive_specs_by_shard[shard_id]
+            yield from _iter_gzip(
+                root / shards[shard_id],
+                max_records=_adaptive_record_ceiling(specs),
+            )
+
+
 def _verify_views(
     root: Path,
     *,
     config: Mapping[str, Any],
     scope: str,
     shards: Mapping[str, str],
-    fields_by_case: Mapping[str, Mapping[str, Mapping[str, Any]]],
-    runs_by_case: Mapping[str, Mapping[str, Sequence[Mapping[str, Any]]]],
+    field_specs: Mapping[str, Sequence[tuple[RetainedFlowArm, Mapping[str, Any]]]],
+    adaptive_specs_by_shard: Mapping[str, Sequence[FlowRunSpec]],
     refinements: Sequence[Mapping[str, Any]],
 ) -> dict[str, dict[str, int]]:
     from inequality_mechanisms.visualization.v4.potential_flow import (
         assemble_case_view_payload,
+        build_case_view_payload,
         build_potential_flow_view_shards,
     )
 
@@ -3711,12 +3908,54 @@ def _verify_views(
         case_refinements = [
             item for item in refinements if item.get("case_id") == case_id
         ]
-        results[case_id] = verify_potential_flow_view_payload(
-            payload,
-            canonical_fields_by_id=fields_by_case[case_id],
-            canonical_runs_by_id=runs_by_case[case_id],
-            canonical_refinements=case_refinements,
+        collector = _ViewBindingCollector()
+        try:
+            expected_payload = build_case_view_payload(
+                case_id,
+                _iter_gzip(
+                    root / shards[f"field::{case_id}"],
+                    max_records=len(field_specs[case_id]),
+                ),
+                collector.capture(
+                    _iter_case_view_trajectory_records(
+                        root,
+                        case_id=case_id,
+                        config=config,
+                        scope=scope,
+                        shards=shards,
+                        adaptive_specs_by_shard=adaptive_specs_by_shard,
+                    )
+                ),
+                refinement_records=case_refinements,
+            )
+            bindings = collector.bindings()
+        except (KeyError, TypeError, ValueError) as exc:
+            raise V4_5PotentialFlowArtifactError(
+                "unable to rebuild bounded canonical case view"
+            ) from exc
+        if strict_json(payload, indent=None) != strict_json(
+            expected_payload, indent=None
+        ):
+            raise V4_5PotentialFlowArtifactError(
+                "stored view differs from canonical projection"
+            )
+        _verify_view_trajectory_projection_bindings(
+            _mapping(payload["chunks"]["trajectories"], "view trajectories chunk"),
+            _mapping(payload["chunks"]["inspector"], "view inspector chunk"),
+            canonical_bindings_by_id=bindings,
         )
+        results[case_id] = {
+            "n_fields": len(field_specs[case_id]),
+            "n_runs": len(bindings),
+            "n_inspector_selections": len(
+                _mapping(
+                    _mapping(
+                        payload["chunks"]["inspector"], "view inspector chunk"
+                    ).get("inspector"),
+                    "view inspector",
+                ).get("selections", {})
+            ),
+        }
         payloads[case_id] = payload
     try:
         expected = build_potential_flow_view_shards(
@@ -3849,20 +4088,19 @@ def verify_v4_5_potential_flow_artifact(
         contract=contract,
     )
     field_rows: list[dict[str, Any]] = []
-    fields_by_case: dict[str, dict[str, Mapping[str, Any]]] = {
-        case_id: {} for case_id in cases
-    }
+    field_ids: set[str] = set()
     for case_id in cases:
         expected_rows = field_specs[case_id]
-        records = list(
+        observed = 0
+        field_pairs = _zip_exact(
             _iter_gzip(
                 package / shards[f"field::{case_id}"],
                 max_records=len(expected_rows),
-            )
+            ),
+            expected_rows,
+            label="field shard row",
         )
-        if len(records) != len(expected_rows):
-            raise V4_5PotentialFlowArtifactError("field shard row count changed")
-        for record, (arm, field_spec) in zip(records, expected_rows, strict=True):
+        for record, (arm, field_spec) in field_pairs:
             snapshot = (
                 arm.snapshot_or_none if arm.source.source_failure_code is None else None
             )
@@ -3872,10 +4110,13 @@ def verify_v4_5_potential_flow_artifact(
                 expected_snapshot=snapshot,
             )
             field_id = str(summary["field_id"])
-            if field_id in fields_by_case[case_id]:
+            if field_id in field_ids:
                 raise V4_5PotentialFlowArtifactError("duplicate field ID")
-            fields_by_case[case_id][field_id] = record
+            field_ids.add(field_id)
             field_rows.append(summary)
+            observed += 1
+        if observed != len(expected_rows):
+            raise V4_5PotentialFlowArtifactError("field shard row count changed")
     expected_runs = _expected_runs_by_shard(
         banks,
         scope=scope,
@@ -3884,9 +4125,7 @@ def verify_v4_5_potential_flow_artifact(
     )
     live_arms = resolve_potential_flow_arms(cases) if deep else {}
     summaries: list[dict[str, Any]] = []
-    runs_by_case: dict[str, dict[str, Sequence[Mapping[str, Any]]]] = {
-        case_id: {} for case_id in cases
-    }
+    fixed_run_ids: set[str] = set()
     partitions = ("primary",) if scope == "smoke" else ("calibration", "primary")
     mechanisms = tuple(str(item) for item in config["common"]["mechanisms"])
     for partition in partitions:
@@ -3894,24 +4133,24 @@ def verify_v4_5_potential_flow_artifact(
             for mechanism_id in mechanisms:
                 expected_specs = expected_runs[(partition, case_id, mechanism_id)]
                 shard_id = f"{partition}::{case_id}::{mechanism_id}"
-                groups = list(
-                    _group_attempts(
-                        _iter_gzip(
-                            package / shards[shard_id],
-                            max_records=_trajectory_record_ceiling(
-                                config,
-                                scope=scope,
-                                partition=partition,
-                            ),
-                        )
+                groups = _group_attempts(
+                    _iter_gzip(
+                        package / shards[shard_id],
+                        max_records=_trajectory_record_ceiling(
+                            config,
+                            scope=scope,
+                            partition=partition,
+                        ),
                     )
                 )
-                if len(groups) != len(expected_specs):
-                    raise V4_5PotentialFlowArtifactError(
-                        "trajectory shard attempt count changed"
-                    )
                 robot = live_arms[case_id][mechanism_id].robot if deep else None
-                for records, fixed_run_spec in zip(groups, expected_specs, strict=True):
+                observed = 0
+                trajectory_pairs = _zip_exact(
+                    groups,
+                    expected_specs,
+                    label="trajectory shard attempt",
+                )
+                for records, fixed_run_spec in trajectory_pairs:
                     summary = verify_potential_flow_trajectory_records(
                         records,
                         expected_spec=fixed_run_spec,
@@ -3919,10 +4158,15 @@ def verify_v4_5_potential_flow_artifact(
                         deep_stride=deep_stride,
                     )
                     run_id = str(summary["run_id"])
-                    if run_id in runs_by_case[case_id]:
+                    if run_id in fixed_run_ids:
                         raise V4_5PotentialFlowArtifactError("duplicate run ID")
-                    runs_by_case[case_id][run_id] = tuple(records)
+                    fixed_run_ids.add(run_id)
                     summaries.append(summary)
+                    observed += 1
+                if observed != len(expected_specs):
+                    raise V4_5PotentialFlowArtifactError(
+                        "trajectory shard attempt count changed"
+                    )
     expected_primary, expected_refinement = _verify_matrix_counts(
         config=config,
         scope=scope,
@@ -3945,6 +4189,7 @@ def verify_v4_5_potential_flow_artifact(
     adaptive_plans: list[tuple[dict[str, Any], tuple[FlowRunSpec, ...]]] = []
     adaptive_summaries: list[dict[str, Any]] = []
     adaptive_refinement_records: Sequence[Mapping[str, Any]] = ()
+    adaptive_specs_by_shard: dict[str, list[FlowRunSpec]] = {}
     if scope == "study":
         calibration_inventory = []
         for case_id in cases:
@@ -4009,7 +4254,7 @@ def verify_v4_5_potential_flow_artifact(
             production_identity=expected_identity,
             mission_id=str(manifest["mission_id"]),
         )
-        adaptive_specs_by_shard: dict[str, list[FlowRunSpec]] = {
+        adaptive_specs_by_shard = {
             shard_id: [] for shard_id in shards if shard_id.startswith("adaptive::")
         }
         for _selection, successors in adaptive_plans:
@@ -4020,19 +4265,19 @@ def verify_v4_5_potential_flow_artifact(
         adaptive_ids: set[str] = set()
         for shard_id in sorted(adaptive_specs_by_shard):
             expected_specs = adaptive_specs_by_shard[shard_id]
-            groups = list(
-                _group_attempts(
-                    _iter_gzip(
-                        package / shards[shard_id],
-                        max_records=_adaptive_record_ceiling(expected_specs),
-                    )
+            groups = _group_attempts(
+                _iter_gzip(
+                    package / shards[shard_id],
+                    max_records=_adaptive_record_ceiling(expected_specs),
                 )
             )
-            if len(groups) != len(expected_specs):
-                raise V4_5PotentialFlowArtifactError(
-                    "adaptive shard attempt count changed"
-                )
-            for records, adaptive_spec in zip(groups, expected_specs, strict=True):
+            observed = 0
+            adaptive_pairs = _zip_exact(
+                groups,
+                expected_specs,
+                label="adaptive shard attempt",
+            )
+            for records, adaptive_spec in adaptive_pairs:
                 robot = (
                     live_arms[adaptive_spec.case_id][adaptive_spec.mechanism_id].robot
                     if deep
@@ -4045,19 +4290,17 @@ def verify_v4_5_potential_flow_artifact(
                     deep_stride=deep_stride,
                 )
                 run_id = str(summary["run_id"])
-                if run_id in adaptive_ids or run_id in {
-                    str(item["run_id"]) for item in summaries
-                }:
+                if run_id in adaptive_ids or run_id in fixed_run_ids:
                     raise V4_5PotentialFlowArtifactError(
                         "adaptive run ID is duplicated"
                     )
                 adaptive_ids.add(run_id)
-                if run_id in runs_by_case[adaptive_spec.case_id]:
-                    raise V4_5PotentialFlowArtifactError(
-                        "adaptive view run ID is duplicated"
-                    )
-                runs_by_case[adaptive_spec.case_id][run_id] = tuple(records)
                 adaptive_summaries.append(summary)
+                observed += 1
+            if observed != len(expected_specs):
+                raise V4_5PotentialFlowArtifactError(
+                    "adaptive shard attempt count changed"
+                )
         retained_adaptive_report = list(
             _iter_gzip(
                 package / shards[_ADAPTIVE_REFINEMENT_SHARD_ID],
@@ -4116,8 +4359,8 @@ def verify_v4_5_potential_flow_artifact(
         config=config,
         scope=scope,
         shards=shards,
-        fields_by_case=fields_by_case,
-        runs_by_case=runs_by_case,
+        field_specs=field_specs,
+        adaptive_specs_by_shard=adaptive_specs_by_shard,
         refinements=(*refinement_records, *adaptive_refinement_records),
     )
     for key, manifest_expected in (

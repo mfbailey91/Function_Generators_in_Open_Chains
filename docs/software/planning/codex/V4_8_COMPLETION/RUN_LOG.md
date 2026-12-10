@@ -759,3 +759,29 @@ do not put a package's own eventual commit hash into its self-hashed files.
   render exactly as the original smoke renderer. The focused view tests
   passed 10 checks, and scoped Ruff and mypy passed. Inspect the study
   layout in its actual generated report after the study runs.
+
+## V4.5 smoke paired-readout replay repair — 2026-12-09 17:31 PST
+
+- The second full smoke verifier exited 1 with `paired readout mismatch`
+  after replaying the retained field and trajectory checks. The original
+  smoke root remains uncommitted with the generation files digest
+  `df5644dc692717116db82bd5b7ed22b21ba71588d818dc8d7879305e53bcc027`.
+- Independently rebuilding the paired readout from all 648 raw attempt
+  summaries isolated seven last-bit discrepancies in 432 rows. Three
+  occurred in the Q endpoint distance (maximum absolute difference
+  `6.776263578034403e-21`) and four in normalized X endpoint distance
+  (`2.117582368135751e-22`). The audit now independently repeats the
+  recorded component-sum square-root operation for these two fields and
+  retains exact verification. Fixed and adaptive refinement reports
+  keep their NumPy norm calculation. No package output or threshold
+  changed.
+- The targeted regression uses retained Fourbar endpoint coordinates
+  and rejects a one-step floating-point mutation. A read-only check
+  reproduced all 432 paired rows exactly.
+- The second replay reached about 10.3 GiB resident memory on the smoke.
+  The audit now verifies one complete attempt at a time. It re-reads
+  canonical streams per case for the view check and retains each run's
+  digests, metrics and terminal identity without keeping its raw records.
+  Live stride-one geometry, exact denominators, and byte-exact view
+  reconstruction remain required. The complete smoke replay will also
+  exercise this memory change against original data.
