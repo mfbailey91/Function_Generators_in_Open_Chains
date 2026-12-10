@@ -7,7 +7,10 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from inequality_mechanisms.experiments.v4.integrated_application import TrialKey
+from inequality_mechanisms.experiments.v4.integrated_application import (
+    REQUIRED_POLICY_CELLS,
+    TrialKey,
+)
 from inequality_mechanisms.experiments.v4.integrated_motion import IntegratedMotionTask
 from inequality_mechanisms.experiments.v4.intrinsic_static_wrench_config import (
     FROZEN_MECHANISM_IDS,
@@ -15,15 +18,6 @@ from inequality_mechanisms.experiments.v4.intrinsic_static_wrench_config import 
 
 FOURBAR = "fourbar"
 GEARBOX = "span_matched_gearbox"
-_POLICIES = (
-    ("planning", "dijkstra"),
-    ("planning", "astar"),
-    ("tracking", "dls_0_05_uniform_scale"),
-    ("force", "unit_task_direction"),
-    ("flow", "u_euclidean"),
-    ("flow", "q_euclidean"),
-    ("flow", "u_covariant_q_control"),
-)
 
 
 class IntegratedJoinError(ValueError):
@@ -90,7 +84,7 @@ def _index(
     if set(indexed) != {
         (arm, column, policy)
         for arm in FROZEN_MECHANISM_IDS
-        for column, policy in _POLICIES
+        for column, policy in REQUIRED_POLICY_CELLS
     }:
         raise IntegratedJoinError(
             "the exact three-arm seven-policy matrix is incomplete"
@@ -211,7 +205,7 @@ def join_integrated_task(
         case_or_pair_id=case_or_pair_id,
     )
     per_policy: list[dict[str, Any]] = []
-    for column, policy in _POLICIES:
+    for column, policy in REQUIRED_POLICY_CELLS:
         per_arm: dict[str, Any] = {}
         for arm in FROZEN_MECHANISM_IDS:
             record = indexed[arm, column, policy]
@@ -287,7 +281,7 @@ def summarize_integrated_bank(rows: Sequence[Mapping[str, Any]]) -> dict[str, An
     if len(unique) != len(rows):
         raise IntegratedJoinError("duplicate paired case/task")
     output: list[dict[str, Any]] = []
-    for index, (column, policy) in enumerate(_POLICIES):
+    for index, (column, policy) in enumerate(REQUIRED_POLICY_CELLS):
         retained = [row["policies"][index] for row in rows]
         if any(
             (row["column_id"], row["policy_id"]) != (column, policy) for row in retained

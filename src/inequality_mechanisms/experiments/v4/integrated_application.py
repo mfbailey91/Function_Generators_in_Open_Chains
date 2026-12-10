@@ -37,6 +37,11 @@ _COLUMN_POLICY = {
     "force": ("unit_task_direction",),
     "flow": ("u_euclidean", "q_euclidean", "u_covariant_q_control"),
 }
+REQUIRED_POLICY_CELLS = tuple(
+    (column, policy)
+    for column, policies in _COLUMN_POLICY.items()
+    for policy in policies
+)
 _FLOW_POLICY_IDS: tuple[PolicyId, ...] = (
     "u_euclidean",
     "q_euclidean",
