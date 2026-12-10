@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import gzip
 import json
 import tracemalloc
 from dataclasses import replace
@@ -19,6 +20,7 @@ from tests.flows._fixtures import (
 )
 
 from inequality_mechanisms.audits import v4_5_potential_flow_artifact as audit
+from inequality_mechanisms.audits.v4_production_guard import ProductionIdentity
 from inequality_mechanisms.experiments.v4.intrinsic_static_wrench_config import (
     FROZEN_MECHANISM_IDS,
 )
@@ -30,6 +32,7 @@ from inequality_mechanisms.experiments.v4.potential_flow_artifact import (
     _paired_readout_records as write_paired_readout_records,
 )
 from inequality_mechanisms.experiments.v4.potential_flow_artifact import (
+    _readme_text,
     trajectory_records,
 )
 from inequality_mechanisms.experiments.v4.potential_flow_contract import (
@@ -42,6 +45,7 @@ from inequality_mechanisms.flows.potentials import evaluate_potential
 from inequality_mechanisms.transmission_geometry import KinematicGeometrySnapshot
 from inequality_mechanisms.visualization.v4.potential_flow import (
     build_case_view_payload,
+    build_potential_flow_view_shards,
 )
 
 
@@ -466,6 +470,23 @@ def test_paired_readout_replays_retained_endpoint_arithmetic(
         audit.verify_potential_flow_paired_readout(stored, summaries=summaries)
 
 
+@pytest.mark.parametrize("scope,adaptive_attempts", [("smoke", 0), ("study", 2)])
+def test_readme_replays_exact_retained_labels(
+    scope: str, adaptive_attempts: int
+) -> None:
+    aggregate = {
+        "n_field_rows": 1,
+        "n_primary_trajectory_attempts": 2,
+        "n_retained_refinement_attempts": 0,
+        "n_adaptive_refinement_attempts": adaptive_attempts,
+    }
+    identity = ProductionIdentity("e" * 40, "a" * 64, "b" * 64, "c" * 64, "test")
+    rebuilt = audit._expected_readme(
+        scope=scope, aggregate=aggregate, revision=identity.source_revision
+    )
+    assert rebuilt == _readme_text(scope=scope, aggregate=aggregate, identity=identity)
+
+
 def test_fabricated_inspector_is_rejected_from_canonical_records(
     canonical_matrix: tuple[
         list[dict[str, Any]],
@@ -631,6 +652,57 @@ def test_view_binding_memory_is_independent_of_raw_state_count() -> None:
     binding = collector.bindings()["large-run"]
     assert binding["retained_state_records"] == n_states
     assert peak < 4_000_000
+
+
+def test_byte_exact_views_rebuild_plot_order_from_raw_shards(
+    tmp_path: Path,
+    canonical_matrix: tuple[
+        list[dict[str, Any]],
+        dict[str, list[dict[str, Any]]],
+        list[dict[str, Any]],
+    ],
+) -> None:
+    fields, runs, _summaries = canonical_matrix
+    case_id = "synthetic_case"
+    config = load_potential_flow_experiment()
+    config["smoke"]["case_ids"] = [case_id]
+    shards = audit._expected_shards(config, scope="smoke")
+    source = {f"field::{case_id}": fields}
+    for run in runs.values():
+        mechanism_id = run[0]["mechanism_id"]
+        source.setdefault(f"primary::{case_id}::{mechanism_id}", []).extend(run)
+    for shard_id, records in source.items():
+        path = tmp_path / shards[shard_id]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with gzip.open(path, "wt", encoding="utf-8") as stream:
+            for record in records:
+                stream.write(audit.strict_json(record, indent=None) + "\n")
+    projection = build_case_view_payload(
+        case_id, fields, (record for run in runs.values() for record in run)
+    )
+    view_shards = build_potential_flow_view_shards(
+        config, scope="smoke", case_payloads={case_id: projection}
+    )
+    for shard_id, (kind, payload) in view_shards.items():
+        path = tmp_path / shards[shard_id]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data = (
+            audit.strict_json(payload, indent=None) + "\n"
+            if kind == "json"
+            else payload
+        )
+        path.write_text(data, encoding="utf-8")
+    counts = audit._verify_views(
+        tmp_path,
+        config=config,
+        scope="smoke",
+        shards=shards,
+        field_counts={case_id: len(fields)},
+        adaptive_specs_by_shard={},
+        refinements=(),
+    )
+    assert counts[case_id]["n_fields"] == len(fields)
+    assert counts[case_id]["n_runs"] == len(runs)
 
 
 def test_package_entry_point_fails_closed_on_partial_manifest(tmp_path: Path) -> None:

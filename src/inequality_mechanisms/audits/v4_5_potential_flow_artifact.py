@@ -3743,7 +3743,7 @@ def _expected_readme(*, scope: str, aggregate: Mapping[str, Any], revision: str)
         f"{aggregate['n_primary_trajectory_attempts']}\n"
         f"- retained refinements: "
         f"{aggregate['n_retained_refinement_attempts']}\n"
-        f"- adaptive refinements: "
+        f"- adaptive numerical refinements: "
         f"{aggregate['n_adaptive_refinement_attempts']}\n"
         f"- generation revision: `{revision}`\n"
     )
@@ -3874,7 +3874,7 @@ def _verify_views(
     config: Mapping[str, Any],
     scope: str,
     shards: Mapping[str, str],
-    field_specs: Mapping[str, Sequence[tuple[RetainedFlowArm, Mapping[str, Any]]]],
+    field_counts: Mapping[str, int],
     adaptive_specs_by_shard: Mapping[str, Sequence[FlowRunSpec]],
     refinements: Sequence[Mapping[str, Any]],
 ) -> dict[str, dict[str, int]]:
@@ -3914,7 +3914,7 @@ def _verify_views(
                 case_id,
                 _iter_gzip(
                     root / shards[f"field::{case_id}"],
-                    max_records=len(field_specs[case_id]),
+                    max_records=field_counts[case_id],
                 ),
                 collector.capture(
                     _iter_case_view_trajectory_records(
@@ -3945,7 +3945,7 @@ def _verify_views(
             canonical_bindings_by_id=bindings,
         )
         results[case_id] = {
-            "n_fields": len(field_specs[case_id]),
+            "n_fields": field_counts[case_id],
             "n_runs": len(bindings),
             "n_inspector_selections": len(
                 _mapping(
@@ -3956,7 +3956,8 @@ def _verify_views(
                 ).get("selections", {})
             ),
         }
-        payloads[case_id] = payload
+        # The writer renders from the projection before JSON key sorting.
+        payloads[case_id] = expected_payload
     try:
         expected = build_potential_flow_view_shards(
             config,
@@ -4359,7 +4360,7 @@ def verify_v4_5_potential_flow_artifact(
         config=config,
         scope=scope,
         shards=shards,
-        field_specs=field_specs,
+        field_counts={case_id: len(specs) for case_id, specs in field_specs.items()},
         adaptive_specs_by_shard=adaptive_specs_by_shard,
         refinements=(*refinement_records, *adaptive_refinement_records),
     )

@@ -823,3 +823,23 @@ do not put a package's own eventual commit hash into its self-hashed files.
   that checkout. A task/mechanism inspector is still being implemented.
 - These are source and fixture checks. There is no V4.5 study, integrated
   campaign, population study, or canonical V4.8 packet from the prep work.
+
+## V4.5 exact presentation replay repairs — 2026-12-09 17:45 PST
+
+- While the third full verifier ran, separate read-only checks rebuilt
+  the smoke's aggregate and machine-readable metadata from all 648
+  attempt summaries and 5,832 field identities. They match. The top-level
+  HTML also matches. The README expected by the audit omitted the word
+  `numerical` from the writer's `adaptive numerical refinements` label.
+  The verifier now requires the exact retained label for both scopes.
+- The view-only audit fully reconstructed all four canonical payloads
+  from raw streams and then reported a case HTML mismatch. The verifier
+  rendered from the machine-readable JSON after key sorting. The writer
+  renders the prospective plot order before serialization, using U before
+  Q in the first vector panel. The audit now renders from the independently
+  rebuilt projection after requiring exact equality with the retained
+  chunks. The regression writes and reads actual gzip and JSON shards.
+- The focused artifact and visualization tests passed 29 checks. The
+  README repair independently matches the original retained bytes. The
+  view-only replay is repeating with the repaired order. These are audit
+  code repairs and do not change any original smoke result files.
