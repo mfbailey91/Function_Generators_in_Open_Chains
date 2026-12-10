@@ -190,6 +190,39 @@ separate pre-event witness. The independent audit rebuilds this witness
 from retained state records. An unresolved discrepancy still stops the
 full primary bank.
 
+### Implemented V4.6 production entry points
+
+Run from the mission checkout after the V4.5 internal gate and the
+V4.6 source commit.
+
+```bash
+python scripts/check_v4_6_quality.py
+python -m pytest -q tests/v4/test_v4_6*.py
+
+python scripts/author_v4_6_integrated_tasks.py --freeze
+python scripts/author_v4_6_integrated_tasks.py --verify
+
+python scripts/freeze_v4_6_integrated_evaluation.py --freeze
+python scripts/freeze_v4_6_integrated_evaluation.py --verify
+
+python scripts/generate_v4_6_integrated_application.py --scope smoke
+python scripts/generate_v4_6_integrated_application.py --scope smoke --verify
+python scripts/generate_v4_6_integrated_application.py --scope smoke --resume
+
+python scripts/generate_v4_6_integrated_application.py --scope study
+python scripts/generate_v4_6_integrated_application.py --scope study --verify
+python scripts/generate_v4_6_integrated_application.py --scope study --resume
+```
+
+Commit the verified physical task bank before the evaluation freeze.
+The calibration preserves every attempted resolution, keeps the V4.5
+evidence identity, and records a typed resolution disposition. Commit the
+verified calibration and resolved settings before generation. The smoke
+uses 36 arm-task envelopes. The study uses 6,528 envelopes (45,696
+primary policy outcomes). The OMPL capability check governs the
+separately inventoried demonstration. The primary counts cover the
+planning, tracking, force, and flow columns.
+
 ## 5. Evidence protection and source/evidence commits
 
 All production entry points must use the same preflight implementation. This includes Python APIs, CLI wrappers, packaging/report paths, and any resume entry point. It must run before the first filesystem mutation and check:
