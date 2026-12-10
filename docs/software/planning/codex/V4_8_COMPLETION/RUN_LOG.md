@@ -1473,3 +1473,26 @@ all 221 tests in 350.71 seconds. Exact host-local outputs are
   `/tmp/v48_v47_campaign_generation.*` and `/tmp/v48_v47_campaign_resume1.*`.
   Their stderr SHA-256 values are `99623a5e29655698de4689e27ba2e589de32a089b3d03fa0e4721869aa28337e`
   and `b8f1a7852c381073eec5556fa25d1bc8166f813a0b9d5ba3096debed2328df75` respectively.
+
+## V4.7 archive correction and separately registered attempt — 2026-12-10
+
+- The exact 157 files from the incomplete original attempt are frozen at
+  evidence commit `7fd04012e1213ed7f36abc256e97c0b3f79c4d0c` and tree
+  `6a49f3a945fd6ca6df8fa6b3322d30eae94270c8`. Normal campaign writing now
+  targets `results/v4_review/v4_7_paired_population_corrective`. Its
+  startup authenticates the original Git tree and settled resource
+  journal. The repaired writer and verifier use the corrective root.
+- The archive reader now binds inventory to the exact ZIP SHA-256.
+  A ctime-only change triggers reauthentication of the bytes. File
+  replacement, changes to size or mtime, or a failing digest still stop
+  the run. A regression exercised a metadata-only change and a real
+  payload edit with the original mtime. The final V4.7 suite passed all
+  133 tests in 7.32 seconds. An initial digest stream annotation failed
+  strict typing, then the corrected code passed the full quality gate.
+- The corrective archive source is
+  `42a20511974923174dc2253c070c86b0c79dad43`. The same design, geometry,
+  seeds, numerical ladders and scientific thresholds apply. The new
+  attempt begins with 1,147.473682 CPU seconds already charged, including
+  the original geometry, leaving 85,252.526318 CPU seconds under the
+  same 24-hour ceiling. Comparative calibration is re-executed under the
+  new source identity. The earlier partial rows remain in their own tree.
