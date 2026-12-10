@@ -19,8 +19,8 @@ from inequality_mechanisms.experiments.v4.integrated_calibration import (
 
 SMOKE_ROOT = Path("results/v4_review/v4_6_integrated_application_smoke")
 STUDY_ROOT = Path("results/v4_review/v4_6_integrated_application_study")
-TASKS_PER_SHARD = 8
 SMOKE_TASKS_PER_BANK = 2
+STUDY_TASKS_PER_SHARD = 6
 RECORD_SCHEMA = "v4.6.integrated_trial_stream.v1"
 
 
@@ -74,16 +74,19 @@ def integrated_task_shards(
                 "the canonical task inventory or ordering changed"
             )
         tasks[tag] = actual[:SMOKE_TASKS_PER_BANK] if scope == "smoke" else actual
+    tasks_per_shard = (
+        SMOKE_TASKS_PER_BANK if scope == "smoke" else STUDY_TASKS_PER_SHARD
+    )
     return tuple(
         IntegratedTaskShard(
             case,
             tag,
-            index // TASKS_PER_SHARD,
-            tasks[tag][index : index + TASKS_PER_SHARD],
+            index // tasks_per_shard,
+            tasks[tag][index : index + tasks_per_shard],
         )
         for case in selected_cases
         for tag in ("neutral", "application")
-        for index in range(0, len(tasks[tag]), TASKS_PER_SHARD)
+        for index in range(0, len(tasks[tag]), tasks_per_shard)
     )
 
 

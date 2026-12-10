@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import inspect
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -13,6 +13,7 @@ from inequality_mechanisms.experiments.v4.integrated_application import (
     TrialKey,
 )
 from inequality_mechanisms.experiments.v4.integrated_application_artifact import (
+    MAX_INTEGRATED_PACKAGE_ENTRIES,
     V4_6ArtifactError,
     _iter_trial_summaries,
     _write_gzip_records,
@@ -63,9 +64,17 @@ def test_frozen_smoke_study_and_supplemental_topologies(task_bank):
         task_bank, _config(ompl=True), scope="study"
     )
     assert len(smoke) == 59
-    assert len(study) == 885
+    assert len(study) == 1191
+    study_directories = {
+        parent
+        for relative in study.values()
+        for parent in PurePosixPath(relative).parents
+        if parent != PurePosixPath(".")
+    }
+    assert len(study) + len(study_directories) == 1723
+    assert len(study) + len(study_directories) < MAX_INTEGRATED_PACKAGE_ENTRIES
     assert sum(key.startswith("case::") for key in smoke) == 6
-    assert sum(key.startswith("case::") for key in study) == 272
+    assert sum(key.startswith("case::") for key in study) == 374
     assert sum(key.startswith("joined::") for key in smoke) == 6
     assert sum(key.startswith("joined::") for key in study) == 34
     assert sum(key.startswith("ompl::") for key in smoke) == 18

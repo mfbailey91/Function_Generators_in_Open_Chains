@@ -32,10 +32,28 @@ def test_smoke_and_study_register_distinct_complete_task_inventory():
     }
     smoke = integrated_task_shards(bank, scope="smoke")
     study = integrated_task_shards(bank, scope="study")
-    assert len(smoke) == 6 and len(study) == 272
-    assert len({row.relative_path for row in study}) == 272
+    assert len(smoke) == 6 and len(study) == 374
+    assert len({row.relative_path for row in study}) == 374
     assert 3 * sum(len(row.task_ids) for row in smoke) == 36
     assert 3 * sum(len(row.task_ids) for row in study) == 6528
+    for shard in smoke:
+        assert shard.block == 0
+        assert (
+            shard.relative_path == f"cases/{shard.case_id}/{shard.bank_id}/00.jsonl.gz"
+        )
+        assert shard.task_ids == (f"{shard.bank_id}_000", f"{shard.bank_id}_001")
+    for case_id in bank["geometry"]["case_ids"]:
+        for corpus in bank["banks"]:
+            blocks = [
+                shard
+                for shard in study
+                if shard.case_id == case_id and shard.bank_id == corpus["bank_id"]
+            ]
+            assert [shard.block for shard in blocks] == list(range(11))
+            assert [len(shard.task_ids) for shard in blocks] == [6] * 10 + [4]
+            assert [task for shard in blocks for task in shard.task_ids] == [
+                row["task_id"] for row in corpus["tasks"]
+            ]
 
 
 def _envelope():
