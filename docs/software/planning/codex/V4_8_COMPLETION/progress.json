@@ -4,7 +4,7 @@
   "mission_state": "in_progress",
   "current_stage": "V4.5",
   "owner_review": "pending",
-  "last_source_commit": "0f664de9c666ff2f44d280cd47c0e444e828ac7a",
+  "last_source_commit": "387e385ba4fc51a664f83063567b33500e258b69",
   "stages": {
     "V4.4": {
       "state": "internally_complete",
@@ -65,7 +65,12 @@
     },
     "V4.5": {
       "state": "in_progress",
-      "completed_work_packages": [],
+      "completed_work_packages": [
+        "V4-500",
+        "V4-501",
+        "V4-502",
+        "V4-503"
+      ],
       "evidence": [],
       "gate_records": [],
       "blockers": []
@@ -92,6 +97,6 @@
       "blockers": []
     }
   },
-  "next_action": "Integrate the three V4.5 source commits recorded in RUN_LOG.md, run the scoped quality and focused source gates, and generate and independently verify the V4.5 smoke.",
-  "last_checkpoint": "2026-12-09 16:50 PST: V4.4 is internally complete. The verified full tracking evidence was committed at 4c2209257379ff93c137489a8171aa2b283dfef7. All 65 committed files and all 16 protected Git locks passed a separate committed-state audit. V4.5 is in progress with smoke generation pending. Owner review remains pending."
+  "next_action": "Generate V4.5 smoke from the clean committed mission checkout, then run read-only --scope smoke --verify and inspect the portable view. If interrupted, continue the same source revision with the registered --scope smoke --resume command. Commit verified smoke evidence before the study freeze.",
+  "last_checkpoint": "2026-12-09 16:52 PST: V4.4 is internally complete. V4.5 source and configuration are integrated, with 113 focused tests passing and the complete quality check passing after the verifier test format correction. Both canonical V4.5 result roots were absent at the source checkpoint. Smoke generation is the first remaining action. Owner review remains pending."
 }

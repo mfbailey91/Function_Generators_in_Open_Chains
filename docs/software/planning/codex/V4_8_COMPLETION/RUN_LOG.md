@@ -696,3 +696,19 @@ do not put a package's own eventual commit hash into its self-hashed files.
 - V4.5 begins with committed source integration and the registered flow
   smoke. The next evidence root is
   `results/v4_review/v4_5_potential_flow_smoke`.
+
+## V4.5 committed source gate — 2026-12-09 16:52 PST
+
+- The V4.5 source checkpoints landed on the mission branch as
+  `9fcabcb5`, `fa9063af`, and `9d7b33f9`. The first scoped quality
+  invocation reported one test formatting mismatch. Formatting commit
+  `387e385ba4fc51a664f83063567b33500e258b69` corrected it; the source quality
+  gate passed Ruff, formatting (28 files), and strict mypy (13 modules).
+- `venv/v48-py311/bin/python -m pytest -q tests/flows tests/v4/test_v4_5_potential_flow*.py`
+  exited 0 with 113 passed in 24.97 seconds. The package/predecessor lock
+  checker also returned exit 0. Both registered flow roots were absent
+  before generation.
+- Start `scripts/generate_v4_5_potential_flow.py --scope smoke` from the
+  clean checkpoint. The expected primary matrix has 5,832 retained
+  field rows and 648 trajectory attempts. The separate read-only verifier
+  and portable view check follow the generator.
