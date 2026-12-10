@@ -129,6 +129,7 @@ def test_phase_completes_manifest_last_and_reader_replays_exact_order(
     assert manifest["n_verified"] == 4
     assert manifest["n_attempts"] == 4
     assert manifest["n_pairs"] == 2
+    assert not list(root.rglob(".phase_pending"))
     assert set(manifest["resources_by_column"]) == {"planning", "flow"}
     verified_manifest = verify_population_phase_inventory(
         root,
@@ -487,3 +488,81 @@ def test_phase_readers_scan_matrix_monotonically_not_once_per_pair(
         )
     )
     assert calls == 2
+
+
+def test_resume_adopts_checkpoint_published_before_ledger_update(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "phase"
+    cells = _cells()
+    stop_calls = 0
+
+    def stop_once() -> bool:
+        nonlocal stop_calls
+        stop_calls += 1
+        return stop_calls == 1
+
+    stopped = run_population_phase(
+        root,
+        identity=_identity(),
+        cells=cells,
+        evaluate=_emission,
+        validate=_validate,
+        limits=_limits(),
+        stop_requested=stop_once,
+    )
+    assert stopped["status"] == "incomplete_execution"
+    ledger_path = root / "phase_ledger.json"
+    ledger = json.loads(ledger_path.read_text())
+    ledger["remaining_checkpoints"] = []
+    ledger_path.write_text(json.dumps(ledger, sort_keys=True) + "\n")
+    resumed = run_population_phase(
+        root,
+        identity=_identity(),
+        cells=cells,
+        evaluate=_emission,
+        validate=_validate,
+        limits=_limits(),
+        resume=True,
+    )
+    assert resumed["status"] == "complete"
+    assert len(_manifest(root)["remaining_checkpoints"]) == 1
+
+
+def test_resume_adopts_valid_pending_ledger_transition(tmp_path: Path) -> None:
+    root = tmp_path / "phase"
+    cells = _cells()
+    stop_calls = 0
+
+    def stop_once() -> bool:
+        nonlocal stop_calls
+        stop_calls += 1
+        return stop_calls == 1
+
+    run_population_phase(
+        root,
+        identity=_identity(),
+        cells=cells,
+        evaluate=_emission,
+        validate=_validate,
+        limits=_limits(),
+        stop_requested=stop_once,
+    )
+    ledger_path = root / "phase_ledger.json"
+    pending = json.loads(ledger_path.read_text())
+    predecessor = {**pending, "remaining_checkpoints": []}
+    ledger_path.write_text(json.dumps(predecessor, sort_keys=True) + "\n")
+    pending_path = root / ".phase_pending" / "phase_ledger.json.next"
+    pending_path.parent.mkdir(exist_ok=True)
+    pending_path.write_text(json.dumps(pending, sort_keys=True) + "\n")
+    resumed = run_population_phase(
+        root,
+        identity=_identity(),
+        cells=cells,
+        evaluate=_emission,
+        validate=_validate,
+        limits=_limits(),
+        resume=True,
+    )
+    assert resumed["status"] == "complete"
+    assert len(_manifest(root)["remaining_checkpoints"]) == 1

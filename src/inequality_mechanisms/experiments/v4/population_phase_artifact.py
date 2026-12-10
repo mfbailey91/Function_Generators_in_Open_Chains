@@ -39,6 +39,7 @@ PHASE_EVENT_SCHEMA = "v4.7.population_phase_event.v1"
 PHASE_PAIR_SCHEMA = "v4.7.population_pair_shard.v1"
 PHASE_MANIFEST_SCHEMA = "v4.7.population_phase_manifest.v1"
 PHASE_REMAINING_SCHEMA = "v4.7.population_remaining_cell.v1"
+_PHASE_REMAINING_HEADER_SCHEMA = "v4.7.population_remaining_inventory.v1"
 CELL_OUTCOME_SCHEMA = "v4.7.population_cell_outcome.v1"
 
 _IDENTITY_NAME = "phase_identity.json"
@@ -72,6 +73,10 @@ _RESOURCE_REASONS = {
     "phase_storage_limit",
     "cpu_limit",
     "rss_limit",
+}
+_STOP_REASONS = _RESOURCE_REASONS | {
+    "controlled_shutdown",
+    "infrastructure_retry_exhausted",
 }
 
 
@@ -240,6 +245,10 @@ def _publish_bytes(path: Path, payload: bytes, *, limit: int) -> None:
     finally:
         if temp.exists() and not temp.is_symlink():
             temp.unlink()
+        try:
+            temp.parent.rmdir()
+        except OSError:
+            pass
 
 
 def _publish_json(path: Path, payload: Any, *, limit: int = _MAX_JSON_BYTES) -> None:
@@ -259,6 +268,10 @@ def _replace_ledger(path: Path, payload: Mapping[str, Any]) -> None:
         stream.flush()
         os.fsync(stream.fileno())
     os.replace(temp, path)
+    try:
+        temp.parent.rmdir()
+    except OSError:
+        pass
 
 
 def _zip_info(name: str) -> zipfile.ZipInfo:
@@ -314,6 +327,10 @@ def _write_deterministic_zip(
     finally:
         if temp.exists() and not temp.is_symlink():
             temp.unlink()
+        try:
+            temp.parent.rmdir()
+        except OSError:
+            pass
 
 
 def _safe_zip_members(path: Path, *, limit: int) -> dict[str, bytes]:
@@ -615,6 +632,105 @@ def _pairs(identity_payload: Mapping[str, Any]) -> tuple[_PairDescriptor, ...]:
     return tuple(result)
 
 
+def _recover_pending_ledger(
+    root: Path,
+    identity_payload: Mapping[str, Any],
+) -> None:
+    ledger_path = root / _LEDGER_NAME
+    pending_path = root / ".phase_pending" / "phase_ledger.json.next"
+    if not pending_path.exists() and not pending_path.is_symlink():
+        return
+    if pending_path.is_symlink() or not pending_path.is_file():
+        raise PopulationPhaseError("pending phase ledger is not a regular file")
+    if not ledger_path.is_file() or ledger_path.is_symlink():
+        raise PopulationPhaseError("pending phase ledger lacks its predecessor")
+    current = _bounded_json(ledger_path)
+    pending = _bounded_json(pending_path)
+    _validate_ledger(current, identity_payload)
+    _validate_ledger(pending, identity_payload)
+    immutable = {
+        "schema_version",
+        "package_status",
+        "identity_digest",
+        "matrix_sha256",
+        "cell_bank_digest",
+        "n_cells",
+    }
+    if any(current[key] != pending[key] for key in immutable):
+        raise PopulationPhaseError("pending phase ledger provenance changed")
+    current_pairs = _completed_pair_records(current)
+    pending_pairs = _completed_pair_records(pending)
+    current_checkpoints = current["remaining_checkpoints"]
+    pending_checkpoints = pending["remaining_checkpoints"]
+    if (
+        pending_pairs[: len(current_pairs)] != current_pairs
+        or len(pending_pairs) - len(current_pairs) not in (0, 1)
+        or pending_checkpoints[: len(current_checkpoints)] != current_checkpoints
+        or len(pending_checkpoints) - len(current_checkpoints) not in (0, 1)
+        or float(pending["cpu_seconds"]) < float(current["cpu_seconds"])
+        or int(pending["peak_rss_bytes"]) < int(current["peak_rss_bytes"])
+    ):
+        raise PopulationPhaseError("pending phase ledger is not monotonic")
+    cursor_delta = int(pending["next_cell_index"]) - int(current["next_cell_index"])
+    attempt_delta = int(pending["n_attempts"]) - int(current["n_attempts"])
+    pair_delta = len(pending_pairs) - len(current_pairs)
+    checkpoint_delta = len(pending_checkpoints) - len(current_checkpoints)
+    current_attempts = int(current["current_attempts"])
+    pending_attempts = int(pending["current_attempts"])
+    attempt_failure = (
+        cursor_delta == 0
+        and attempt_delta == 1
+        and pending_attempts == current_attempts + 1
+        and pair_delta == 0
+        and checkpoint_delta == 0
+    )
+    attempt_success = (
+        cursor_delta == 1
+        and attempt_delta == 1
+        and pending_attempts == 0
+        and pair_delta == 0
+        and checkpoint_delta == 0
+    )
+    pair_completion = (
+        cursor_delta == 0
+        and attempt_delta == 0
+        and pending_attempts == current_attempts
+        and pair_delta == 1
+        and checkpoint_delta == 0
+        and pending["cpu_seconds"] == current["cpu_seconds"]
+        and pending["peak_rss_bytes"] == current["peak_rss_bytes"]
+    )
+    checkpoint = (
+        cursor_delta == 0
+        and attempt_delta == 0
+        and pending_attempts == current_attempts
+        and pair_delta == 0
+        and checkpoint_delta == 1
+        and pending["cpu_seconds"] == current["cpu_seconds"]
+        and pending["peak_rss_bytes"] == current["peak_rss_bytes"]
+    )
+    identical = pending == current
+    if (
+        sum(
+            int(value)
+            for value in (
+                attempt_failure,
+                attempt_success,
+                pair_completion,
+                checkpoint,
+                identical,
+            )
+        )
+        != 1
+    ):
+        raise PopulationPhaseError("pending phase ledger transition is invalid")
+    os.replace(pending_path, ledger_path)
+    try:
+        pending_path.parent.rmdir()
+    except OSError:
+        pass
+
+
 def _load_phase(
     root: Path,
     *,
@@ -667,7 +783,10 @@ def _load_phase(
     ledger_path = root / _LEDGER_NAME
     if not ledger_path.exists() or ledger_path.is_symlink():
         raise PopulationPhaseError("phase resume ledger is missing")
+    _recover_pending_ledger(root, identity_payload)
     ledger = _bounded_json(ledger_path)
+    _validate_ledger(ledger, identity_payload)
+    _recover_orphan_remaining_checkpoint(root, ledger)
     _validate_ledger(ledger, identity_payload)
     return identity_payload, ledger
 
@@ -1139,6 +1258,24 @@ def _finalize_pair(
     return target
 
 
+def _cleanup_published_pair_transaction(path: Path) -> None:
+    pending = path.parent / ".phase_pending"
+    if not pending.exists():
+        return
+    if pending.is_symlink() or not pending.is_dir() or not path.is_file():
+        raise PopulationPhaseError("pair publication transaction changed")
+    pattern = re.compile(rf"{re.escape(path.name)}\.[0-9a-f]{{32}}\.partial")
+    for member in tuple(pending.iterdir()):
+        if (
+            member.is_symlink()
+            or not member.is_file()
+            or pattern.fullmatch(member.name) is None
+        ):
+            raise PopulationPhaseError("pair publication transaction changed")
+        member.unlink()
+    pending.rmdir()
+
+
 def _read_validated_pair_shard(
     path: Path,
     descriptor: _PairDescriptor,
@@ -1147,6 +1284,7 @@ def _read_validated_pair_shard(
     cells: tuple[PopulationCell, ...],
     limits: PopulationPhaseLimits,
     validate: Callable[[PopulationCell, Mapping[str, Any], Mapping[str, bytes]], None],
+    progress_tick: Callable[[], None] | None = None,
 ) -> tuple[
     dict[str, Any],
     tuple[tuple[PopulationCell, Mapping[str, Any], Mapping[str, bytes]], ...],
@@ -1334,6 +1472,8 @@ def _read_validated_pair_shard(
         validation_start = time.process_time()
         validate(cell, outcome, blobs)
         validation_cpu = time.process_time() - validation_start
+        if progress_tick is not None:
+            progress_tick()
         column["scientific_validation_cpu_seconds"] = (
             float(column["scientific_validation_cpu_seconds"]) + validation_cpu
         )
@@ -1381,6 +1521,7 @@ def _validate_pair_shard(
     cells: tuple[PopulationCell, ...],
     limits: PopulationPhaseLimits,
     validate: Callable[[PopulationCell, Mapping[str, Any], Mapping[str, bytes]], None],
+    progress_tick: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     stats, _ = _read_validated_pair_shard(
         path,
@@ -1389,6 +1530,7 @@ def _validate_pair_shard(
         cells=cells,
         limits=limits,
         validate=validate,
+        progress_tick=progress_tick,
     )
     return stats
 
@@ -1452,21 +1594,29 @@ def _write_remaining_inventory(
     checkpoints = ledger.get("remaining_checkpoints")
     if not isinstance(checkpoints, list):
         raise PopulationPhaseError("remaining checkpoint ledger is invalid")
+    if any(not isinstance(record, Mapping) for record in checkpoints):
+        raise PopulationPhaseError("remaining checkpoint ledger is invalid")
     sequence = len(checkpoints)
     relative = f"remaining/checkpoint-{sequence:04d}.jsonl.gz"
     target = root / relative
-    if target.exists() or target.is_symlink():
-        raise PopulationPhaseError("remaining checkpoint target is occupied")
     target.parent.mkdir(parents=True, exist_ok=True)
     temp = _atomic_path(target)
     temp.parent.mkdir(parents=True, exist_ok=True)
     cursor = int(ledger["next_cell_index"])
+    declared_remaining = int(ledger["n_cells"]) - cursor
     count = 0
     try:
         with (
             temp.open("xb") as raw,
             gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0) as stream,
         ):
+            header = {
+                "schema_version": _PHASE_REMAINING_HEADER_SCHEMA,
+                "reason": reason,
+                "next_cell_index": cursor,
+                "n_remaining": declared_remaining,
+            }
+            stream.write((strict_json(header, indent=None) + "\n").encode())
             for index, cell in enumerate(
                 itertools.islice(_iter_matrix(root / _MATRIX_NAME), cursor, None),
                 start=cursor,
@@ -1478,10 +1628,26 @@ def _write_remaining_inventory(
                 }
                 stream.write((strict_json(record, indent=None) + "\n").encode())
                 count += 1
-        os.link(temp, target)
+        if count != declared_remaining:
+            raise PopulationPhaseError("remaining checkpoint count changed")
+        if target.exists() or target.is_symlink():
+            if (
+                target.is_symlink()
+                or not target.is_file()
+                or sha256_file(target) != sha256_file(temp)
+            ):
+                raise PopulationPhaseError(
+                    "unregistered remaining checkpoint bytes changed"
+                )
+        else:
+            os.link(temp, target)
     finally:
         if temp.exists() and not temp.is_symlink():
             temp.unlink()
+        try:
+            temp.parent.rmdir()
+        except OSError:
+            pass
     record = {
         "reason": reason,
         "path": relative,
@@ -1859,6 +2025,137 @@ def _cleanup_runtime_pair(root: Path, pair_id: str) -> None:
     _remove_empty_tree(runtime.parent, stop=root)
 
 
+def _remaining_checkpoint_record(
+    root: Path,
+    path: Path,
+    *,
+    ledger: Mapping[str, Any],
+) -> dict[str, Any]:
+    cursor = int(ledger["next_cell_index"])
+    declared_remaining = int(ledger["n_cells"]) - cursor
+    expected_cells = itertools.islice(_iter_matrix(root / _MATRIX_NAME), cursor, None)
+    try:
+        with gzip.open(path, "rt", encoding="utf-8", newline="") as stream:
+            header_line = stream.readline(_MAX_MATRIX_RECORD_BYTES + 1)
+            if len(header_line.encode()) > _MAX_MATRIX_RECORD_BYTES:
+                raise PopulationPhaseError("remaining checkpoint header is oversized")
+            header = read_json_text(header_line)
+            if (
+                not isinstance(header, Mapping)
+                or set(header)
+                != {
+                    "schema_version",
+                    "reason",
+                    "next_cell_index",
+                    "n_remaining",
+                }
+                or header.get("schema_version") != _PHASE_REMAINING_HEADER_SCHEMA
+                or header.get("reason") not in _STOP_REASONS
+                or header.get("next_cell_index") != cursor
+                or header.get("n_remaining") != declared_remaining
+            ):
+                raise PopulationPhaseError("remaining checkpoint header changed")
+            count = 0
+            for count, (line, cell) in enumerate(
+                itertools.zip_longest(stream, expected_cells), start=1
+            ):
+                if line is None or cell is None:
+                    raise PopulationPhaseError("remaining checkpoint length changed")
+                if len(line.encode()) > _MAX_MATRIX_RECORD_BYTES:
+                    raise PopulationPhaseError(
+                        "remaining checkpoint record is oversized"
+                    )
+                record = read_json_text(line)
+                expected_index = cursor + count - 1
+                if (
+                    not isinstance(record, Mapping)
+                    or set(record) != {"schema_version", "cell_index", "cell_id"}
+                    or record.get("schema_version") != PHASE_REMAINING_SCHEMA
+                    or record.get("cell_index") != expected_index
+                    or record.get("cell_id") != cell.cell_id
+                ):
+                    raise PopulationPhaseError("remaining checkpoint cell changed")
+    except (OSError, UnicodeError, ValueError) as exc:
+        if isinstance(exc, PopulationPhaseError):
+            raise
+        raise PopulationPhaseError("remaining checkpoint is unreadable") from exc
+    if count != declared_remaining:
+        raise PopulationPhaseError("remaining checkpoint count changed")
+    return {
+        "reason": header["reason"],
+        "path": str(path.relative_to(root)),
+        "sha256": sha256_file(path),
+        "n_remaining": declared_remaining,
+        "next_cell_index": cursor,
+    }
+
+
+def _remaining_checkpoint_files(directory: Path) -> list[Path]:
+    if not directory.exists():
+        return []
+    if directory.is_symlink() or not directory.is_dir():
+        raise PopulationPhaseError("remaining checkpoint directory changed")
+    files: list[Path] = []
+    for member in sorted(directory.iterdir()):
+        if member.name == ".phase_pending":
+            if member.is_symlink() or not member.is_dir() or any(member.iterdir()):
+                raise PopulationPhaseError("remaining checkpoint transaction changed")
+            continue
+        if (
+            member.is_symlink()
+            or not member.is_file()
+            or re.fullmatch(r"checkpoint-[0-9]{4}\.jsonl\.gz", member.name) is None
+        ):
+            raise PopulationPhaseError("remaining checkpoint member changed")
+        files.append(member)
+    return files
+
+
+def _cleanup_incomplete_remaining_transactions(directory: Path) -> None:
+    pending = directory / ".phase_pending"
+    if not pending.exists():
+        return
+    if pending.is_symlink() or not pending.is_dir():
+        raise PopulationPhaseError("remaining checkpoint transaction changed")
+    pattern = re.compile(r"checkpoint-[0-9]{4}\.jsonl\.gz\.[0-9a-f]{32}\.partial")
+    for member in tuple(pending.iterdir()):
+        if (
+            member.is_symlink()
+            or not member.is_file()
+            or pattern.fullmatch(member.name) is None
+        ):
+            raise PopulationPhaseError("remaining checkpoint transaction changed")
+        member.unlink()
+    pending.rmdir()
+
+
+def _recover_orphan_remaining_checkpoint(
+    root: Path,
+    ledger: dict[str, Any],
+) -> None:
+    checkpoints = ledger.get("remaining_checkpoints")
+    if not isinstance(checkpoints, list):
+        raise PopulationPhaseError("remaining checkpoint ledger is invalid")
+    if any(not isinstance(record, Mapping) for record in checkpoints):
+        raise PopulationPhaseError("remaining checkpoint ledger is invalid")
+    directory = root / "remaining"
+    _cleanup_incomplete_remaining_transactions(directory)
+    actual = _remaining_checkpoint_files(directory)
+    if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+        raise PopulationPhaseError("remaining checkpoint directory changed")
+    registered = {root / str(record.get("path")) for record in checkpoints}
+    extras = [path for path in actual if path not in registered]
+    if not extras:
+        return
+    expected = directory / f"checkpoint-{len(checkpoints):04d}.jsonl.gz"
+    if extras != [expected]:
+        raise PopulationPhaseError("unregistered remaining checkpoints changed")
+    record = _remaining_checkpoint_record(root, expected, ledger=ledger)
+    checkpoints.append(record)
+    ledger["remaining_checkpoints"] = checkpoints
+    _replace_ledger(root / _LEDGER_NAME, ledger)
+
+
 def _validate_checkpoints(root: Path, ledger: Mapping[str, Any]) -> None:
     checkpoints = ledger.get("remaining_checkpoints")
     if not isinstance(checkpoints, list):
@@ -1875,9 +2172,24 @@ def _validate_checkpoints(root: Path, ledger: Mapping[str, Any]) -> None:
         relative = record["path"]
         if relative != f"remaining/checkpoint-{index:04d}.jsonl.gz":
             raise PopulationPhaseError("remaining checkpoint ordering changed")
+        if (
+            record.get("reason") not in _STOP_REASONS
+            or type(record.get("n_remaining")) is not int
+            or int(record["n_remaining"]) < 0
+            or type(record.get("next_cell_index")) is not int
+            or int(record["next_cell_index"]) < 0
+        ):
+            raise PopulationPhaseError("remaining checkpoint metadata changed")
         path = root / relative
         if sha256_file(path) != record["sha256"]:
             raise PopulationPhaseError("remaining checkpoint bytes changed")
+    directory = root / "remaining"
+    actual = set(_remaining_checkpoint_files(directory))
+    expected = {root / str(record["path"]) for record in checkpoints}
+    if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+        raise PopulationPhaseError("remaining checkpoint directory changed")
+    if actual != expected:
+        raise PopulationPhaseError("remaining checkpoint inventory changed")
 
 
 def _completed_pair_records(ledger: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -2368,6 +2680,14 @@ def run_population_phase(
 
     matrix = root / _MATRIX_NAME
     last_progress = time.monotonic()
+
+    def progress_tick() -> None:
+        nonlocal last_progress
+        now = time.monotonic()
+        if now - last_progress >= limits.progress_interval_seconds:
+            _call_progress(on_progress, root, identity=identity, ledger=ledger)
+            last_progress = now
+
     pair_blocks = _iter_pair_cell_blocks(matrix, descriptors)
     for pair_index, (descriptor, pair_cells) in enumerate(pair_blocks):
         target = root / "pairs" / f"{descriptor.pair_id}.zip"
@@ -2387,7 +2707,9 @@ def run_population_phase(
                 cells=pair_cells,
                 limits=limits,
                 validate=validate,
+                progress_tick=progress_tick,
             )
+            _cleanup_published_pair_transaction(target)
             if (
                 stats["n_cells"] != record.get("n_cells")
                 or stats["n_attempts"] != record.get("n_attempts")
@@ -2411,7 +2733,9 @@ def run_population_phase(
                 cells=pair_cells,
                 limits=limits,
                 validate=validate,
+                progress_tick=progress_tick,
             )
+            _cleanup_published_pair_transaction(target)
             completion = _pair_completion_record(
                 root,
                 descriptor,
@@ -2558,7 +2882,9 @@ def run_population_phase(
             cells=pair_cells,
             limits=limits,
             validate=validate,
+            progress_tick=progress_tick,
         )
+        _cleanup_published_pair_transaction(target)
         completion = _pair_completion_record(
             root,
             descriptor,
