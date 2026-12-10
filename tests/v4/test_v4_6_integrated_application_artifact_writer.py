@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import inspect
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -11,6 +13,10 @@ import pytest
 from inequality_mechanisms.audits.v4_6_integrated_application_artifact import (
     V4_6IntegratedApplicationArtifactError,
     _iter_bounded_gzip,
+)
+from inequality_mechanisms.audits.v4_production_guard import ProductionIdentity
+from inequality_mechanisms.experiments.v4 import (
+    integrated_application_artifact as writer,
 )
 from inequality_mechanisms.experiments.v4.integrated_application import (
     ArmTaskEnvelope,
@@ -36,6 +42,7 @@ from inequality_mechanisms.experiments.v4.integrated_task_bank import (
 from inequality_mechanisms.experiments.v4.integrated_transport import (
     COMPACT_FLOW_SCHEMA,
     RECORD_SCHEMA,
+    IntegratedTaskShard,
     IntegratedTransportError,
     integrated_task_shards,
     iter_integrated_envelope_records,
@@ -338,12 +345,151 @@ def test_gzip_reader_checks_the_line_bound_before_decoding(tmp_path, read, error
         list(read(path))
 
 
+def _init_native_ledger(root, shards):
+    relative_paths = {shard.shard_id: shard.relative_path for shard in shards}
+    writer._write_json_shard(
+        root / "resume.json",
+        writer._new_resume_payload(
+            mission_id="v4.6-fixture",
+            registered_root="results/fixture",
+            identity=ProductionIdentity(
+                "a" * 40, "b" * 64, "c" * 64, "d" * 64, "fixture"
+            ),
+            shards=relative_paths,
+        ),
+    )
+
+
+def test_parallel_study_native_cases_match_serial_gzip_and_retain_completed_shards(
+    task_bank, tmp_path, monkeypatch
+):
+    config = {**_config(), "grid_n": 9, "edge_n_samples": 8}
+    registry = writer.load_frozen_v3_6d_registry()
+    cases = {row.case.case_id: row for row in writer.realize_mounted_cases(registry)}
+    first, last = sorted(cases)[0], sorted(cases)[-1]
+    tasks = {
+        task["task_id"]: task for bank in task_bank["banks"] for task in bank["tasks"]
+    }
+    shards = (
+        IntegratedTaskShard(first, "neutral", 0, ("neutral_000",)),
+        IntegratedTaskShard(first, "application", 0, ("application_000",)),
+        IntegratedTaskShard(last, "neutral", 0, ("neutral_000",)),
+    )
+    serial, parallel = tmp_path / "serial", tmp_path / "parallel"
+    scratch, repo = tmp_path / "scratch", tmp_path / "repo"
+    scratch.mkdir()
+    repo.mkdir()
+    monkeypatch.setattr(writer.tempfile, "gettempdir", lambda: str(scratch))
+    _init_native_ledger(serial, shards)
+    _init_native_ledger(parallel, shards)
+    bank_digest = task_bank["sha256"]
+    evaluators = {
+        case_id: writer._native_case_evaluator(
+            cases[case_id], tasks["neutral_000"], bank_digest=bank_digest, config=config
+        )
+        for case_id in (first, last)
+    }
+    serial_counts = []
+    for shard in shards:
+        count = writer._write_declared_shard(
+            serial,
+            shard_id=shard.shard_id,
+            relative=shard.relative_path,
+            kind="gzip",
+            payload=writer._raw_records_for_shard(
+                evaluators[shard.case_id], tasks, shard, compact_flow=True
+            ),
+        )
+        serial_counts.append((shard.shard_id, count))
+    existing = shards[0]
+    writer._write_declared_shard(
+        parallel,
+        shard_id=existing.shard_id,
+        relative=existing.relative_path,
+        kind="bytes",
+        payload=(serial / existing.relative_path).read_bytes(),
+    )
+    existing_stat = (parallel / existing.relative_path).stat()
+    assert (
+        list(
+            writer._write_parallel_native_cases(
+                parallel,
+                cases,
+                shards[1:],
+                tasks,
+                repo=repo,
+                config=config,
+                bank_digest=bank_digest,
+                native_workers=2,
+            )
+        )
+        == serial_counts[1:]
+    )
+    assert (parallel / "resume.json").read_bytes() == (
+        serial / "resume.json"
+    ).read_bytes()
+    for shard in shards:
+        assert (parallel / shard.relative_path).read_bytes() == (
+            serial / shard.relative_path
+        ).read_bytes()
+    assert (
+        parallel / existing.relative_path
+    ).stat().st_mtime_ns == existing_stat.st_mtime_ns
+    assert list(scratch.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "mutation", ["extra_path", "extra_receipt", "wrong_digest", "wrong_size"]
+)
+def test_native_spool_rejects_invalid_case_before_canonical_publication(
+    tmp_path, mutation
+):
+    shard = IntegratedTaskShard("span_j1_095_j2_095", "neutral", 0, ("neutral_000",))
+    destination = tmp_path / "destination"
+    _init_native_ledger(destination, (shard,))
+    spool = tmp_path / "spool"
+    target = spool / shard.relative_path
+    source = b"sealed fixture"
+    target.parent.mkdir(parents=True)
+    target.write_bytes(source)
+    receipt = writer._NativeSpoolMember(
+        shard.shard_id,
+        shard.relative_path,
+        len(source),
+        hashlib.sha256(source).hexdigest(),
+        1,
+    )
+    items = (receipt,)
+    if mutation == "extra_path":
+        (spool / "unexpected").write_bytes(b"extra")
+    elif mutation == "extra_receipt":
+        items += (receipt,)
+    elif mutation == "wrong_digest":
+        items = (replace(receipt, sha256="0" * 64),)
+    else:
+        items = (replace(receipt, byte_count=writer.MAX_INTEGRATED_SHARD_BYTES + 1),)
+    original = (destination / "resume.json").read_bytes()
+    with pytest.raises(V4_6ArtifactError, match="spool"):
+        list(writer._publish_native_spool_case(destination, spool, (shard,), items))
+    assert not (destination / shard.relative_path).exists()
+    assert (destination / "resume.json").read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    "scope,workers", [("smoke", 2), ("study", 0), ("study", 5), ("study", True)]
+)
+def test_native_workers_require_study_and_a_bounded_count(scope, workers):
+    with pytest.raises(ValueError, match="native worker"):
+        generate_integrated_application_package(scope=scope, native_workers=workers)
+
+
 def test_production_surface_has_no_arbitrary_root_or_dirty_bypass():
     parameters = inspect.signature(generate_integrated_application_package).parameters
     assert set(parameters) == {
         "scope",
         "resume",
         "repo_root",
+        "native_workers",
         "on_shard_complete",
     }
     source = inspect.getsource(generate_integrated_application_package)

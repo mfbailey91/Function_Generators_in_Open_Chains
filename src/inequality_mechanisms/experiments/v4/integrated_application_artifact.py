@@ -15,11 +15,16 @@ import importlib.metadata
 import os
 import platform
 import sys
+import tempfile
 import uuid
-from collections import Counter
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import asdict
-from pathlib import Path
+from collections import Counter, deque
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import Future, ProcessPoolExecutor
+from contextlib import closing
+from dataclasses import asdict, dataclass
+from itertools import groupby, islice
+from multiprocessing import get_context
+from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
 from inequality_mechanisms.analysis.v4.integrated_application import (
@@ -45,6 +50,7 @@ from inequality_mechanisms.audits.v4_production_guard import (
     preflight_resume_generation,
     sha256_file,
 )
+from inequality_mechanisms.experiments.span_cases import RealizedSpanCase
 from inequality_mechanisms.experiments.v4.integrated_application import (
     ArmTaskEnvelope,
     IntegratedCaseEvaluator,
@@ -108,6 +114,7 @@ MAX_INTEGRATED_SHARD_BYTES = MAX_PRODUCTION_SHARD_BYTES
 MAX_INTEGRATED_PACKAGE_ENTRIES = MAX_PRODUCTION_PACKAGE_ENTRIES
 MAX_INTEGRATED_STREAM_RECORDS_PER_SHARD = 2_000_000
 MAX_INTEGRATED_VIEW_BYTES = 4_250_000
+MAX_NATIVE_WORKERS = 4
 
 _SCOPES = ("smoke", "study")
 _FINAL_SHARD_ID = "final::manifest"
@@ -816,6 +823,195 @@ def _raw_records_for_shard(
         raise V4_6ArtifactError("integrated shard envelope count changed")
 
 
+def _native_case_evaluator(
+    case: RealizedSpanCase,
+    first_task: Mapping[str, Any],
+    *,
+    bank_digest: str,
+    config: Mapping[str, Any],
+) -> IntegratedCaseEvaluator:
+    arms = arms_for_realized(case, L1=1.0, L2=1.0)
+    domain = IntegratedMotionTask.from_bank_row(first_task).domain
+    planning = build_integrated_planning_lattice(
+        arms,
+        domain,
+        n=int(config["grid_n"]),
+        edge_n_samples=int(config["edge_n_samples"]),
+    )
+    return IntegratedCaseEvaluator(
+        case.case.case_id,
+        arms,
+        planning,
+        bank_digest,
+        integrated_evaluation_digest(config),
+        flow_dt=float(config["flow_dt"]),
+        tracking_dt=float(config["tracking_dt"]),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _NativeSpoolMember:
+    """Description of a sealed worker file; the parent verifies it independently."""
+
+    shard_id: str
+    relative_path: str
+    byte_count: int
+    sha256: str
+    row_count: int
+
+
+def _spool_native_case(
+    spool: Path,
+    case: RealizedSpanCase,
+    shards: Sequence[IntegratedTaskShard],
+    tasks: Mapping[str, Mapping[str, Any]],
+    *,
+    config: Mapping[str, Any],
+    bank_digest: str,
+) -> tuple[_NativeSpoolMember, ...]:
+    evaluator = _native_case_evaluator(
+        case, tasks[shards[0].task_ids[0]], bank_digest=bank_digest, config=config
+    )
+    retained = []
+    for shard in shards:
+        path = spool / shard.relative_path
+        rows = _write_gzip_records(
+            path,
+            _raw_records_for_shard(evaluator, tasks, shard, compact_flow=True),
+            temp_path=path.with_name(f"{path.name}.partial"),
+        )
+        retained.append(
+            _NativeSpoolMember(
+                shard.shard_id,
+                shard.relative_path,
+                path.stat().st_size,
+                sha256_file(path, max_bytes=MAX_INTEGRATED_SHARD_BYTES),
+                rows,
+            )
+        )
+    return tuple(retained)
+
+
+def _publish_native_spool_case(
+    destination: Path,
+    spool: Path,
+    shards: Sequence[IntegratedTaskShard],
+    retained: Sequence[_NativeSpoolMember],
+) -> Iterator[tuple[str, int]]:
+    expected = tuple((shard.shard_id, shard.relative_path) for shard in shards)
+    if tuple((item.shard_id, item.relative_path) for item in retained) != expected:
+        raise V4_6ArtifactError("native spool shard identities or ordering changed")
+    files = {PurePosixPath(path) for _, path in expected}
+    dirs = {parent for path in files for parent in path.parents if parent.parts}
+    if not spool.is_dir() or spool.resolve(strict=True) != spool:
+        raise V4_6ArtifactError("native case spool is missing or aliased")
+    observed = set()
+    for path in spool.rglob("*"):
+        member = PurePosixPath(path.relative_to(spool))
+        if path.is_symlink() or not (
+            (member in files and path.is_file()) or (member in dirs and path.is_dir())
+        ):
+            raise V4_6ArtifactError("unexpected native case spool member")
+        observed.add(member)
+    if observed != files | dirs:
+        raise V4_6ArtifactError("incomplete native case spool inventory")
+    for item in retained:
+        path = spool / item.relative_path
+        if (
+            type(item.byte_count) is not int
+            or not 1 <= item.byte_count <= MAX_INTEGRATED_SHARD_BYTES
+            or path.stat().st_size != item.byte_count
+            or type(item.row_count) is not int
+            or not 1 <= item.row_count <= MAX_INTEGRATED_STREAM_RECORDS_PER_SHARD
+        ):
+            raise V4_6ArtifactError(
+                "native case spool count exceeds its bound or changed"
+            )
+        with path.open("rb") as raw:
+            payload = raw.read(item.byte_count + 1)
+        if (
+            len(payload) != item.byte_count
+            or hashlib.sha256(payload).hexdigest() != item.sha256
+        ):
+            raise V4_6ArtifactError("native case spool digest changed")
+        _write_declared_shard(
+            destination,
+            shard_id=item.shard_id,
+            relative=item.relative_path,
+            kind="bytes",
+            payload=payload,
+        )
+        del payload
+        path.unlink()
+        yield item.shard_id, item.row_count
+
+
+def _write_parallel_native_cases(
+    destination: Path,
+    cases: Mapping[str, RealizedSpanCase],
+    shards: Sequence[IntegratedTaskShard],
+    tasks: Mapping[str, Mapping[str, Any]],
+    *,
+    repo: Path,
+    config: Mapping[str, Any],
+    bank_digest: str,
+    native_workers: int,
+) -> Generator[tuple[str, int], None, None]:
+    """Publish completed cases in order with at most one spooled case per worker.
+
+    A stop retains the canonical ledger's committed shards. Unpublished case
+    work lives only in the private spool and may have to be recalculated after
+    interruption. A hard termination can leave the temporary directory behind.
+    """
+    if not shards:
+        return
+    scratch_parent = Path(tempfile.gettempdir()).resolve(strict=True)
+    if scratch_parent.is_relative_to(repo):
+        raise V4_6ArtifactError("native worker scratch must be outside the repository")
+    groups = (
+        (case_id, tuple(group))
+        for case_id, group in groupby(shards, key=lambda shard: shard.case_id)
+    )
+    with tempfile.TemporaryDirectory(dir=scratch_parent, prefix="v4-6-native-") as tmp:
+        spool = Path(tmp)
+        if repo.is_relative_to(spool):
+            raise V4_6ArtifactError("native worker scratch overlaps the repository")
+        with ProcessPoolExecutor(
+            max_workers=native_workers, mp_context=get_context("spawn")
+        ) as executor:
+            pending: deque[
+                tuple[
+                    Path,
+                    tuple[IntegratedTaskShard, ...],
+                    Future[tuple[_NativeSpoolMember, ...]],
+                ]
+            ] = deque()
+
+            def submit(case_id: str, group: tuple[IntegratedTaskShard, ...]) -> None:
+                case_spool = spool / case_id
+                future = executor.submit(
+                    _spool_native_case,
+                    case_spool,
+                    cases[case_id],
+                    group,
+                    tasks,
+                    config=config,
+                    bank_digest=bank_digest,
+                )
+                pending.append((case_spool, group, future))
+
+            for case_id, group in islice(groups, native_workers):
+                submit(case_id, group)
+            while pending:
+                case_spool, group, future = pending.popleft()
+                yield from _publish_native_spool_case(
+                    destination, case_spool, group, future.result()
+                )
+                following = next(groups, None)
+                if following is not None:
+                    submit(*following)
+
+
 def _joined_records_for_pair(
     root: Path,
     *,
@@ -1347,11 +1543,18 @@ def generate_integrated_application_package(
     scope: str,
     resume: bool = False,
     repo_root: Path | None = None,
+    native_workers: int = 1,
     on_shard_complete: Callable[[str, int], None] | None = None,
 ) -> dict[str, Any]:
     """Generate or append-only resume one exact registered V4.6 package."""
     if scope not in _SCOPES:
         raise ValueError("integrated application scope must be smoke or study")
+    if type(native_workers) is not int or not 1 <= native_workers <= MAX_NATIVE_WORKERS:
+        raise ValueError(
+            f"native worker count must be between 1 and {MAX_NATIVE_WORKERS}"
+        )
+    if scope != "study" and native_workers != 1:
+        raise ValueError("parallel native workers require study scope")
     repo = REPO_ROOT if repo_root is None else Path(repo_root).resolve(strict=True)
     bank = load_integrated_task_bank(repo)
     if bank.get("sha256") != integrated_task_bank_digest(bank):
@@ -1495,44 +1698,51 @@ def generate_integrated_application_package(
         case.case.case_id: case
         for case in realize_mounted_cases(load_frozen_v3_6d_registry(repo_root=repo))
     }
-    evaluators: dict[str, IntegratedCaseEvaluator] = {}
-    for shard in _raw_shards(bank, scope=scope):
-        if shard.shard_id in completed:
-            continue
-        evaluator = evaluators.get(shard.case_id)
-        if evaluator is None:
-            arms = arms_for_realized(realized[shard.case_id], L1=1.0, L2=1.0)
-            domain = IntegratedMotionTask.from_bank_row(
-                task_rows[shard.task_ids[0]]
-            ).domain
-            planning = build_integrated_planning_lattice(
-                arms,
-                domain,
-                n=int(config["grid_n"]),
-                edge_n_samples=int(config["edge_n_samples"]),
-            )
-            evaluator = IntegratedCaseEvaluator(
-                shard.case_id,
-                arms,
-                planning,
-                str(bank["sha256"]),
-                integrated_evaluation_digest(config),
-                flow_dt=float(config["flow_dt"]),
-                tracking_dt=float(config["tracking_dt"]),
-            )
-            evaluators[shard.case_id] = evaluator
-        count = _write_declared_shard(
+    native_shards = tuple(
+        shard
+        for shard in _raw_shards(bank, scope=scope)
+        if shard.shard_id not in completed
+    )
+    if native_workers > 1:
+        parallel = _write_parallel_native_cases(
             destination,
-            shard_id=shard.shard_id,
-            relative=shards[shard.shard_id],
-            kind="gzip",
-            payload=_raw_records_for_shard(
-                evaluator, task_rows, shard, compact_flow=scope == "study"
-            ),
+            realized,
+            native_shards,
+            task_rows,
+            repo=repo,
+            config=config,
+            bank_digest=str(bank["sha256"]),
+            native_workers=native_workers,
         )
-        completed.add(shard.shard_id)
-        if on_shard_complete is not None:
-            on_shard_complete(shard.shard_id, count)
+        with closing(parallel):
+            for shard_id, count in parallel:
+                completed.add(shard_id)
+                if on_shard_complete is not None:
+                    on_shard_complete(shard_id, count)
+    else:
+        for case_id, case_shards in groupby(
+            native_shards, key=lambda shard: shard.case_id
+        ):
+            group = tuple(case_shards)
+            evaluator = _native_case_evaluator(
+                realized[case_id],
+                task_rows[group[0].task_ids[0]],
+                bank_digest=str(bank["sha256"]),
+                config=config,
+            )
+            for shard in group:
+                count = _write_declared_shard(
+                    destination,
+                    shard_id=shard.shard_id,
+                    relative=shards[shard.shard_id],
+                    kind="gzip",
+                    payload=_raw_records_for_shard(
+                        evaluator, task_rows, shard, compact_flow=scope == "study"
+                    ),
+                )
+                completed.add(shard.shard_id)
+                if on_shard_complete is not None:
+                    on_shard_complete(shard.shard_id, count)
 
     joined_ids = {shard_id for shard_id in shards if shard_id.startswith("joined::")}
     for shard_id in sorted(joined_ids - completed):
