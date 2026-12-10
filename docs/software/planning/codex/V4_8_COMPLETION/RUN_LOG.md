@@ -1183,3 +1183,63 @@ stopped-endpoint discrepancies and stopping times.
   attempts under the inherited installed capability. Retain typed outcomes.
   Exact runtime logs live at `/tmp/v48_v46_smoke_generation.*`. Use the
   same source revision and `--scope smoke --resume` for an incomplete package.
+
+## V4.6 live integrated smoke checks — 2026-12-09 PST
+
+- The official smoke started from `a09abf6cf38386696d300f5c6c8d0a784d67ee49`.
+  Its raw, joined, and supplementary OMPL shards use the committed task
+  bank and resolved calibration. The source stayed pinned through generation.
+- An isolated read-only OMPL capability check submitted one fixed
+  `ompl_rrt_connect` request and one `ompl_bit_star` request from the
+  committed bank. Both workers used installed OMPL 2.0.1, exited 0, and
+  reported `success`. BIT* reported that legacy queue options are redundant.
+  Both bindings reported the known nanobind cleanup warnings. These checks
+  do not count toward the official supplementary matrix.
+- The read-only stride-one precheck of all completed native smoke blocks
+  exited 0 at 22:03 PST. It checked 36 arm/task envelopes, 252 policy cells,
+  all six raw blocks, and all six joined shards. Planning reported 72
+  successes, tracking reported 36 successful runs, and force returned 36
+  finite statuses. Flow retained 81 timeouts and 27 boundary exits.
+  The supplementary OMPL inventory and complete package verification
+  followed this native subgate. Exact outputs are
+  `/tmp/v48_v46_all_native_smoke_precheck.{json,stderr,exit}`.
+- The full repository regression on the exact smoke source exited 0 and
+  passed 2,020 tests in 1,978.73 seconds. The existing V4.2D plot-layout
+  warning remained visible. The host-local logs are
+  `/tmp/v48_v46_full_source_regression.{stdout,stderr,exit}`.
+
+## V4.6 integrated smoke verified — 2026-12-09 23:07 PST
+
+- Generation from `a09abf6cf38386696d300f5c6c8d0a784d67ee49` exited 0 at
+  22:57:09 PST. The seal binds 59 manifest-listed paths with files digest
+  `fdfdcf400a6773415272ff991219af63013841ecec5dd71e393ee5a7e1edae88`.
+- The initial independent verification exited 1 at 23:01:11 PST. The
+  verifier omitted the supplementary OMPL declaration from its expected
+  selection. The repair at `0436b50ff59bc63bf809e07ac9462ef2283b7010`
+  checks that declaration and rejects missing or changed request bank
+  identities. The sealed files retained their exact digest. The initial
+  logs are `/tmp/v48_v46_smoke_verification_initial.*`.
+- Independent stride-one replay exited 0 at 23:07:23 PST using
+  `/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_6_integrated_application.py --scope smoke --verify`.
+  It verified 12 case/task units, 36 arm/task envelopes, 252 native policy
+  cells and 2,232 supplementary OMPL attempts. The receipt records its
+  source and stdout. The initial replay reported an unavailable default
+  Matplotlib cache. The successful replay used
+  `MPLCONFIGDIR=/tmp/v48_v46_smoke_verification_mpl`.
+- Native outcomes were 27 flow domain exits, 81 flow timeouts, 36 finite
+  force diagnostics, 72 planning successes, and 36 tracking completions.
+  The separate OMPL demonstration recorded 2,202 successes and 30 unsolved
+  FMT trials. FMT succeeded in 330 trials. BIT*, RRT*, and each of the
+  three KPIECE coordinate variants succeeded in 360 trials apiece. PRM
+  and RRTConnect each succeeded in 36 trials.
+- The local browser opened all six case/bank links. Each rendered three
+  U/Q/X trajectory plots with three arms and 16 task/policy choices.
+  At `span_j1_145_j2_145` for `neutral_000`, the same exact witness remained
+  visible through planning, tracking, force, flow, and an arm change.
+  Dijkstra, A* and direct interpolation stayed linked per arm. The
+  inspector distinguished the planner terminal from the frozen witness.
+  It displayed three typed actuator-flow domain exits and switched all
+  three plot labels from recorded true scale to normalized shared divisor.
+  At the observed desktop size, leading characters in the vertical-axis
+  labels clipped against the SVG edge. The rendered smoke view is kept
+  as generated. Its label margins are addressed in the full-study source gate.

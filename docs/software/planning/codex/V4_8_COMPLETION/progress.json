@@ -4,7 +4,7 @@
   "mission_state": "in_progress",
   "current_stage": "V4.6",
   "owner_review": "pending",
-  "last_source_commit": "77a3bd52bc4f73aa3fbe0ab7561476f1617fa3ae",
+  "last_source_commit": "0436b50ff59bc63bf809e07ac9462ef2283b7010",
   "stages": {
     "V4.4": {
       "state": "internally_complete",
@@ -122,9 +122,15 @@
         "V4-600",
         "V4-601",
         "V4-602",
-        "V4-603"
+        "V4-603",
+        "V4-604"
       ],
-      "evidence": [],
+      "evidence": [
+        {
+          "root": "results/v4_review/v4_6_integrated_application_smoke",
+          "files_digest": "fdfdcf400a6773415272ff991219af63013841ecec5dd71e393ee5a7e1edae88"
+        }
+      ],
       "gate_records": [
         {
           "command": "venv/v48-py311/bin/python scripts/check_v4_6_quality.py",
@@ -143,6 +149,16 @@
         },
         {
           "command": "venv/v48-py311/bin/python scripts/freeze_v4_6_integrated_evaluation.py --verify",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_6_integrated_application.py --scope smoke --verify",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_6_integrated_application_smoke.json"
+        },
+        {
+          "command": "Observed browser review of the registered V4.6 smoke index and inspector",
           "exit_code": 0,
           "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
         }
@@ -164,6 +180,6 @@
       "blockers": []
     }
   },
-  "next_action": "Run the registered V4.6 integrated smoke with --scope smoke from this clean committed source. Watch /tmp/v48_v46_smoke_generation.exit. If interrupted, resume append-only with --scope smoke --resume on the same source. Independently verify the completed package and inspect its linked case views before the full study.",
-  "last_checkpoint": "2026-12-09 21:33 PST: The verified V4.6 bank, planning calibration, and resolved evaluation configuration are committed. The independent verifier now checks all blocks with bounded retention and keeps asymmetric tracking exits in the paired matrix."
+  "next_action": "Adopt the validated V4.6 study worker and lossless transport source. Recheck the frozen bank, evaluation and protection gates before starting the full 17-case V4.6 study from a clean committed source revision.",
+  "last_checkpoint": "At 2026-12-09 23:07 PST, the registered V4.6 smoke sealed all native and supplementary OMPL attempts and passed independent replay and observed inspector checks. Exact files digest fdfdcf400a6773415272ff991219af63013841ecec5dd71e393ee5a7e1edae88."
 }
