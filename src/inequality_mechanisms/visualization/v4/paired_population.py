@@ -188,6 +188,8 @@ def plot_population_descriptors(
             )
         axes.set_title(_METRIC_LABELS[metric])
         axes.set_xlabel("Mean variance of log absolute gain")
-        axes.legend(loc="best", fontsize="small", frameon=False)
+        handles, labels = axes.get_legend_handles_labels()
+        if handles:
+            axes.legend(handles, labels, loc="best", fontsize="small", frameon=False)
     figure.suptitle("Defined production pair effects by gain variation")
     return _png(figure)
