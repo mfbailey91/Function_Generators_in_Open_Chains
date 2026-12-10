@@ -1243,3 +1243,92 @@ stopped-endpoint discrepancies and stopping times.
   At the observed desktop size, leading characters in the vertical-axis
   labels clipped against the SVG edge. The rendered smoke view is kept
   as generated. Its label margins are addressed in the full-study source gate.
+
+## V4.6 full-study transport and execution preparation
+
+- The source-only preparations were committed in the isolated
+  `codex/v4.6-audit-hardening-prep` checkout. Six physical tasks per native
+  study shard bound per-file size while keeping the projected scanner
+  inventory below its existing 2,000-entry ceiling. The smoke declaration
+  retains its original two-task block layout and 59 declared members.
+- Study flow rows use bounded, lossless field chunks inside the existing gzip
+  transport. Four sealed smoke tasks supplied 12 authentic envelopes and
+  134,219 logical records for the transport diagnostic. The diagnostic
+  reduced 23,967,654 bytes to 6,680,282 bytes and recovered each exact original
+  logical JSONL row. Host-local receipt
+  `/tmp/v46_production_compact_roundtrip_hardened.jsonl` has SHA-256
+  `255754cf14c8eb4b7d4e9ff7af39f54b006eee94fb47a0614dd67616cf2a2832`.
+- The native writer can reuse one certified lattice per case in up to four
+  spawned workers. Its parent checks each spooled member's path, size and
+  digest and publishes in canonical order through the existing ledger. A
+  two-case certified fixture reproduced serial gzip and ledger bytes and
+  retained an already sealed member across resume. The OMPL loop retains its
+  existing serial process execution and frozen policy.
+- The independent study verifier can replay up to eight blocks in spawned
+  workers. Exact block results merge in canonical order. Both worker paths
+  completed serial-versus-parallel and corrupted-input checks. A dense
+  18-envelope replay fixture retained 216,054 flow records and had a
+  1,609,973,760-byte peak child RSS. Choose six independent workers for the
+  official study verification.
+- On isolated commit `ce54d5c3`, all 79 V4.6 tests passed in 276.96 seconds.
+  Pytest reported a permission warning for its local cache. The study
+  CLI tests independently passed with a writable cache, and the expanded
+  V4.6 quality gate passed Ruff, formatting and strict typing over 17 sources.
+  Exact host-local outputs are `/tmp/v48_v46_prepared_study_scoped.*`
+  and `/tmp/v48_v46_prepared_study_quality.*`.
+
+## Forward source integration rehearsals
+
+- V4.7 source was rehearsed in the isolated preparation checkout at
+  `136d8f6df228b9d26d86dac25dd78599d88444d1`. The base
+  `ce54d5c3` already supplied the finished lossless codec for V4.6.
+  The replay retained its exact blob identities, and the registered
+  V4.6 study verifier transport remained intact. The combined 165
+  V4.6/V4.7 fixtures passed in 292.69 seconds. Both stage quality gates passed.
+  Host-local outputs are `/tmp/v48_v47_forward_test.*`.
+- V4.8 source was rehearsed at `87c1f1283003e2518f5a1aff0e844b5a82da1edc`.
+  The report's integrated-source reader now selects study compact transport
+  exactly when reading study scope. One three-arm certified fixture produced
+  identical 21 summary records from plain and compact transport and the
+  same three report rows through the public report-source loader.
+  An altered compact digest was rejected. V4.8 and V4.6 quality gates passed.
+- These are isolated source gates. The registered V4.7 and V4.8 evidence gates
+  depend on the completed, independently verified V4.6 integrated study.
+
+The complete isolated V4.6/V4.7/V4.8 scoped run at `87c1f128` passed
+all 221 tests in 350.71 seconds. Exact host-local outputs are
+`/tmp/v48_all_forward_integration.*`.
+
+## V4.6 registered full-study source gate — 2026-12-09 23:15 PST
+
+- The producer source and separate verification runner were adopted on the
+  mission branch at `de8bd2d7b6fde89cfbb9a7f770e694517bbd4c77`. The exact scoped V4.6 regression passed
+  (81 passed in 279.62s (0:04:39)). Ruff, formatting, strict typing, and
+  the protected mission checker passed. Logs at
+  `/tmp/v48_v46_study_actual_scoped.*` bind the checked source revision.
+- The frozen physical task bank independently reverified. Calibration
+  replay reproduced the earlier freeze summary byte for byte.
+  The planning resolution remains `resolution_limited` at 129×129
+  grid nodes and 32 edge samples under the prospective ladder.
+- A new read-only smoke replay on the full-study branch passed and returned
+  the exact existing evidence digest. Host-local runtime outputs are
+  `/tmp/v48_v46_study_source_smoke_readback.*`. The browser also checked a
+  disjoint study preview built from an authentic sealed application payload.
+  All U/Q/X axis labels fit within the viewport in both scale modes, and
+  the legend identified the three line colors. The study layout uses the
+  original stored coordinates. The smoke HTML and assets were checked
+  against their original bytes.
+- The registered study directory was absent at preflight. Start the
+  prospective matrix with
+  `/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_6_integrated_application.py --scope study --native-workers 4`.
+  The declared matrix has 2,176 case/task units, 6,528 arm/task
+  envelopes, 45,696 native policy cells, and 8,928 supplementary OMPL
+  requests. The producer runs the inherited one-at-a-time OMPL loop
+  after sealing its ordered native and joined shards. Exact logs are
+  `/tmp/v48_v46_study_generation.*`. The same clean source and
+  `--scope study --resume --native-workers 4` can resume an incomplete run.
+- Verify the finalized registered package with
+  `/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_6_integrated_application.py --scope study --verify --verify-workers 6`.
+  Retain actual attempt counts, typed failures, paired denominators,
+  independent verification, and browser observations before accepting
+  V4-605 through V4-609.

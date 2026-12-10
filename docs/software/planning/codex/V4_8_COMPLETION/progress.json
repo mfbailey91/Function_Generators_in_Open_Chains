@@ -4,7 +4,7 @@
   "mission_state": "in_progress",
   "current_stage": "V4.6",
   "owner_review": "pending",
-  "last_source_commit": "0436b50ff59bc63bf809e07ac9462ef2283b7010",
+  "last_source_commit": "de8bd2d7b6fde89cfbb9a7f770e694517bbd4c77",
   "stages": {
     "V4.4": {
       "state": "internally_complete",
@@ -180,6 +180,6 @@
       "blockers": []
     }
   },
-  "next_action": "Adopt the validated V4.6 study worker and lossless transport source. Recheck the frozen bank, evaluation and protection gates before starting the full 17-case V4.6 study from a clean committed source revision.",
-  "last_checkpoint": "At 2026-12-09 23:07 PST, the registered V4.6 smoke sealed all native and supplementary OMPL attempts and passed independent replay and observed inspector checks. Exact files digest fdfdcf400a6773415272ff991219af63013841ecec5dd71e393ee5a7e1edae88."
+  "next_action": "Run the registered V4.6 study from the committed checkpoint with --scope study --native-workers 4. Watch /tmp/v48_v46_study_generation.exit and the guarded resume.json ledger. Resume on the same source using --scope study --resume --native-workers 4. Verify the complete package with --scope study --verify --verify-workers 6 and inspect the retained browser views before V4.7.",
+  "last_checkpoint": "At 2026-12-09 23:15 PST, the full-study source passed scoped tests and quality checks, the frozen bank and calibration reverified, and the new study source independently replayed the retained smoke package."
 }
