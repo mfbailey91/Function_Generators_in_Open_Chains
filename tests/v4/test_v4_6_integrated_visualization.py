@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import shutil
 import subprocess
@@ -420,6 +421,52 @@ def test_html_is_inert_payload_is_bounded_and_topology_matches_raw_blocks(
     index = viz.integrated_application_view_index(bank, scope="smoke")
     assert index.count("<li>") == 6
     assert "V4.6 canonical integrated views" in index
+
+
+def test_study_page_adds_unclipped_layout_and_legend_without_changing_smoke(
+    retained_block,
+) -> None:
+    smoke_payload = retained_block["payload"]
+    smoke_page = viz.integrated_application_block_html(smoke_payload)
+    assert smoke_page.count('viewBox="0 0 360 360"') == 3
+    assert "plot-legend" not in smoke_page
+
+    study_payload = copy.deepcopy(smoke_payload)
+    study_payload["source_identity"]["scope"] = "study"
+    study_page = viz.integrated_application_block_html(study_payload)
+    assert study_page.count('viewBox="-48 0 456 360"') == 3
+    assert 'viewBox="0 0 360 360"' not in study_page
+    assert 'aria-label="Trajectory arm legend"' in study_page
+    assert "Trajectory arms" in study_page
+    for arm_id, color in viz._ARM_COLORS.items():
+        assert f"<code>{arm_id}</code>" in study_page
+        assert f"border-top:3px solid {color}" in study_page
+
+    nonstudy_payload = copy.deepcopy(smoke_payload)
+    nonstudy_payload["source_identity"]["scope"] = "study_preview"
+    assert (
+        viz.integrated_application_block_html(nonstudy_payload).count(
+            'viewBox="0 0 360 360"'
+        )
+        == 3
+    )
+
+    assets = viz.integrated_application_view_assets()
+    css = assets["views/assets/integrated_application.css"].encode("utf-8")
+    javascript = assets["views/assets/integrated_application.js"].encode("utf-8")
+    assert hashlib.sha256(css).hexdigest() == (
+        "f7928728d1aa074773dbf04d7fa914943b03ef67d6f2b8199151b33d321c09a3"
+    )
+    assert hashlib.sha256(javascript).hexdigest() == (
+        "7e0af440b37e34c2a12b2c5ee21840e34072e4652a38e74cb7fbde7ffd5ff4a4"
+    )
+    decoded_javascript = javascript.decode("utf-8")
+    assert 'appendStoredText(target,"37","318",labels.y_min,"end")' in (
+        decoded_javascript
+    )
+    assert 'appendStoredText(target,"37","46",labels.y_max,"end")' in (
+        decoded_javascript
+    )
 
 
 def test_maximum_sampled_trajectory_projection_fits_eight_task_block_bound(

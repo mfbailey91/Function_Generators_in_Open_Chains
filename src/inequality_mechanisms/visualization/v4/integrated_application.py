@@ -1113,11 +1113,28 @@ def integrated_application_block_html(payload: Mapping[str, Any]) -> str:
         "source_identity": source,
     }
     encoded = _script_json(catalog)
+    is_study = source.get("scope") == "study"
+    plot_view_box = "-48 0 456 360" if is_study else "0 0 360 360"
     plots = "".join(
-        f'<svg id="plot-{coordinate}" class="plot" viewBox="0 0 360 360" '
+        f'<svg id="plot-{coordinate}" class="plot" viewBox="{plot_view_box}" '
         f'role="img" aria-label="stored {coordinate.upper()} trajectory"></svg>'
         for coordinate in _COORDINATES
     )
+    legend = ""
+    if is_study:
+        legend_entries = "".join(
+            '<span style="white-space:nowrap"><span aria-hidden="true" '
+            'style="display:inline-block;width:1.75rem;vertical-align:middle;'
+            f'margin-right:.3rem;border-top:3px solid {color}"></span>'
+            f"<code>{html.escape(arm_id)}</code></span>"
+            for arm_id, color in _ARM_COLORS.items()
+        )
+        legend = (
+            '\n<div class="plot-legend" aria-label="Trajectory arm legend" '
+            'style="display:flex;align-items:center;flex-wrap:wrap;'
+            'gap:.5rem 1rem;margin:.65rem 0 1rem">'
+            f"<strong>Trajectory arms</strong>{legend_entries}</div>"
+        )
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"/><title>V4.6 · {title}</title>
 <link rel="stylesheet" href="../../../../assets/integrated_application.css"/>
@@ -1133,7 +1150,7 @@ the complete declared three-arm set; browser code only dereferences stored packe
 <label>Arm<select id="arm"></select></label><label>
 <input id="normalized" type="checkbox"/>
 Separately normalized trajectory view</label></div>
-<div class="plots">{plots}</div>
+<div class="plots">{plots}</div>{legend}
 <h2>Linked planning, witness, and diagnostic packet</h2>
 <pre id="packet">Loading stored payload…</pre>
 <script id="integrated-catalog" type="application/json">{encoded}</script>
