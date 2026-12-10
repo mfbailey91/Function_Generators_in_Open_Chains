@@ -974,3 +974,77 @@ do not put a package's own eventual commit hash into its self-hashed files.
   revision pinned and consult the existing append-only resume command.
   The parallel source regression uses
   `/tmp/v48_flow_study_source_regression.{stdout,stderr,exit}`.
+
+## V4.5 live study and replay source checks — 2026-12-09 PST
+
+- The stable repository regression on study generation source
+  `37642a718b9d5b273cfa9e71009d7ecc8a2d4fb5` exited 0 at 18:44 PST.
+  It passed 1,977 tests in 1,848.59 seconds. The existing plot-layout warning
+  and nonfatal OMPL cleanup diagnostics were visible. Exact outputs are
+  `/tmp/v48_flow_study_source_regression.{stdout,stderr,exit}`.
+- All 51 registered calibration shards and 17 registered field shards
+  completed before the remaining primary trajectories. The independent
+  read-only retained calibration audit exited 0 at 19:01 PST. It rebuilt
+  306 triplets from 918 genuine attempts and recorded 247 converged and
+  59 stopping-event-sensitive groups. The SHA-256 of `refinement.json` was
+  `db77ee6894ed3a39795c4c7f4b9701af3ba96a87103898534e9505690c2e6498`.
+  The separate live field precheck covered 24,786 rows in 17 cases.
+- Isolated source checkpoint `faa90fbd6a4cab658772af233f71bbe6570b8116`
+  adds bounded parallelism only for independent trajectory replay.
+  Six workers replayed the committed V4.5 smoke at stride one in about
+  five minutes, with exit 0 at 19:15:15 PST. The 585-byte verifier output
+  matched the prior serial output exactly. Its SHA-256 was
+  `f1336da1a97fa3adafde2a165926d9b95604c6eb6ca4ef3bd048fcc529882126`.
+  The original smoke package and its receipt were preserved.
+- At 19:21 PST the read-only primary replay precheck exited 0 against
+  the first 18 completed registered primary shards. It checked raw
+  geometry at each of 1,077,563 accepted states and verified 1,076,699
+  step records over 864 attempts. These attempts had 439 successes and
+  425 timeouts. The checked shard inventory SHA-256 was
+  `7e304b4b8a1fa3f1149256bc245dc0d85d7a199d3c0006f708a143af4644453a`.
+  These are the precheck denominators. Full package acceptance still
+  requires the complete independent study replay and browser review.
+- The isolated replay source passed 123 scoped tests and its Ruff,
+  format and strict typing gate. An independent certified-arm fixture
+  confirmed exact ordered serial and spawned summaries and rejection of
+  mutated intermediate state, missing/extra attempts, and a nonempty
+  shard declared empty.
+- The first full replay-source regression in the restricted worktree
+  exited 1 with 1,975 passes and three V4.2B lint wrapper failures. Ruff
+  could not create its worktree cache and mypy reported an internal
+  error with the default cache. The same three tests passed after
+  directing both caches to writable host-local paths. The full retest
+  with writable caches uses `/tmp/v48_flow_parallel_regression_v2.{stdout,stderr,exit}`.
+- The full regression rerun on the unchanged replay source with writable
+  caches exited 0. It passed 1,978 tests with one existing plot-layout
+  warning in 1,841.87 seconds. The output is retained under
+  `/tmp/v48_flow_parallel_regression_v2.{stdout,stderr,exit}`.
+- All 51 primary shards were finalized by 19:42 PST. At 19:48 PST the
+  frozen selector recorded zero adaptive successors over all 2,754 primary
+  attempts. All 306 registered adaptive partitions are present, each with
+  zero attempts, and the retained adaptive report carries that exact
+  inventory. The 612 fixed finer-step attempts are accounted for separately.
+- The 71 registered view shards were all present by 20:05 PST. A real
+  browser opened the canonical 17-case index and `span_j1_145_j2_095`.
+  The shared U/Q/X trajectory panels and three-arm legend were visible.
+  The raw common-scale vector field and direction-only field displayed
+  separate captions and different magnitudes. The refinement section
+  displayed `event_sensitive` classifications. Selecting
+  `8,24|phi_q|q_euclidean` exposed three fields and nine successful
+  retained runs across the three arms. The same start with
+  `phi_x|q_euclidean` exposed nine distinct retained timeout IDs.
+  The selections were made in the stored-record selector over loopback.
+
+## V4.5 registered writer finalized — 2026-12-09 20:10 PST
+
+- Generation source `37642a718b9d5b273cfa9e71009d7ecc8a2d4fb5`
+  exited 0. The manifest inventory digest is
+  `a7c322d4fdfc679260b9b788192851bea34a41be010c0a0b1c3891c0f6b436e9`.
+  The registered counts are 24,786 fields, 2,754 primary attempts,
+  612 fixed finer-step attempts, and zero adaptive descendants.
+- Replay source `8c9883da2bd79c8665faa9ca5d37e54135c7e344` is on the
+  mission branch. Run the complete independent check with
+  `/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_5_potential_flow.py --scope study --verify --verify-workers 6`.
+  The exact outputs are `/tmp/v48_flow_study_verified.{json,stderr,exit}`.
+  The stage remains in progress until the full read-only check and
+  evidence retention are complete.
