@@ -712,3 +712,30 @@ do not put a package's own eventual commit hash into its self-hashed files.
   clean checkpoint. The expected primary matrix has 5,832 retained
   field rows and 648 trajectory attempts. The separate read-only verifier
   and portable view check follow the generator.
+
+## V4.5 smoke generation and rank-replay repair — 2026-12-09 17:09 PST
+
+- `/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_5_potential_flow.py --scope smoke`
+  generated 5,832 field rows and 648 primary trajectories with exit 0.
+  Generation revision `0fcff0d787e821c29353f4f89528a79730f1ee0f` was
+  clean and pushed. The files digest is
+  `df5644dc692717116db82bd5b7ed22b21ba71588d818dc8d7879305e53bcc027`.
+  The producer reported 326 convergences and 322 timeouts.
+- The first read-only `--scope smoke --verify` exited 1 on field
+  `3cbaeedbb8a5387e5b484e58` in `span_j1_095_j2_095`. Its Q-to-X
+  singular minimum changed from the retained `2.065059322098435e-12`
+  to `2.0650478836225266e-12` under replay. This changed the computed
+  condition number by about 5.5 parts per million. Both spectra selected
+  full rank at the inherited cutoff and near-singular physical status.
+- The independent audit verifies ordered retained singular values
+  against the fresh SVD of each retained Jacobian, requires identical
+  cutoff-selected rank, and verifies the condition number against the
+  retained spectrum. Live geometry checks still independently enforce
+  shape, rank, rank policy, and the inherited near-singular class.
+  The producer, retained fields and trajectories, scientific thresholds,
+  and recorded files digest remain unchanged.
+- The focused verifier passed 13 tests, including the actual retained
+  Q-to-X matrix and condition mutation. All 5,832 retained fields passed
+  a read-only algebra check. The full quality script passed 28 formatted
+  files and strict mypy over 13 modules. Repeat the entire independent
+  smoke replay before committing the original evidence.

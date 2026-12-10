@@ -463,10 +463,19 @@ def _rank_report(
     tolerance = _finite_float(report.get("tolerance"), f"{label} tolerance")
     if tolerance < 0.0:
         raise V4_5PotentialFlowArtifactError(f"{label} tolerance is negative")
-    singular = np.linalg.svd(matrix, compute_uv=False)
-    _close(report.get("singular_values"), singular, f"{label} singular values")
-    rank = int(np.count_nonzero(singular > tolerance))
     required = min(matrix.shape)
+    singular = np.linalg.svd(matrix, compute_uv=False)
+    retained_singular = _vector(
+        report.get("singular_values"),
+        f"{label} retained singular values",
+        size=required,
+    )
+    if np.any(retained_singular < 0.0) or np.any(np.diff(retained_singular) > 0.0):
+        raise V4_5PotentialFlowArtifactError(f"{label} singular values are unordered")
+    _close(retained_singular, singular, f"{label} singular values")
+    rank = int(np.count_nonzero(singular > tolerance))
+    if int(np.count_nonzero(retained_singular > tolerance)) != rank:
+        raise V4_5PotentialFlowArtifactError(f"{label} retained rank mismatch")
     if type(report.get("rank")) is not int or int(report["rank"]) != rank:
         raise V4_5PotentialFlowArtifactError(f"{label} rank mismatch")
     if (
@@ -478,12 +487,21 @@ def _rank_report(
         rank == required
     ):
         raise V4_5PotentialFlowArtifactError(f"{label} full-rank decision mismatch")
-    condition = (
-        None
-        if singular.size == 0 or float(singular[-1]) <= tolerance
-        else float(singular[0] / singular[-1])
-    )
-    _optional_close(report.get("condition_number"), condition, f"{label} condition")
+    # The ratio amplifies last-bit SVD differences at near-singular states.
+    # Verify its value against the authenticated retained singular values.
+    if rank < required:
+        if report.get("condition_number") is not None:
+            raise V4_5PotentialFlowArtifactError(
+                f"{label} condition must be unavailable"
+            )
+    else:
+        condition = _finite_float(report.get("condition_number"), f"{label} condition")
+        _close(
+            condition,
+            float(retained_singular[0] / retained_singular[-1]),
+            f"{label} condition",
+            atol=0.0,
+        )
     return report
 
 

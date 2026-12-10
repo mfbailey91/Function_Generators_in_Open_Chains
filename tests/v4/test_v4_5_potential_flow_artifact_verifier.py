@@ -259,6 +259,36 @@ def test_field_replay_rejects_target_gradient_and_swapped_grid_ids() -> None:
         )
 
 
+def test_near_singular_field_condition_is_bound_to_retained_singulars() -> None:
+    # This Q-to-X matrix and report occur in the first registered smoke case.
+    matrix = np.array(
+        [
+            [1.4498121584365076, 0.7249060792166635],
+            [1.3776954326881086, 0.6888477163457278],
+        ]
+    )
+    retained = {
+        "shape": [2, 2],
+        "rank": 2,
+        "required_full_rank": 2,
+        "full_rank": True,
+        "tolerance": 9.930136612989092e-16,
+        "singular_values": [2.23606797749979, 2.065059322098435e-12],
+        "condition_number": 1082810529252.7782,
+    }
+    assert audit._rank_report(retained, matrix, "Q-to-X rank") == retained
+    altered = {**retained, "condition_number": 1082816527032.4183}
+    with pytest.raises(
+        audit.V4_5PotentialFlowArtifactError, match="condition mismatch"
+    ):
+        audit._rank_report(altered, matrix, "Q-to-X rank")
+    reduced = {**retained, "singular_values": [2.23606797749979, 0.0]}
+    with pytest.raises(
+        audit.V4_5PotentialFlowArtifactError, match="singular values mismatch"
+    ):
+        audit._rank_report(reduced, matrix, "Q-to-X rank")
+
+
 def test_trajectory_replay_rejects_edited_target_and_endpoint() -> None:
     spec, records = _result_records()
     verified = audit.verify_potential_flow_trajectory_records(
