@@ -34,6 +34,7 @@ from inequality_mechanisms.experiments.v4.population_campaign import (
     _INTERRUPT_AFTER_EMISSIONS,
     _PILOT_INTERRUPTION_REPORT,
     _tree_inventory,
+    verify_completed_population_resources,
 )
 from inequality_mechanisms.experiments.v4.population_campaign_calibration import (
     compare_calibration_observations,
@@ -51,6 +52,7 @@ from inequality_mechanisms.experiments.v4.population_campaign_design import (
 )
 from inequality_mechanisms.experiments.v4.population_campaign_runtime import (
     PopulationCampaign,
+    PopulationCampaignError,
     read_population_json,
 )
 from inequality_mechanisms.experiments.v4.population_evaluation import (
@@ -303,6 +305,12 @@ def verify_v4_7_population_campaign(campaign: PopulationCampaign) -> dict[str, A
     started = time.process_time()
     manifest = read_population_json(campaign.root / "manifest.json")
     expected_files = _tree_inventory(campaign.root, hash_contents=True)
+    try:
+        verify_completed_population_resources(campaign, manifest)
+    except PopulationCampaignError as exc:
+        raise PopulationCampaignAuditError(str(exc)) from exc
+    total_wall = float(manifest["total_wall_seconds"])
+    peak_rss = int(manifest["peak_rss_bytes"])
     if (
         manifest["schema_version"] != "v4.7.population_campaign_manifest.v1"
         or manifest["package_status"] != "complete"
@@ -422,6 +430,8 @@ def verify_v4_7_population_campaign(campaign: PopulationCampaign) -> dict[str, A
         "status": "verified",
         "files_digest": manifest["files_digest"],
         "source_revision": campaign.source_revision,
+        "generation_wall_seconds": total_wall,
+        "generation_peak_rss_bytes": peak_rss,
         "predecessor_gate_sha256": {
             "heldout": heldout_gate["sha256"],
             "heldout_refinement": refinement_gate["sha256"],

@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import fcntl
+import math
 import os
 import stat
 import time
 import uuid
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -56,6 +57,7 @@ from inequality_mechanisms.experiments.v4.population_campaign_runtime import (
 )
 from inequality_mechanisms.experiments.v4.population_phase_artifact import (
     PopulationPhaseProgress,
+    _peak_rss_bytes,
 )
 from inequality_mechanisms.visualization.v4.paired_population import (
     plot_population_descriptors,
@@ -68,6 +70,22 @@ _PHASE_MANIFEST = "phase_manifest.json"
 _INTERRUPT_AFTER_EMISSIONS = 64
 _PILOT_INTERRUPTION_REPORT = "pilot_interruption.json"
 _RESOURCE_LOG_LIMIT = 8 * 1024**2
+_RESOURCE_EVENT_FIELDS = {
+    "schema_version",
+    "campaign_id",
+    "source_revision",
+    "run_id",
+    "run_state",
+    "event",
+    "total_cpu_seconds",
+    "total_wall_seconds",
+    "peak_rss_bytes",
+    "phase",
+}
+_RESOURCE_START_FIELDS = _RESOURCE_EVENT_FIELDS | {
+    "run_base_cpu_seconds",
+    "run_authorized_cpu_seconds",
+}
 
 
 def _tree_inventory(root: Path, *, hash_contents: bool) -> list[dict[str, Any]]:
@@ -108,12 +126,43 @@ class UnknownPopulationCpuUsage(PopulationCampaignError):
         self.last_known_remaining_cpu_seconds = last_known_remaining_cpu_seconds
 
 
+@dataclass(frozen=True, slots=True)
+class PopulationResourceHistory:
+    """Authenticated cumulative resource state at one journal boundary."""
+
+    total_cpu_seconds: float
+    total_wall_seconds: float
+    peak_rss_bytes: int
+    active_run_id: str | None
+    terminal_state: str | None
+    terminal_event: str | None
+    event_count: int
+
+
 def _valid_resource_run_id(value: Any) -> bool:
     return (
         isinstance(value, str)
         and len(value) == 32
         and all(character in "0123456789abcdef" for character in value)
     )
+
+
+def _finite_nonnegative(value: Any, *, label: str) -> float:
+    if isinstance(value, bool) or type(value) not in (int, float):
+        raise PopulationCampaignError(
+            f"resource {label} must be finite and nonnegative"
+        )
+    try:
+        normalized = float(value)
+    except OverflowError as exc:
+        raise PopulationCampaignError(
+            f"resource {label} must be finite and nonnegative"
+        ) from exc
+    if not math.isfinite(normalized) or normalized < 0.0:
+        raise PopulationCampaignError(
+            f"resource {label} must be finite and nonnegative"
+        )
+    return normalized
 
 
 def _acquire_resource_lock(path: Path) -> int:
@@ -143,35 +192,69 @@ def _acquire_resource_lock(path: Path) -> int:
 
 
 def _read_resource_history(
-    campaign: PopulationCampaign, data: bytes
-) -> tuple[float, float]:
+    campaign: PopulationCampaign,
+    data: bytes,
+    *,
+    require_completion_boundary: bool = False,
+) -> PopulationResourceHistory:
     if len(data) > _RESOURCE_LOG_LIMIT:
         raise PopulationCampaignError("resource log exceeds its limit")
     prior_cpu = float(campaign.geometry_cpu_seconds)
     prior_wall = 0.0
+    prior_rss = 0
     active_run: str | None = None
+    boundary_seen = False
+    terminal_state: str | None = None
+    terminal_event: str | None = None
+    event_count = 0
     torn = bool(data) and not data.endswith(b"\n")
     complete = data if not torn else data[: data.rfind(b"\n") + 1]
     for line in complete.splitlines():
-        event = read_json_text(line.decode())
-        if (
-            event["source_revision"] != campaign.source_revision
-            or event["campaign_id"] != CAMPAIGN_ID
-            or event["total_cpu_seconds"] < prior_cpu
-            or event["total_wall_seconds"] < prior_wall
-        ):
-            raise PopulationCampaignError("resource log identity or usage changed")
+        try:
+            event = read_json_text(line.decode())
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise PopulationCampaignError(
+                "resource journal contains invalid JSON"
+            ) from exc
+        if not isinstance(event, Mapping):
+            raise PopulationCampaignError("resource journal event must be an object")
         state = event.get("run_state")
+        expected_fields = (
+            _RESOURCE_START_FIELDS if state == "started" else _RESOURCE_EVENT_FIELDS
+        )
+        if (
+            set(event) != expected_fields
+            or event.get("schema_version") != "v4.7.population_resource_checkpoint.v1"
+            or event.get("source_revision") != campaign.source_revision
+            or event.get("campaign_id") != CAMPAIGN_ID
+            or not isinstance(event.get("event"), str)
+            or not event["event"]
+            or (
+                event.get("phase") is not None
+                and not isinstance(event.get("phase"), Mapping)
+            )
+        ):
+            raise PopulationCampaignError(
+                "resource journal schema, identity, or event changed"
+            )
+        cpu = _finite_nonnegative(event.get("total_cpu_seconds"), label="CPU seconds")
+        wall = _finite_nonnegative(
+            event.get("total_wall_seconds"), label="wall seconds"
+        )
+        rss_value = event.get("peak_rss_bytes")
+        if isinstance(rss_value, bool) or type(rss_value) is not int or rss_value < 0:
+            raise PopulationCampaignError(
+                "resource peak RSS must be a nonnegative integer"
+            )
+        if cpu < prior_cpu or wall < prior_wall or rss_value < prior_rss:
+            raise PopulationCampaignError("resource journal usage regressed")
         run_id = event.get("run_id")
-        if state is None and run_id is None:
-            if active_run is not None:
-                raise PopulationCampaignError(
-                    "legacy resource event entered an active run"
-                )
-        elif state == "started":
+        if state == "started":
             if (
                 active_run is not None
                 or not _valid_resource_run_id(run_id)
+                or event.get("event") != "run_started"
+                or event.get("phase") is not None
                 or event.get("run_base_cpu_seconds") != prior_cpu
                 or event.get("run_authorized_cpu_seconds")
                 != max(
@@ -181,18 +264,49 @@ def _read_resource_history(
             ):
                 raise PopulationCampaignError("resource run start identity changed")
             active_run = run_id
+            boundary_seen = False
         elif state in {"active", "completion_boundary", "settled"}:
             if run_id != active_run or not _valid_resource_run_id(run_id):
                 raise PopulationCampaignError(
                     "resource event is outside its active run"
                 )
+            if state == "completion_boundary":
+                if (
+                    boundary_seen
+                    or event.get("event") != "run_completion_boundary"
+                    or event.get("phase") is not None
+                ):
+                    raise PopulationCampaignError(
+                        "resource completion boundary changed"
+                    )
+                boundary_seen = True
             if state == "settled":
+                if event.get("phase") is not None:
+                    raise PopulationCampaignError(
+                        "settled resource event retains a phase snapshot"
+                    )
                 active_run = None
+                boundary_seen = False
         else:
             raise PopulationCampaignError("resource run state changed")
-        prior_cpu = float(event["total_cpu_seconds"])
-        prior_wall = float(event["total_wall_seconds"])
-    if torn or active_run is not None:
+        prior_cpu = cpu
+        prior_wall = wall
+        prior_rss = rss_value
+        terminal_state = str(state)
+        terminal_event = str(event["event"])
+        event_count += 1
+    completed = (
+        not torn
+        and active_run is not None
+        and terminal_state == "completion_boundary"
+        and terminal_event == "run_completion_boundary"
+    )
+    if require_completion_boundary:
+        if not completed:
+            raise PopulationCampaignError(
+                "completed campaign lacks a terminal resource completion boundary"
+            )
+    elif torn or active_run is not None:
         remaining = max(
             0.0,
             float(campaign.design["max_cpu_seconds"]) - prior_cpu,
@@ -207,7 +321,90 @@ def _read_resource_history(
                 else "prior process ended without a durable CPU settlement"
             ),
         )
-    return prior_cpu, prior_wall
+    return PopulationResourceHistory(
+        total_cpu_seconds=prior_cpu,
+        total_wall_seconds=prior_wall,
+        peak_rss_bytes=prior_rss,
+        active_run_id=active_run,
+        terminal_state=terminal_state,
+        terminal_event=terminal_event,
+        event_count=event_count,
+    )
+
+
+def read_population_resource_history(
+    campaign: PopulationCampaign, *, require_completion_boundary: bool
+) -> PopulationResourceHistory:
+    """Read one bounded journal without acquiring or changing its writer lock."""
+    path = campaign.root / _RESOURCE_LOG
+    if path.resolve() != path or path.is_symlink() or not path.is_file():
+        raise PopulationCampaignError("resource log must be a regular exact-path file")
+    with path.open("rb") as stream:
+        data = stream.read(_RESOURCE_LOG_LIMIT + 1)
+    return _read_resource_history(
+        campaign,
+        data,
+        require_completion_boundary=require_completion_boundary,
+    )
+
+
+def verify_completed_population_resources(
+    campaign: PopulationCampaign, manifest: Mapping[str, Any]
+) -> PopulationResourceHistory:
+    """Bind a complete manifest to its terminal append-only resource record."""
+    history = read_population_resource_history(
+        campaign, require_completion_boundary=True
+    )
+    boundary = manifest.get("resource_completion_boundary")
+    total_cpu = _finite_nonnegative(
+        manifest.get("total_cpu_seconds"), label="manifest CPU seconds"
+    )
+    total_wall = _finite_nonnegative(
+        manifest.get("total_wall_seconds"), label="manifest wall seconds"
+    )
+    peak_rss = manifest.get("peak_rss_bytes")
+    if (
+        manifest.get("source_revision") != campaign.source_revision
+        or not isinstance(boundary, Mapping)
+        or set(boundary)
+        != {
+            "run_id",
+            "event",
+            "total_cpu_seconds",
+            "total_wall_seconds",
+            "peak_rss_bytes",
+        }
+    ):
+        raise PopulationCampaignError(
+            "population resource boundary or terminal totals changed"
+        )
+    boundary_cpu = _finite_nonnegative(
+        boundary.get("total_cpu_seconds"), label="boundary CPU seconds"
+    )
+    boundary_wall = _finite_nonnegative(
+        boundary.get("total_wall_seconds"), label="boundary wall seconds"
+    )
+    boundary_rss = boundary.get("peak_rss_bytes")
+    if (
+        boundary.get("run_id") != history.active_run_id
+        or boundary.get("event") != "run_completion_boundary"
+        or boundary_cpu != history.total_cpu_seconds
+        or boundary_wall != history.total_wall_seconds
+        or isinstance(boundary_rss, bool)
+        or type(boundary_rss) is not int
+        or boundary_rss != history.peak_rss_bytes
+        or total_cpu < history.total_cpu_seconds
+        or total_wall < history.total_wall_seconds
+        or isinstance(peak_rss, bool)
+        or type(peak_rss) is not int
+        or peak_rss < history.peak_rss_bytes
+        or peak_rss
+        > int(campaign.ram_capacity_bytes * float(campaign.design["max_ram_fraction"]))
+    ):
+        raise PopulationCampaignError(
+            "population resource boundary or terminal totals changed"
+        )
+    return history
 
 
 class _Budget:
@@ -226,9 +423,13 @@ class _Budget:
                 raise AssertionError("resource lock descriptor was not retained")
             with os.fdopen(os.dup(descriptor), "rb") as stream:
                 data = stream.read(_RESOURCE_LOG_LIMIT + 1)
-            self.prior_cpu, self.prior_wall = _read_resource_history(campaign, data)
+            history = _read_resource_history(campaign, data)
+            self.prior_cpu = history.total_cpu_seconds
+            self.prior_wall = history.total_wall_seconds
+            self.prior_peak_rss = history.peak_rss_bytes
             self.run_id = uuid.uuid4().hex
             self._settled = False
+            self._completion_boundary: dict[str, Any] | None = None
             self._append(
                 "run_started",
                 run_state="started",
@@ -249,6 +450,22 @@ class _Budget:
         return self.prior_cpu + time.process_time() - self._start_cpu
 
     @property
+    def wall_seconds(self) -> float:
+        return self.prior_wall + time.monotonic() - self._start_wall
+
+    @property
+    def peak_rss_bytes(self) -> int:
+        return max(self.prior_peak_rss, _peak_rss_bytes())
+
+    @property
+    def completion_boundary_record(self) -> Mapping[str, Any]:
+        if self._completion_boundary is None:
+            raise PopulationCampaignError(
+                "campaign finalization lacks its resource completion boundary"
+            )
+        return dict(self._completion_boundary)
+
+    @property
     def artifact_bytes(self) -> int:
         return sum(
             item["byte_count"]
@@ -267,7 +484,7 @@ class _Budget:
         run_state: str,
         snapshot: Mapping[str, Any] | None = None,
         extra: Mapping[str, Any] | None = None,
-    ) -> None:
+    ) -> dict[str, Any]:
         manifest = self.campaign.root / "manifest.json"
         if manifest.exists() or manifest.is_symlink():
             raise PopulationCampaignError(
@@ -281,7 +498,8 @@ class _Budget:
             "run_state": run_state,
             "event": event,
             "total_cpu_seconds": self.cpu_seconds,
-            "total_wall_seconds": self.prior_wall + time.monotonic() - self._start_wall,
+            "total_wall_seconds": self.wall_seconds,
+            "peak_rss_bytes": self.peak_rss_bytes,
             "phase": None if snapshot is None else dict(snapshot),
         }
         if extra is not None:
@@ -298,6 +516,7 @@ class _Budget:
             stream.write(record)
             stream.flush()
             os.fsync(stream.fileno())
+        return report
 
     def _release_resource_lock(self) -> None:
         descriptor = self._resource_lock_descriptor
@@ -317,7 +536,11 @@ class _Budget:
     def completion_boundary(self) -> None:
         if self._settled:
             raise PopulationCampaignError("settled resource run cannot complete")
-        self._append("run_completion_boundary", run_state="completion_boundary")
+        if self._completion_boundary is not None:
+            raise PopulationCampaignError("resource completion boundary already exists")
+        self._completion_boundary = self._append(
+            "run_completion_boundary", run_state="completion_boundary"
+        )
 
     def settle(self, event: str) -> None:
         if self._settled:
@@ -701,6 +924,14 @@ def _finalize_campaign(
     interrupted = stopped()
     if interrupted is not None:
         return interrupted
+    boundary = budget.completion_boundary_record
+    boundary_summary = {
+        "run_id": boundary["run_id"],
+        "event": boundary["event"],
+        "total_cpu_seconds": boundary["total_cpu_seconds"],
+        "total_wall_seconds": boundary["total_wall_seconds"],
+        "peak_rss_bytes": boundary["peak_rss_bytes"],
+    }
     manifest = {
         "schema_version": "v4.7.population_campaign_manifest.v1",
         "package_status": "complete",
@@ -711,14 +942,29 @@ def _finalize_campaign(
         "n_files": len(files),
         "files": files,
         "files_digest": inventory_digest(files),
+        "resource_completion_boundary": boundary_summary,
         "total_cpu_seconds": budget.cpu_seconds,
+        "total_wall_seconds": budget.wall_seconds,
+        "peak_rss_bytes": budget.peak_rss_bytes,
         "artifact_bytes": sum(row["byte_count"] for row in files),
     }
+    if (
+        manifest["total_cpu_seconds"] < boundary_summary["total_cpu_seconds"]
+        or manifest["total_wall_seconds"] < boundary_summary["total_wall_seconds"]
+        or manifest["peak_rss_bytes"] < boundary_summary["peak_rss_bytes"]
+    ):
+        raise PopulationCampaignError(
+            "campaign resource totals precede their completion boundary"
+        )
     manifest_payload = (strict_json(manifest) + "\n").encode()
-    if manifest["total_cpu_seconds"] >= float(
-        campaign.design["max_cpu_seconds"]
-    ) or manifest["artifact_bytes"] + len(manifest_payload) > int(
-        campaign.design["max_artifact_bytes"]
+    max_rss_bytes = int(
+        campaign.ram_capacity_bytes * float(campaign.design["max_ram_fraction"])
+    )
+    if (
+        manifest["total_cpu_seconds"] >= float(campaign.design["max_cpu_seconds"])
+        or manifest["artifact_bytes"] + len(manifest_payload)
+        > int(campaign.design["max_artifact_bytes"])
+        or manifest["peak_rss_bytes"] > max_rss_bytes
     ):
         budget.checkpoint("campaign_finalize_resources_exhausted")
         return {
