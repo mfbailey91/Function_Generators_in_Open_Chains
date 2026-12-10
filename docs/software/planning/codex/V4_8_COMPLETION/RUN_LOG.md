@@ -1332,3 +1332,41 @@ all 221 tests in 350.71 seconds. Exact host-local outputs are
   Retain actual attempt counts, typed failures, paired denominators,
   independent verification, and browser observations before accepting
   V4-605 through V4-609.
+
+## V4.6 finalized generation checkpoint — 2026-12-10 09:16 PST
+
+- The registered production command began at `2026-12-09T23:15:53-0800`
+  on `4431f5c9aab23bff6bd23c3a1a958fe5899fbb5b` and exited 0 at
+  `2026-12-10T09:16:18-0800`. The sealed package at
+  `results/v4_review/v4_6_integrated_application_study` contains 2,176
+  case/task units, 6,528 arm/task envelopes, 45,696 native policy cells,
+  and 8,928 supplementary OMPL attempts. Its files digest is
+  `7c61afc4a604fd3653e6cc414b524a059ce439caff1539eba72abc796458c179`.
+  The independent inventory check authenticated all 1,192 files including
+  the manifest, for 6,024,769,381 retained bytes. The generator error log
+  is empty. Exact logs are `/tmp/v48_v46_study_generation.*`.
+- All 17 cases, 374 native blocks, and 34 joined files were sealed. Two
+  independent summary implementations agreed on the 1,088 paired rows per
+  bank, and the final package summaries match that readback. Every OMPL
+  request matched its frozen worker and seed. The actual demonstration
+  returned 8,776 successes and 152 FMT unsolved outcomes. The 358,175 states
+  on successful paths remained in the shared Q box, with maximum terminal
+  Q residual `1.19046e-10` against the inherited `1e-9` tolerance.
+- The retained index links to all 374 inspector pages across 34 case/bank
+  groups. A read-only check authenticated all 751 view files and their
+  bindings to the native source shards. The largest view payload is
+  3,791,987 bytes against a 4,250,000-byte member ceiling. In the browser,
+  both banks exposed all three arms, typed boundary exits and timeouts, and
+  linked Dijkstra, A*, and direct planning IDs. The `application_058`
+  witness matched across two distinct cases with case-specific trial and
+  planning IDs. Both true-scale and normalized plots showed complete
+  signed axis labels and the arm legend at 1280×720.
+- The whole-repository regression from the exact generation checkpoint
+  passed 2,060 tests in 2,194.78 seconds. It retained the existing V4.2D
+  plot-layout warning. Logs are `/tmp/v48_v46_study_full_regression.*`.
+- The six-worker independent numerical replay began at
+  `2026-12-10T09:16:33-0800` from the generation revision. Its status and
+  exact eventual result are in `/tmp/v48_v46_study_verified.*`.
+  `/tmp/v48_v46_study_publication_plan.json` has the independently
+  hash-checked publication batches. Study acceptance and evidence commits
+  follow the full replay. Human review remains pending.
