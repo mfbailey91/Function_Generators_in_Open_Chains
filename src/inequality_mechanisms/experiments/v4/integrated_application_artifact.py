@@ -1118,7 +1118,9 @@ def iter_integrated_application_trial_summaries(
 ) -> Iterator[tuple[str, dict[str, Any]]]:
     """Stream join-sufficient records and their canonical raw shard locations."""
     for shard in _raw_shards(bank, scope=scope):
-        for record in _iter_trial_summaries(package_root / shard.relative_path):
+        for record in _iter_trial_summaries(
+            package_root / shard.relative_path, compact_flow=scope == "study"
+        ):
             yield shard.relative_path, record
 
 
@@ -1982,6 +1984,7 @@ __all__ = [
     "integrated_application_campaign_inputs",
     "integrated_application_task_bank",
     "iter_integrated_application_envelopes",
+    "iter_integrated_application_trial_summaries",
     "iter_integrated_application_joined_rows",
     "iter_integrated_application_trials",
     "iter_integrated_ompl_records",
