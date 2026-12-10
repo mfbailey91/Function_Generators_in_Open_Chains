@@ -199,7 +199,10 @@ def _read_resource_history(
 ) -> PopulationResourceHistory:
     if len(data) > _RESOURCE_LOG_LIMIT:
         raise PopulationCampaignError("resource log exceeds its limit")
-    prior_cpu = float(campaign.geometry_cpu_seconds)
+    prior_attempt = campaign.prior_attempt_total_cpu_seconds
+    prior_cpu = float(
+        campaign.geometry_cpu_seconds if prior_attempt is None else prior_attempt
+    )
     prior_wall = 0.0
     prior_rss = 0
     active_run: str | None = None

@@ -28,7 +28,7 @@ from inequality_mechanisms.experiments.v4.paired_population_matrix import (
 )
 
 CAMPAIGN_ID = "v4.7_paired_population_v1"
-POPULATION_RESULT_ROOT = "results/v4_review/v4_7_paired_population"
+POPULATION_RESULT_ROOT = "results/v4_review/v4_7_paired_population_corrective"
 NUMERICAL_COLUMNS = ("planning", "tracking", "flow")
 ALL_COLUMNS = ("planning", "tracking", "force", "flow")
 _GRIDS = (33, 65, 129, 257)

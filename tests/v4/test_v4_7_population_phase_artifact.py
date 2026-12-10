@@ -80,6 +80,31 @@ def _limits() -> PopulationPhaseLimits:
     )
 
 
+def test_streamed_zip_checks_bytes_after_a_metadata_only_change(tmp_path: Path) -> None:
+    archive_path = tmp_path / "cell.zip"
+    data = b"exact retained archive bytes"
+    with zipfile.ZipFile(archive_path, "x") as archive:
+        archive.writestr(population_phase_artifact._zip_info("sample.bin"), data)
+    inventory = population_phase_artifact._safe_zip_inventory(archive_path, limit=4096)
+    source = population_phase_artifact._ZipMemberSource(
+        "sample.bin", inventory, inventory.members[0]
+    )
+    original = archive_path.stat()
+    archive_path.chmod(0o600 if original.st_mode & 0o044 else 0o644)
+    assert archive_path.stat().st_ctime_ns != original.st_ctime_ns
+    assert list(population_phase_artifact._iter_zip_source_payloads([source])) == [
+        ("sample.bin", data)
+    ]
+
+    raw = archive_path.read_bytes()
+    with archive_path.open("r+b") as stream:
+        stream.seek(raw.index(data))
+        stream.write(b"E")
+    os.utime(archive_path, ns=(original.st_atime_ns, original.st_mtime_ns))
+    with pytest.raises(PopulationPhaseError, match="archive changed after inventory"):
+        list(population_phase_artifact._iter_zip_source_payloads([source]))
+
+
 def _outcome(cell: PopulationCell) -> dict[str, Any]:
     return {
         "schema_version": CELL_OUTCOME_SCHEMA,

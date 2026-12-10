@@ -7,10 +7,11 @@ import math
 import os
 import platform
 import re
+import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,7 @@ from inequality_mechanisms.audits.v4_production_guard import (
     ProductionIdentity,
     preflight_fresh_generation,
     preflight_incomplete_campaign,
+    sha256_file,
 )
 from inequality_mechanisms.experiments.v4.integrated_evaluation_config import (
     load_integrated_evaluation,
@@ -67,6 +69,8 @@ from inequality_mechanisms.experiments.v4.population_phase_artifact import (
 
 _PROGRESS = Path("docs/software/planning/codex/V4_8_COMPLETION/progress.json")
 _CAMPAIGN = "campaign_identity.json"
+_ORIGINAL_ATTEMPT_ROOT = Path("results/v4_review/v4_7_paired_population")
+_ORIGINAL_ATTEMPT_COMMIT = "7fd04012e1213ed7f36abc256e97c0b3f79c4d0c"
 _PHASE_MANIFEST = "phase_manifest.json"
 _METADATA_LIMIT = 16 * 1024**2
 _HEX_REVISION = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -147,6 +151,7 @@ class PopulationCampaign:
     allocation: PopulationAllocation
     geometry_cpu_seconds: float
     ram_capacity_bytes: int
+    prior_attempt_total_cpu_seconds: float | None = None
 
     @property
     def design_digest(self) -> str:
@@ -522,6 +527,73 @@ class PopulationCampaign:
         )
 
 
+def _retained_attempt_charge(
+    repo: Path, campaign: PopulationCampaign
+) -> dict[str, Any]:
+    """Authenticate the retired attempt and carry its settled CPU forward."""
+    from inequality_mechanisms.experiments.v4.population_campaign import (
+        read_population_resource_history,
+    )
+
+    original_root = repo / _ORIGINAL_ATTEMPT_ROOT
+    git = ["git", "-C", str(repo)]
+    tree = subprocess.check_output(
+        [*git, "rev-parse", f"{_ORIGINAL_ATTEMPT_COMMIT}:{_ORIGINAL_ATTEMPT_ROOT}"],
+        text=True,
+    ).strip()
+    current_tree = subprocess.check_output(
+        [*git, "rev-parse", f"HEAD:{_ORIGINAL_ATTEMPT_ROOT}"], text=True
+    ).strip()
+    status = subprocess.check_output(
+        [
+            *git,
+            "status",
+            "--porcelain",
+            "--untracked-files=all",
+            "--ignored=matching",
+            "--",
+            str(_ORIGINAL_ATTEMPT_ROOT),
+        ]
+    )
+    if tree != current_tree or status or original_root.resolve() != original_root:
+        raise PopulationCampaignError("retired population attempt has changed")
+    original = read_population_json(original_root / _CAMPAIGN)
+    source = original.get("source_revision")
+    if (
+        not isinstance(source, str)
+        or _HEX_REVISION.fullmatch(source) is None
+        or original.get("design") != campaign.design
+        or original.get("design_digest") != campaign.design_digest
+        or type(original.get("geometry_cpu_seconds")) not in (int, float)
+        or original["geometry_cpu_seconds"] != campaign.geometry_cpu_seconds
+        or (original_root / "manifest.json").exists()
+    ):
+        raise PopulationCampaignError("retired attempt's frozen inputs changed")
+    previous = replace(campaign, root=original_root, source_revision=source)
+    history = read_population_resource_history(
+        previous, require_completion_boundary=False
+    )
+    if (
+        history.active_run_id is not None
+        or history.terminal_state != "settled"
+        or history.terminal_event != "run_settled_exception"
+        or history.total_cpu_seconds >= float(campaign.design["max_cpu_seconds"])
+    ):
+        raise PopulationCampaignError(
+            "retired population attempt has no available settled budget"
+        )
+    return {
+        "registered_root": _ORIGINAL_ATTEMPT_ROOT.as_posix(),
+        "source_revision": source,
+        "evidence_commit": _ORIGINAL_ATTEMPT_COMMIT,
+        "git_tree": tree,
+        "resource_journal_sha256": sha256_file(
+            original_root / "resources.jsonl", max_bytes=4 * 1024**2
+        ),
+        "total_cpu_seconds": history.total_cpu_seconds,
+    }
+
+
 def open_population_campaign(
     repo_root: Path,
     *,
@@ -549,6 +621,7 @@ def open_population_campaign(
     environment = _environment()
     ram_bytes = _capacity_bytes()
     schema = "v4.7.population_campaign_identity.v1"
+    record: dict[str, Any] | None = None
     if resume or read_only:
         path = root / _CAMPAIGN
         record = read_population_json(path)
@@ -563,6 +636,7 @@ def open_population_campaign(
                 "environment",
                 "geometry_cpu_seconds",
                 "ram_capacity_bytes",
+                "prior_attempt",
             }
             or record["schema_version"] != schema
             or not isinstance(source_revision, str)
@@ -614,6 +688,14 @@ def open_population_campaign(
         geometry_cpu_seconds,
         ram_bytes,
     )
+    prior_attempt = _retained_attempt_charge(repo, campaign)
+    campaign = replace(
+        campaign, prior_attempt_total_cpu_seconds=prior_attempt["total_cpu_seconds"]
+    )
+    if record is not None and record["prior_attempt"] != prior_attempt:
+        raise PopulationCampaignError(
+            "retired attempt's recorded resource charge differs"
+        )
     if not resume and not read_only:
         root.mkdir()
         (root / "phases").mkdir()
@@ -628,6 +710,7 @@ def open_population_campaign(
                 "environment": environment,
                 "geometry_cpu_seconds": geometry_cpu_seconds,
                 "ram_capacity_bytes": ram_bytes,
+                "prior_attempt": prior_attempt,
             },
         )
     return campaign

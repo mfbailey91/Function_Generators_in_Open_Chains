@@ -22,6 +22,7 @@ def _resource_campaign(tmp_path: Path) -> Any:
         source_revision="1" * 40,
         design_digest="2" * 64,
         geometry_cpu_seconds=2.0,
+        prior_attempt_total_cpu_seconds=None,
         geometry={"sha256": "3" * 64},
         tasks={"sha256": "4" * 64},
         ram_capacity_bytes=8 * 1024**3,
@@ -38,6 +39,17 @@ def _resource_records(tmp_path: Path) -> list[dict[str, Any]]:
         json.loads(line)
         for line in (tmp_path / "resources.jsonl").read_text().splitlines()
     ]
+
+
+def test_corrective_run_carries_the_settled_cpu_charge_once(tmp_path: Path) -> None:
+    campaign_stub = _resource_campaign(tmp_path)
+    campaign_stub.prior_attempt_total_cpu_seconds = 14.0
+    budget = campaign._Budget(campaign_stub, stop_requested=lambda: False)
+    budget.settle("fixture_settled")
+    start, settled = _resource_records(tmp_path)
+    assert start["run_base_cpu_seconds"] == 14.0
+    assert start["run_authorized_cpu_seconds"] == 86.0
+    assert settled["total_cpu_seconds"] >= 14.0
 
 
 def _write_resource_records(tmp_path: Path, records: list[dict[str, Any]]) -> None:
@@ -634,6 +646,7 @@ stub = SimpleNamespace(
     root=root,
     source_revision="1" * 40,
     geometry_cpu_seconds=2.0,
+    prior_attempt_total_cpu_seconds=None,
     design={"max_cpu_seconds": 100.0, "max_artifact_bytes": 8 * 1024**3},
 )
 try:

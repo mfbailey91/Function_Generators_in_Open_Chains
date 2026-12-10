@@ -22,6 +22,7 @@ import uuid
 import zipfile
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field
+from io import BufferedReader
 from pathlib import Path
 from typing import Any
 
@@ -229,6 +230,7 @@ class _ZipMemberDescriptor:
 class _SafeZipInventory:
     path: Path
     fingerprint: tuple[int, int, int, int, int]
+    sha256: str
     members: tuple[_ZipMemberDescriptor, ...]
 
 
@@ -369,6 +371,34 @@ def _zip_fingerprint(stat: os.stat_result) -> tuple[int, int, int, int, int]:
     return (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
 
 
+def _zip_sha256(stream: BufferedReader) -> str:
+    offset = stream.tell()
+    stream.seek(0)
+    try:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+    finally:
+        stream.seek(offset)
+
+
+def _check_zip_fingerprint(
+    stream: BufferedReader,
+    expected: tuple[int, int, int, int, int],
+    sha256: str,
+    *,
+    detail: str,
+) -> None:
+    actual = _zip_fingerprint(os.fstat(stream.fileno()))
+    if actual == expected:
+        return
+    # A filesystem may change ctime for metadata updates without changing data.
+    if (
+        actual[:-1] != expected[:-1]
+        or _zip_sha256(stream) != sha256
+        or _zip_fingerprint(os.fstat(stream.fileno())) != actual
+    ):
+        raise PopulationPhaseError(detail)
+
+
 def _zip_member_descriptor(info: zipfile.ZipInfo) -> _ZipMemberDescriptor:
     return _ZipMemberDescriptor(
         name=info.filename,
@@ -396,6 +426,9 @@ def _safe_zip_inventory(path: Path, *, limit: int) -> _SafeZipInventory:
     try:
         with path.open("rb") as stream:
             fingerprint = _zip_fingerprint(os.fstat(stream.fileno()))
+            if fingerprint[2] > limit:
+                raise PopulationPhaseError("phase archive is missing or oversized")
+            sha256 = _zip_sha256(stream)
             with zipfile.ZipFile(stream, "r") as archive:
                 for info in archive.infolist():
                     name = info.filename
@@ -421,11 +454,15 @@ def _safe_zip_inventory(path: Path, *, limit: int) -> _SafeZipInventory:
                         )
                     members.append(_zip_member_descriptor(info))
                     previous_name = name
-            if _zip_fingerprint(os.fstat(stream.fileno())) != fingerprint:
-                raise PopulationPhaseError("phase archive changed while inspected")
+            _check_zip_fingerprint(
+                stream,
+                fingerprint,
+                sha256,
+                detail="phase archive changed while inspected",
+            )
     except (OSError, zipfile.BadZipFile) as exc:
         raise PopulationPhaseError("phase archive is invalid") from exc
-    return _SafeZipInventory(path, fingerprint, tuple(members))
+    return _SafeZipInventory(path, fingerprint, sha256, tuple(members))
 
 
 def _iter_zip_source_payloads(
@@ -438,22 +475,22 @@ def _iter_zip_source_payloads(
 
     def close_active() -> None:
         nonlocal active, stream, archive
-        if archive is not None:
-            archive.close()
-        if stream is not None:
-            if (
-                active is not None
-                and _zip_fingerprint(os.fstat(stream.fileno())) != active.fingerprint
-            ):
+        try:
+            if archive is not None:
+                archive.close()
+            if stream is not None and active is not None:
+                _check_zip_fingerprint(
+                    stream,
+                    active.fingerprint,
+                    active.sha256,
+                    detail="phase archive changed while read",
+                )
+        finally:
+            if stream is not None:
                 stream.close()
-                archive = None
-                stream = None
-                active = None
-                raise PopulationPhaseError("phase archive changed while read")
-            stream.close()
-        archive = None
-        stream = None
-        active = None
+            archive = None
+            stream = None
+            active = None
 
     try:
         for source in sources:
@@ -463,11 +500,12 @@ def _iter_zip_source_payloads(
                 if path.is_symlink() or not path.is_file():
                     raise PopulationPhaseError("phase archive is missing or aliased")
                 stream = path.open("rb")
-                if (
-                    _zip_fingerprint(os.fstat(stream.fileno()))
-                    != source.inventory.fingerprint
-                ):
-                    raise PopulationPhaseError("phase archive changed after inventory")
+                _check_zip_fingerprint(
+                    stream,
+                    source.inventory.fingerprint,
+                    source.inventory.sha256,
+                    detail="phase archive changed after inventory",
+                )
                 archive = zipfile.ZipFile(stream, "r")
                 active = source.inventory
             if archive is None:
