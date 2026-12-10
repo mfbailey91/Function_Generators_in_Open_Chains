@@ -739,3 +739,23 @@ do not put a package's own eventual commit hash into its self-hashed files.
   a read-only algebra check. The full quality script passed 28 formatted
   files and strict mypy over 13 modules. Repeat the entire independent
   smoke replay before committing the original evidence.
+
+## V4.5 smoke browser outcome and study layout — 2026-12-09 17:14 PST
+
+- The repaired full smoke verifier started from committed source
+  `39c4767b4334856f24addcb3642c1c2ac311b585`. It is still running
+  against the original uncommitted smoke output.
+- A loopback browser check rendered the reported 5,832 fields and 648
+  attempts. Keyboard navigation opened the canonical view index and
+  `span_j1_095_j2_095`. The displayed U/Q/X trajectory panels shared
+  axes across arms. Choosing `8,8|phi_x|u_covariant_q_control` refreshed
+  the three canonical field and run identities and showed three timeouts.
+  The HTML, CSS, JavaScript and requested JSON chunks returned HTTP 200.
+  An optional favicon request returned 404.
+- The browser displayed clipped explanatory text embedded in both smoke
+  field plots. The prospective study layout moves those captions outside
+  the vector viewport, keeps accessible figure descriptions, and labels
+  all three mechanism colors. The four retained smoke payloads still
+  render exactly as the original smoke renderer. The focused view tests
+  passed 10 checks, and scoped Ruff and mypy passed. Inspect the study
+  layout in its actual generated report after the study runs.

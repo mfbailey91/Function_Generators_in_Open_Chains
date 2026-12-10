@@ -656,6 +656,12 @@ def test_case_html_is_inert_and_view_shard_topology_is_exact(case_payload) -> No
     assert "Common-axis U/Q/X trajectories" in page
     assert '<script id="potential-flow-catalog" type="application/json">' in page
     assert len(page.encode("utf-8")) < 5_000_000
+    study_page = viz.case_view_html(case_payload, scope="study")
+    assert 'aria-label="Mechanism legend"' in study_page
+    assert "Identity on shared Q" in study_page
+    assert "· Direction-only normalized view</figcaption>" in study_page
+    assert "shared arrow conversion</text>" not in study_page
+    assert "arrow length does not encode magnitude</text>" not in study_page
 
     config = {"smoke": {"case_ids": [CASE_ID]}}
     expected_paths = {

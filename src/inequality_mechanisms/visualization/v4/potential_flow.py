@@ -1223,7 +1223,9 @@ def _svg_xy(
     return x, y
 
 
-def vector_field_svg(view: Mapping[str, Any], *, direction_only: bool = False) -> str:
+def vector_field_svg(
+    view: Mapping[str, Any], *, direction_only: bool = False, show_caption: bool = True
+) -> str:
     """Render stored display deltas; never recompute a scientific field."""
     axes = view.get("axes")
     cells = view.get("cells")
@@ -1264,15 +1266,17 @@ def vector_field_svg(view: Mapping[str, Any], *, direction_only: bool = False) -
             f'x2="{end[0]:.4f}" y2="{end[1]:.4f}" '
             f'stroke="{color}" stroke-width="1"/>'
         )
+    caption = (
+        f'<text x="180" y="350" text-anchor="middle">'
+        f"{html.escape(str(view['coordinate']))} · {html.escape(str(label))}</text>"
+        if show_caption
+        else ""
+    )
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 360" '
         f'role="img" aria-label="{html.escape(str(label))}">'
         '<rect x="42" y="42" width="276" height="276" fill="white" '
-        'stroke="#777"/>'
-        + "".join(lines)
-        + f'<text x="180" y="350" text-anchor="middle">'
-        f"{html.escape(str(view['coordinate']))} · {html.escape(str(label))}</text>"
-        "</svg>"
+        'stroke="#777"/>' + "".join(lines) + caption + "</svg>"
     )
 
 
@@ -1498,7 +1502,7 @@ def potential_flow_view_assets() -> dict[str, str]:
     }
 
 
-def case_view_html(payload: Mapping[str, Any]) -> str:
+def case_view_html(payload: Mapping[str, Any], *, scope: str = "smoke") -> str:
     """Render a bounded offline case page bound to three stored JSON chunks."""
     if payload.get("schema_version") != CASE_VIEW_SCHEMA:
         raise PotentialFlowVisualizationError("case view schema changed")
@@ -1551,6 +1555,39 @@ def case_view_html(payload: Mapping[str, Any]) -> str:
     trajectory = next(iter(trajectory_views.values()), None)
     if field is None or status is None:
         raise PotentialFlowVisualizationError("case view lacks field/status views")
+    if scope not in {"smoke", "study"}:
+        raise PotentialFlowVisualizationError("case view scope changed")
+    study_layout = scope == "study"
+    legend = ""
+    field_coordinate = ""
+    if study_layout:
+        labels = {
+            "fourbar": "Four-bar",
+            "span_matched_gearbox": "Span-matched gearbox",
+            "identity_on_shared_q": "Identity on shared Q",
+        }
+        legend = (
+            '<p aria-label="Mechanism legend">'
+            + " &nbsp; ".join(
+                f'<span style="color:{_MECHANISM_COLORS[arm]}" '
+                f'aria-hidden="true">●</span> {label}'
+                for arm, label in labels.items()
+            )
+            + "</p>\n"
+        )
+        field_coordinate = f"{html.escape(str(field['coordinate']))} · "
+    true_scale_panel = (
+        f"<figure>{vector_field_svg(field, show_caption=not study_layout)}"
+        f"<figcaption>{field_coordinate}True-scale raw field</figcaption></figure>"
+    )
+    direction_svg = vector_field_svg(
+        field, direction_only=True, show_caption=not study_layout
+    )
+    direction_panel = (
+        f"<figure>{direction_svg}\n"
+        f"<figcaption>{field_coordinate}Direction-only normalized view</figcaption>"
+        "</figure>"
+    )
     trajectory_markup = (
         '<p class="banner">No stored trajectory records were supplied.</p>'
         if trajectory is None
@@ -1581,11 +1618,10 @@ def case_view_html(payload: Mapping[str, Any]) -> str:
 <p class="banner">Stored canonical records only. True-scale arrows share one
 conversion across all three mechanisms. Direction-only arrows are separately
 normalized and do not encode magnitude. Browser code only selects stored IDs.</p>
-<h2>Common-axis U/Q/X trajectories</h2>{trajectory_markup}
+<h2>Common-axis U/Q/X trajectories</h2>{legend}{trajectory_markup}
 <h2>Vector fields</h2><div class="grid field-grid">
-<figure>{vector_field_svg(field)}<figcaption>True-scale raw field</figcaption></figure>
-<figure>{vector_field_svg(field, direction_only=True)}
-<figcaption>Direction-only normalized view</figcaption></figure></div>
+{true_scale_panel}
+{direction_panel}</div>
 <h2>Status map</h2>{status_view_svg(status)}
 <h2>Q baseline versus covariant control</h2>
 <pre>{coordinate_text}</pre>
@@ -1672,7 +1708,7 @@ def build_potential_flow_view_shards(
             )
         result[f"view::case::{case_id}::html"] = (
             "text",
-            case_view_html(payload),
+            case_view_html(payload, scope=scope),
         )
     if set(result) != set(potential_flow_view_shard_paths(config, scope=scope)):
         raise PotentialFlowVisualizationError("view shard topology changed")
