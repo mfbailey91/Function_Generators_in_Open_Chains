@@ -258,7 +258,10 @@ timestep as well as the population calibration.
 
 The runner keeps typed attempts and exact remaining cell identities, uses
 lossless binary64 trajectory chunks, and verifies every completed phase on
-resume. The pilot uses the 16 frozen pairs and a separate intentional
+resume. The current writer records a byte-shuffled modular-delta XZ encoding
+and references repeated columns only when their binary64 bytes are identical.
+The reader also supports the earlier zlib encoding. The pilot uses the 16
+frozen pairs and a separate intentional
 interrupt/resume replay. The resource projection reserves an independent
 verification pass. The 128 production pairs freeze the primary analysis,
 claim identities, and descriptor models before the 32 heldout pairs run.

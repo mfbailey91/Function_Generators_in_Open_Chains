@@ -8,6 +8,10 @@ import zlib
 import numpy as np
 import pytest
 
+from inequality_mechanisms.experiments.v4.population_cell_records import (
+    pack_population_result,
+    unpack_population_result,
+)
 from inequality_mechanisms.experiments.v4.population_trajectory_codec import (
     PopulationTrajectoryCodecError,
     decode_population_trajectory,
@@ -34,6 +38,40 @@ def test_exact_float64_round_trip_preserves_sign_zero_and_subnormals():
     restored = decode_population_trajectory(metadata, chunk, **_READ)
     np.testing.assert_array_equal(restored.view(np.uint64), values.view(np.uint64))
     assert encode_population_trajectory(values, **_ARGS) == (metadata, chunk)
+
+
+def test_legacy_delta_stream_still_decodes_exactly():
+    values = np.asarray([[0.0, -0.0, 0.25], [1.0, -0.5, 0.125]], dtype="<f8")
+    metadata, _ = encode_population_trajectory(values, **_ARGS)
+    first_column = np.zeros((3, 1), dtype="<u8")
+    words = np.ascontiguousarray(values.T).view("<u8")
+    first = np.diff(words, axis=1, prepend=first_column)
+    legacy = zlib.compress(np.diff(first, axis=1, prepend=first_column).tobytes())
+    metadata.update(
+        encoding="little_endian_uint64_delta2_column_major_zlib",
+        compressed_bytes=len(legacy),
+        compressed_sha256=hashlib.sha256(legacy).hexdigest(),
+    )
+    restored = decode_population_trajectory(metadata, legacy, **_READ)
+    np.testing.assert_array_equal(restored.view(np.uint64), values.view(np.uint64))
+
+
+def test_repeated_fields_share_lossless_columns_without_merging_signed_zero():
+    positive = [[0.0, 0.25], [0.125, 0.375]]
+    negative = [[-0.0, 0.25], [0.125, 0.375]]
+    source = {"trajectory": {"u": positive, "q": negative, "x": positive}}
+    summary, streams, blobs = pack_population_result(
+        source, column="planning", cell_id="shared-fields"
+    )
+    chunk = streams["planning_path"]["chunks"][0]["float64"]["inventory"]
+    assert chunk["shape"] == [2, 3]
+    restored = unpack_population_result(
+        summary, streams, blobs, column="planning", cell_id="shared-fields"
+    )
+    trajectory = restored["trajectory"]
+    assert trajectory["u"][0][0].hex() == "0x0.0p+0"
+    assert trajectory["q"][0][0].hex() == "-0x0.0p+0"
+    assert trajectory["x"] == positive
 
 
 def test_rehashed_trailing_compressed_data_and_digest_forgery_fail():
