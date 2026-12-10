@@ -1899,6 +1899,32 @@ def verify_integrated_block_view_payload(
     return dict(payload)
 
 
+def _verify_prospective_selection(
+    path: Path, *, task_bank: Mapping[str, Any], task_digest: str
+) -> None:
+    selection = {
+        "schema_version": INTEGRATED_APPLICATION_SELECTION_SCHEMA,
+        "task_bank_digest": task_digest,
+        **{
+            key: task_bank[key]
+            for key in (
+                "scope",
+                "source_task_bank_digest",
+                "config_digest",
+                "case_ids",
+                "task_ids_by_bank",
+                "raw_shards",
+                "supplementary_ompl",
+            )
+        },
+    }
+    retained = _read_bounded_json(path, label="integrated selection")
+    if strict_json(retained) != strict_json(selection):
+        raise V4_6IntegratedApplicationArtifactError(
+            "integrated prospective selection changed"
+        )
+
+
 def _verify_metadata(
     root: Path,
     *,
@@ -2031,23 +2057,11 @@ def _verify_metadata(
     )
     if strict_json(retained_source) != strict_json(source_lock):
         raise V4_6IntegratedApplicationArtifactError("integrated source lock changed")
-    selection = {
-        "schema_version": INTEGRATED_APPLICATION_SELECTION_SCHEMA,
-        "scope": scope,
-        "task_bank_digest": identity["task_digest"],
-        "source_task_bank_digest": bank["sha256"],
-        "config_digest": integrated_evaluation_digest(config),
-        "case_ids": task_bank["case_ids"],
-        "task_ids_by_bank": task_bank["task_ids_by_bank"],
-        "raw_shards": task_bank["raw_shards"],
-    }
-    retained_selection = _read_bounded_json(
-        root / "selection.json", label="integrated selection"
+    _verify_prospective_selection(
+        root / "selection.json",
+        task_bank=task_bank,
+        task_digest=identity["task_digest"],
     )
-    if strict_json(retained_selection) != strict_json(selection):
-        raise V4_6IntegratedApplicationArtifactError(
-            "integrated prospective selection changed"
-        )
     environment = _read_bounded_json(
         root / "environment.json", label="integrated environment"
     )

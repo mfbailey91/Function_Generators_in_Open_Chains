@@ -461,6 +461,50 @@ def _write_gzip(path: Path, rows: Iterable[dict[str, Any]]) -> None:
             stream.write(strict_json(row, indent=None) + "\n")
 
 
+def test_prospective_selection_binds_the_supplementary_ompl_declaration(
+    tmp_path: Path,
+) -> None:
+    task_bank = {
+        "scope": "smoke",
+        "source_task_bank_digest": "a" * 64,
+        "config_digest": "b" * 64,
+        "case_ids": ["span_j1_095_j2_095"],
+        "task_ids_by_bank": {"neutral": ["neutral_000"]},
+        "raw_shards": ["case::neutral::00"],
+        "supplementary_ompl": {
+            "status": "demonstration_required",
+            "expected_requests": 1,
+            "request_bank_digest": "c" * 64,
+            "partition_counts": {"span_j1_095_j2_095::fourbar::neutral": 1},
+        },
+    }
+    task_digest = "d" * 64
+    selection = {
+        "schema_version": audit.INTEGRATED_APPLICATION_SELECTION_SCHEMA,
+        "task_bank_digest": task_digest,
+        **task_bank,
+    }
+    path = tmp_path / "selection.json"
+    _write_json(path, selection)
+    audit._verify_prospective_selection(
+        path, task_bank=task_bank, task_digest=task_digest
+    )
+
+    changed = copy.deepcopy(selection)
+    changed["supplementary_ompl"]["request_bank_digest"] = "0" * 64
+    for incorrect in (
+        changed,
+        {key: value for key, value in selection.items() if key != "supplementary_ompl"},
+    ):
+        _write_json(path, incorrect)
+        with pytest.raises(
+            audit.V4_6IntegratedApplicationArtifactError, match="prospective selection"
+        ):
+            audit._verify_prospective_selection(
+                path, task_bank=task_bank, task_digest=task_digest
+            )
+
+
 def test_raw_block_replays_join_and_exact_view_before_advancing(
     integrated_fixture: dict[str, Any],
     tmp_path: Path,
