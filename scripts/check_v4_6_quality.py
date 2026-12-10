@@ -23,6 +23,8 @@ SOURCES = (
     "src/inequality_mechanisms/experiments/v4/integrated_planning.py",
     "src/inequality_mechanisms/experiments/v4/integrated_task_bank.py",
     "src/inequality_mechanisms/experiments/v4/integrated_transport.py",
+    "src/inequality_mechanisms/experiments/v4/population_cell_records.py",
+    "src/inequality_mechanisms/experiments/v4/population_trajectory_codec.py",
     "src/inequality_mechanisms/visualization/v4/integrated_application.py",
 )
 

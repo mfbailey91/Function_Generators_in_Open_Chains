@@ -9,6 +9,7 @@ from typing import Any, cast
 
 from inequality_mechanisms.audits.v4_4_artifact import strict_json
 from inequality_mechanisms.experiments.v4.integrated_application_artifact import (
+    MAX_NATIVE_WORKERS,
     REPO_ROOT,
     generate_integrated_application_package,
 )
@@ -56,12 +57,20 @@ def main() -> None:
         help="Read-only independent verification; never generates or resumes",
     )
     parser.add_argument(
+        "--native-workers",
+        type=int,
+        choices=range(1, MAX_NATIVE_WORKERS + 1),
+        help="Use independent native case workers for study generation or resume",
+    )
+    parser.add_argument(
         "--verify-workers",
         type=int,
         choices=range(1, 9),
         help="Use 1–8 independent replay workers with --scope study --verify",
     )
     args = parser.parse_args()
+    if args.native_workers is not None and (args.verify or args.scope != "study"):
+        parser.error("--native-workers requires study generation or resume")
     if args.verify_workers is not None and (not args.verify or args.scope != "study"):
         parser.error("--verify-workers requires --scope study --verify")
     result = (
@@ -70,6 +79,7 @@ def main() -> None:
         else generate_integrated_application_package(
             scope=args.scope,
             resume=args.resume,
+            native_workers=args.native_workers or 1,
         )
     )
     print(strict_json(result))

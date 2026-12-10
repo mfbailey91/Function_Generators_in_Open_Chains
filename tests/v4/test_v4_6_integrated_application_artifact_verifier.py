@@ -718,9 +718,12 @@ def test_parallel_study_replay_preserves_block_order_and_rejects_corruption(
         ["--scope", "study", "--resume", "--verify-workers", "2"],
         ["--scope", "study", "--verify", "--verify-workers", "0"],
         ["--scope", "study", "--verify", "--verify-workers", "9"],
+        ["--scope", "smoke", "--native-workers", "2"],
+        ["--scope", "study", "--verify", "--native-workers", "2"],
+        ["--scope", "study", "--native-workers", "5"],
     ],
 )
-def test_cli_rejects_workers_outside_admitted_study_verification(
+def test_cli_rejects_workers_outside_their_admitted_study_modes(
     arguments: list[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -747,6 +750,26 @@ def test_cli_keeps_smoke_serial_and_forwards_study_worker_count(
     )
     cli.main()
     assert observed == [("smoke", 1), ("study", 3)]
+
+
+def test_cli_forwards_native_workers_for_study_generation_and_resume(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    observed = []
+
+    def generate(*, scope: str, resume: bool, native_workers: int) -> dict[str, Any]:
+        observed.append((scope, resume, native_workers))
+        return {}
+
+    monkeypatch.setattr(cli, "generate_integrated_application_package", generate)
+    monkeypatch.setattr(sys, "argv", ["v4.6", "--scope", "smoke"])
+    cli.main()
+    study = ["v4.6", "--scope", "study", "--native-workers", "3"]
+    monkeypatch.setattr(sys, "argv", study)
+    cli.main()
+    monkeypatch.setattr(sys, "argv", [*study, "--resume"])
+    cli.main()
+    assert observed == [("smoke", False, 1), ("study", False, 3), ("study", True, 3)]
 
 
 def test_package_entrypoint_binds_manifest_source_and_config(
