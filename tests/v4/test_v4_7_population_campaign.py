@@ -296,12 +296,18 @@ def test_resource_run_interruption_settles_and_can_resume(
         "bad_state",
         "settled_phase",
         "wrong_start_base",
+        "boolean_start_base",
+        "boolean_start_authorized",
     ],
 )
 def test_resource_history_rejects_identity_schema_and_usage_mutations_without_write(
     tmp_path: Path, mutation: str
 ) -> None:
     campaign_stub = _resource_campaign(tmp_path)
+    if mutation == "boolean_start_base":
+        campaign_stub.geometry_cpu_seconds = 1.0
+    elif mutation == "boolean_start_authorized":
+        campaign_stub.design["max_cpu_seconds"] = 3.0
     budget = campaign._Budget(campaign_stub, stop_requested=lambda: False)
     budget.checkpoint("fixture_active")
     budget.settle("fixture_settled")
@@ -337,6 +343,10 @@ def test_resource_history_rejects_identity_schema_and_usage_mutations_without_wr
         records[-1]["phase"] = {}
     elif mutation == "wrong_start_base":
         records[0]["run_base_cpu_seconds"] = 3.0
+    elif mutation == "boolean_start_base":
+        records[0]["run_base_cpu_seconds"] = True
+    elif mutation == "boolean_start_authorized":
+        records[0]["run_authorized_cpu_seconds"] = True
     else:  # pragma: no cover - parametrization is closed above
         raise AssertionError(mutation)
     _write_resource_records(tmp_path, records)

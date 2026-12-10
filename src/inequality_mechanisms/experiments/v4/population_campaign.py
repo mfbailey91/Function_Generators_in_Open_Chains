@@ -250,13 +250,20 @@ def _read_resource_history(
             raise PopulationCampaignError("resource journal usage regressed")
         run_id = event.get("run_id")
         if state == "started":
+            run_base_cpu = _finite_nonnegative(
+                event.get("run_base_cpu_seconds"), label="run base CPU seconds"
+            )
+            run_authorized_cpu = _finite_nonnegative(
+                event.get("run_authorized_cpu_seconds"),
+                label="run authorized CPU seconds",
+            )
             if (
                 active_run is not None
                 or not _valid_resource_run_id(run_id)
                 or event.get("event") != "run_started"
                 or event.get("phase") is not None
-                or event.get("run_base_cpu_seconds") != prior_cpu
-                or event.get("run_authorized_cpu_seconds")
+                or run_base_cpu != prior_cpu
+                or run_authorized_cpu
                 != max(
                     0.0,
                     float(campaign.design["max_cpu_seconds"]) - prior_cpu,
