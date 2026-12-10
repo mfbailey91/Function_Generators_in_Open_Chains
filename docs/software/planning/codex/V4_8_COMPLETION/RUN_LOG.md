@@ -1164,3 +1164,22 @@ stopped-endpoint discrepancies and stopping times.
   The resolved evaluation digest is `981b97614f5b174df48e4149536272eaf46c854aba1cdb1ea3db70e1036eecb6`.
   The V4.5 flow timestep is 0.01 and the installed native OMPL capability
   requires the declared supplementary demonstration.
+
+## V4.6 integrated smoke source gate — 2026-12-09 21:33 PST
+
+- Raw calibration and evaluation settings were retained in `f3fcab5d`.
+  The source-only verifier change `77a3bd52bc4f73aa3fbe0ab7561476f1617fa3ae`
+  keeps one exact raw/view block in memory alongside compact joins.
+  It checks each arm against the full frozen reference and requires
+  exact equality at shared timed samples. A real asymmetric tracking
+  fixture kept the 76-step identity boundary exit and both 100-step
+  comparison arms. Mutated shared samples, raw inventory, and HTML were
+  rejected. The isolated 41-test suite and the mission-source scoped
+  quality gate passed. The protected-path and mission metadata checks passed.
+- The registered smoke directory was absent at preflight. Start
+  `/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_6_integrated_application.py --scope smoke`
+  from this committed source. The expected smoke contains 36 arm-task
+  envelopes, 252 primary policy cells, and 2,232 supplementary OMPL
+  attempts under the inherited installed capability. Retain typed outcomes.
+  Exact runtime logs live at `/tmp/v48_v46_smoke_generation.*`. Use the
+  same source revision and `--scope smoke --resume` for an incomplete package.
