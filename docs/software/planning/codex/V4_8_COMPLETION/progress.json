@@ -2,7 +2,7 @@
   "schema_version": 1,
   "mission_id": "v4_8_completion_2026_12_08",
   "mission_state": "in_progress",
-  "current_stage": "V4.6",
+  "current_stage": "V4.7",
   "owner_review": "pending",
   "last_source_commit": "de8bd2d7b6fde89cfbb9a7f770e694517bbd4c77",
   "stages": {
@@ -117,18 +117,27 @@
       "blockers": []
     },
     "V4.6": {
-      "state": "in_progress",
+      "state": "internally_complete",
       "completed_work_packages": [
         "V4-600",
         "V4-601",
         "V4-602",
         "V4-603",
-        "V4-604"
+        "V4-604",
+        "V4-605",
+        "V4-606",
+        "V4-607",
+        "V4-608",
+        "V4-609"
       ],
       "evidence": [
         {
           "root": "results/v4_review/v4_6_integrated_application_smoke",
           "files_digest": "fdfdcf400a6773415272ff991219af63013841ecec5dd71e393ee5a7e1edae88"
+        },
+        {
+          "root": "results/v4_review/v4_6_integrated_application_study",
+          "files_digest": "7c61afc4a604fd3653e6cc414b524a059ce439caff1539eba72abc796458c179"
         }
       ],
       "gate_records": [
@@ -161,6 +170,31 @@
           "command": "Observed browser review of the registered V4.6 smoke index and inspector",
           "exit_code": 0,
           "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_6_integrated_application.py --scope study --verify --verify-workers 6",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_6_integrated_application_study.json"
+        },
+        {
+          "command": "Observed browser review of the registered V4.6 study index and linked views",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "Finalized V4.6 smoke and study resume rejection and matching before/after hashes",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "Whole-repository regression on the exact V4.6 study generation revision",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "Exact retained V4.6 study Git object inventory readback",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
         }
       ],
       "blockers": []
@@ -180,6 +214,6 @@
       "blockers": []
     }
   },
-  "next_action": "The registered V4.6 study is sealed at 7c61afc4a604fd3653e6cc414b524a059ce439caff1539eba72abc796458c179 from 4431f5c9aab23bff6bd23c3a1a958fe5899fbb5b. Follow the running independent replay in /tmp/v48_v46_study_verified.*. If it was interrupted, run venv/v48-py311/bin/python scripts/generate_v4_6_integrated_application.py --scope study --verify --verify-workers 6 on the sealed study. After a passing replay, retain the exact evidence and receipt and advance to V4.7.",
+  "next_action": "Adopt the prepared V4.7 source and run its scoped suite and quality gate. Freeze and independently replay the registered geometry-only bank on the mission branch, commit the exact bank, and execute the bounded paired population and confirmation campaign with measured geometry CPU charged to the campaign.",
   "last_checkpoint": "At 2026-12-09 23:15 PST, the full-study source passed scoped tests and quality checks, the frozen bank and calibration reverified, and the new study source independently replayed the retained smoke package."
 }

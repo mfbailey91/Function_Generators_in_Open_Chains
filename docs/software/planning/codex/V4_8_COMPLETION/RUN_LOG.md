@@ -1390,3 +1390,20 @@ all 221 tests in 350.71 seconds. Exact host-local outputs are
   flow time comparison has support from one neutral pair and 13
   application pairs. The planning grid remains resolution-limited.
   See the [V4.6 integrated study readout](../../../architecture/notes/V4_6_INTEGRATED_APPLICATION_STUDY_READOUT.md).
+
+## V4.6 internal acceptance and retention — 2026-12-10 11:30 PST
+
+- The final evidence commit `96a57f908aefab76c2d141aa5e65d49085386d46` and the earlier five case
+  commits were published to the mission branch. Independent Git
+  readback authenticated all 1,192 package files and
+  6,024,769,381 bytes at that revision. The files digest is
+  `7c61afc4a604fd3653e6cc414b524a059ce439caff1539eba72abc796458c179`.
+- The protected historical Git locks were independently reverified.
+  All V4.6 work packages passed their internal gates. The next
+  registered execution is V4.7 geometry authoring and the bounded
+  paired campaign. Human review remains pending.
+- The committed V4.6 quality gate passed after retention. The V4.8
+  provenance reader authenticated all seven available predecessor
+  receipts from their original Git objects. The full V4.6 receipt binds
+  its generation and verification to `4431f5c9` and its evidence to
+  `96a57f90`.
