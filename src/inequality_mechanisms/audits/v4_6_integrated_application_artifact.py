@@ -213,17 +213,20 @@ def _iter_bounded_gzip(
             "integrated data shard exceeds its byte ceiling"
         )
     try:
-        with gzip.open(path, "rt", encoding="utf-8", newline="") as stream:
-            for index, line in enumerate(stream):
+        with gzip.open(path, "rb") as stream:
+            lines = iter(
+                lambda: stream.readline(MAX_INTEGRATED_JSONL_RECORD_BYTES + 1), b""
+            )
+            for index, line in enumerate(lines):
                 if index >= max_records:
                     raise V4_6IntegratedApplicationArtifactError(
                         "integrated data shard exceeds its record ceiling"
                     )
-                if len(line.encode("utf-8")) > MAX_INTEGRATED_JSONL_RECORD_BYTES:
+                if len(line) > MAX_INTEGRATED_JSONL_RECORD_BYTES:
                     raise V4_6IntegratedApplicationArtifactError(
                         "integrated data record exceeds its byte ceiling"
                     )
-                value = read_json_text(line)
+                value = read_json_text(line.decode("utf-8"))
                 yield dict(_mapping(value, "integrated data record"))
     except (OSError, UnicodeError, ValueError) as exc:
         if isinstance(exc, V4_6IntegratedApplicationArtifactError):
@@ -1521,7 +1524,10 @@ def _verify_raw_population(
         ]
         envelopes = list(
             islice(
-                iter_hydrated_envelopes(_iter_bounded_gzip(root / shard.relative_path)),
+                iter_hydrated_envelopes(
+                    _iter_bounded_gzip(root / shard.relative_path),
+                    compact_flow=scope == "study",
+                ),
                 len(expected_order) + 1,
             )
         )

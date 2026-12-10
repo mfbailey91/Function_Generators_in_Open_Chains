@@ -2,19 +2,26 @@
 
 from __future__ import annotations
 
+import gzip
 import inspect
 from pathlib import Path, PurePosixPath
 
 import pytest
 
+from inequality_mechanisms.audits.v4_6_integrated_application_artifact import (
+    V4_6IntegratedApplicationArtifactError,
+    _iter_bounded_gzip,
+)
 from inequality_mechanisms.experiments.v4.integrated_application import (
     ArmTaskEnvelope,
     IntegratedAttempt,
     TrialKey,
 )
 from inequality_mechanisms.experiments.v4.integrated_application_artifact import (
+    MAX_INTEGRATED_JSONL_RECORD_BYTES,
     MAX_INTEGRATED_PACKAGE_ENTRIES,
     V4_6ArtifactError,
+    _iter_gzip_records,
     _iter_trial_summaries,
     _write_gzip_records,
     expected_integrated_application_shards,
@@ -27,6 +34,9 @@ from inequality_mechanisms.experiments.v4.integrated_task_bank import (
     build_integrated_task_bank,
 )
 from inequality_mechanisms.experiments.v4.integrated_transport import (
+    COMPACT_FLOW_SCHEMA,
+    RECORD_SCHEMA,
+    IntegratedTransportError,
     integrated_task_shards,
     iter_integrated_envelope_records,
 )
@@ -135,7 +145,7 @@ def _envelope(
         "attempted_steps": 0,
         "completed_steps": 0,
         "terminal_code": "success",
-        "states": [{"step_index": 0}],
+        "states": [{"step_index": 0, "q": [-0.0, 0.25]}],
         "steps": [],
     }
     policies = (
@@ -215,6 +225,117 @@ def test_public_reader_hydrates_exact_six_envelope_smoke_shard(task_bank, tmp_pa
     assert all("steps" not in row["result"] for row in summaries)
     with pytest.raises(V4_6ArtifactError, match="overwrite"):
         _write_gzip_records(target, ())
+
+
+@pytest.mark.parametrize("mutation", ["missing", "reordered"])
+def test_study_summary_requires_all_flow_chunk_headers(tmp_path, mutation):
+    envelope = _envelope(
+        bank_digest="a" * 64,
+        config_digest="b" * 64,
+        case_id="span_j1_095_j2_095",
+        task_id="neutral_000",
+        arm_id="fourbar",
+    )
+    rows = list(iter_integrated_envelope_records(envelope, compact_flow=True))
+    valid = tmp_path / "validated.jsonl.gz"
+    _write_gzip_records(valid, rows)
+    assert len(list(_iter_trial_summaries(valid, compact_flow=True))) == 7
+    chunks = [
+        index
+        for index, row in enumerate(rows)
+        if row["stream_schema"] == COMPACT_FLOW_SCHEMA
+    ]
+    if mutation == "missing":
+        rows.pop(chunks[0])
+    else:
+        rows[chunks[0]], rows[chunks[1]] = rows[chunks[1]], rows[chunks[0]]
+    invalid = tmp_path / "invalid.jsonl.gz"
+    _write_gzip_records(invalid, rows)
+    observed = []
+    with pytest.raises(IntegratedTransportError, match="compact flow chunk"):
+        for row in _iter_trial_summaries(invalid, compact_flow=True):
+            observed.append(row["column_id"])
+    assert observed == ["planning", "planning", "tracking", "force"]
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "schema_name",
+        "numeric_name",
+        "trial",
+        "sample_index",
+        "shape",
+        "count",
+        "digest",
+        "legacy",
+    ],
+)
+def test_study_summary_authenticates_frame_without_expanding_samples(
+    tmp_path, mutation
+):
+    envelope = _envelope(
+        bank_digest="a" * 64,
+        config_digest="b" * 64,
+        case_id="span_j1_095_j2_095",
+        task_id="neutral_000",
+        arm_id="fourbar",
+    )
+    rows = list(iter_integrated_envelope_records(envelope, compact_flow=True))
+    position = next(
+        i for i, row in enumerate(rows) if row["stream_schema"] == COMPACT_FLOW_SCHEMA
+    )
+    state = rows[position]["inventory"]["chunks"][0]
+    numeric = state["float64"]["inventory"]
+    if mutation == "schema_name":
+        state["schema"]["blob"] = "state-from-another-frame.schema"
+    elif mutation == "numeric_name":
+        state["float64"]["blob"] = "state-from-another-frame.float64"
+    elif mutation == "trial":
+        numeric["trial_id"] += "/different-offset"
+    elif mutation == "sample_index":
+        numeric["first_sample_index"] = 1
+    elif mutation == "shape":
+        numeric["shape"][0] = 2
+    elif mutation == "count":
+        numeric["compressed_bytes"] += 1
+    elif mutation == "digest":
+        numeric["compressed_sha256"] = "0" * 64
+    else:
+        rows.insert(
+            0,
+            {
+                "stream_schema": RECORD_SCHEMA,
+                "record_kind": "flow_state",
+                "trial_id": rows[position]["trial_id"],
+                "index": 0,
+                "payload": {"step_index": 0, "q": [-0.0, 0.25]},
+            },
+        )
+    path = tmp_path / "bad_frame.jsonl.gz"
+    _write_gzip_records(path, rows)
+    observed = []
+    with pytest.raises((IntegratedTransportError, V4_6ArtifactError), match="flow"):
+        for row in _iter_trial_summaries(path, compact_flow=True):
+            observed.append(row["column_id"])
+    assert "flow" not in observed
+
+
+@pytest.mark.parametrize(
+    ("read", "error"),
+    [
+        (_iter_gzip_records, V4_6ArtifactError),
+        (_iter_bounded_gzip, V4_6IntegratedApplicationArtifactError),
+    ],
+)
+def test_gzip_reader_checks_the_line_bound_before_decoding(tmp_path, read, error):
+    path = tmp_path / "oversized_line.jsonl.gz"
+    oversized_invalid_utf8 = b"\xff" + b"a" * MAX_INTEGRATED_JSONL_RECORD_BYTES
+    path.write_bytes(gzip.compress(oversized_invalid_utf8, mtime=0))
+    with pytest.raises(
+        error, match="record exceeds its byte ceiling|row exceeds its byte ceiling"
+    ):
+        list(read(path))
 
 
 def test_production_surface_has_no_arbitrary_root_or_dirty_bypass():

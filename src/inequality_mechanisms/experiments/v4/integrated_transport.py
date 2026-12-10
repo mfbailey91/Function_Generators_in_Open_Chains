@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import re
+import zlib
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from inequality_mechanisms.experiments.v4.integrated_application import (
     ArmTaskEnvelope,
@@ -16,12 +19,18 @@ from inequality_mechanisms.experiments.v4.integrated_application import (
 from inequality_mechanisms.experiments.v4.integrated_calibration import (
     calibration_case_ids,
 )
+from inequality_mechanisms.experiments.v4.population_cell_records import (
+    _pack_stream,
+    _unpack_stream,
+)
 
 SMOKE_ROOT = Path("results/v4_review/v4_6_integrated_application_smoke")
 STUDY_ROOT = Path("results/v4_review/v4_6_integrated_application_study")
 SMOKE_TASKS_PER_BANK = 2
 STUDY_TASKS_PER_SHARD = 6
 RECORD_SCHEMA = "v4.6.integrated_trial_stream.v1"
+COMPACT_FLOW_SCHEMA = "v4.6.integrated_flow_detail_chunk.v1"
+_FLOW_CHUNK_ROWS = 512
 
 
 class IntegratedTransportError(ValueError):
@@ -120,10 +129,36 @@ def _detach_planning(
     return {**summary, "trajectory": stripped}, _planning_samples(summary), n
 
 
-def iter_integrated_envelope_records(
-    envelope: ArmTaskEnvelope,
+def _pack_flow_chunks(
+    details: Sequence[Mapping[str, Any]], *, kind: str, trial_id: str
 ) -> Iterator[dict[str, Any]]:
-    """Split full trajectories into individual bounded records without decimation."""
+    for offset in range(0, len(details), _FLOW_CHUNK_ROWS):
+        samples = details[offset : offset + _FLOW_CHUNK_ROWS]
+        blobs: dict[str, bytes] = {}
+        inventory = _pack_stream(
+            samples,
+            name=kind,
+            cell_id=_flow_chunk_id(trial_id, kind, offset),
+            blobs=blobs,
+        )
+        yield {
+            "stream_schema": COMPACT_FLOW_SCHEMA,
+            "record_kind": kind,
+            "trial_id": trial_id,
+            "first_index": offset,
+            "sample_count": len(samples),
+            "inventory": inventory,
+            "blobs": {
+                name: base64.b64encode(compressed).decode("ascii")
+                for name, compressed in blobs.items()
+            },
+        }
+
+
+def iter_integrated_envelope_records(
+    envelope: ArmTaskEnvelope, *, compact_flow: bool = False
+) -> Iterator[dict[str, Any]]:
+    """Split full trajectories into bounded records without decimation."""
     joined = envelope.to_dict()
     direct_summary, direct_samples, n_direct = _detach_planning(
         joined["direct_planning_reference"]
@@ -179,8 +214,11 @@ def iter_integrated_envelope_records(
         for sample in planning_samples:
             yield _row("planning_sample", trial_id=trial_id, payload=sample)
         for kind, details in detail_sources:
-            for index, item in enumerate(details):
-                yield _row(kind, trial_id=trial_id, index=index, payload=dict(item))
+            if compact_flow and column == "flow":
+                yield from _pack_flow_chunks(details, kind=kind, trial_id=trial_id)
+            else:
+                for index, item in enumerate(details):
+                    yield _row(kind, trial_id=trial_id, index=index, payload=dict(item))
 
 
 def _next_row(rows: Iterator[Mapping[str, Any]], kind: str) -> Mapping[str, Any]:
@@ -263,8 +301,193 @@ def _retain_steps(
     return output
 
 
+def _flow_detail_counts(
+    details: Mapping[str, Any], result: Mapping[str, Any]
+) -> tuple[int, int]:
+    if set(details) != {"flow_state", "flow_step"}:
+        raise IntegratedTransportError("unknown scientific flow detail stream")
+    states = _count(details["flow_state"], maximum=8001)
+    steps = _count(details["flow_step"], maximum=8000)
+    if steps != result.get("attempted_steps") or max(0, states - 1) != result.get(
+        "completed_steps"
+    ):
+        raise IntegratedTransportError(
+            "flow counts differ from the retained trajectory summary"
+        )
+    return states, steps
+
+
+def _flow_chunk_id(trial_id: str, kind: str, offset: int) -> str:
+    return f"{trial_id}/{kind}/{offset}"
+
+
+def _authenticated_flow_blob(encoded: str, *, byte_count: Any, sha256: Any) -> bytes:
+    try:
+        compressed = base64.b64decode(encoded, validate=True)
+    except ValueError as exc:
+        raise IntegratedTransportError("invalid compact flow blob encoding") from exc
+    if (
+        type(byte_count) is not int
+        or len(compressed) != byte_count
+        or hashlib.sha256(compressed).hexdigest() != sha256
+    ):
+        raise IntegratedTransportError(
+            "compact flow compressed bytes or digest changed"
+        )
+    return compressed
+
+
+def _authenticated_flow_blobs(
+    row: Mapping[str, Any], chunk: Mapping[str, Any]
+) -> dict[str, bytes]:
+    kind = row["record_kind"]
+    blobs = row["blobs"]
+    schema_name = f"{kind}-00000.schema"
+    schema = chunk.get("schema")
+    if (
+        set(chunk) != {"start", "count", "schema", "float64", "original_samples_sha256"}
+        or not isinstance(schema, Mapping)
+        or set(schema) != {"blob", "bytes", "sha256"}
+        or schema["blob"] != schema_name
+        or schema_name not in blobs
+        or not isinstance(chunk["original_samples_sha256"], str)
+        or not re.fullmatch(r"[0-9a-f]{64}", chunk["original_samples_sha256"])
+    ):
+        raise IntegratedTransportError("compact flow sample schema inventory changed")
+    authenticated = {
+        schema_name: _authenticated_flow_blob(
+            blobs[schema_name], byte_count=schema["bytes"], sha256=schema["sha256"]
+        )
+    }
+    numeric = chunk["float64"]
+    if numeric is not None:
+        numeric_name = f"{kind}-00000.float64"
+        if (
+            not isinstance(numeric, Mapping)
+            or set(numeric) != {"blob", "inventory"}
+            or numeric["blob"] != numeric_name
+            or numeric_name not in blobs
+            or not isinstance(numeric["inventory"], Mapping)
+        ):
+            raise IntegratedTransportError("compact flow numeric blob identity changed")
+        inventory = numeric["inventory"]
+        columns = inventory.get("columns")
+        shape = inventory.get("shape")
+        first = inventory.get("first_sample_index")
+        if (
+            inventory.get("trial_id")
+            != _flow_chunk_id(row["trial_id"], kind, row["first_index"])
+            or type(first) is not int
+            or first != 0
+            or not isinstance(columns, list)
+            or not 1 <= len(columns) <= 128
+            or columns != [f"scalar_{index:03d}" for index in range(len(columns))]
+            or not isinstance(shape, list)
+            or not all(type(axis) is int for axis in shape)
+            or shape != [row["sample_count"], len(columns)]
+        ):
+            raise IntegratedTransportError(
+                "compact flow numeric sample inventory changed"
+            )
+        authenticated[numeric_name] = _authenticated_flow_blob(
+            blobs[numeric_name],
+            byte_count=inventory.get("compressed_bytes"),
+            sha256=inventory.get("compressed_sha256"),
+        )
+    if set(authenticated) != set(blobs):
+        raise IntegratedTransportError("unexpected compact flow sample blob")
+    return authenticated
+
+
+def iter_compact_flow_chunks(
+    rows: Iterator[Mapping[str, Any]],
+    *,
+    trial_id: str,
+    details: Mapping[str, Any],
+    result: Mapping[str, Any],
+) -> Iterator[tuple[Mapping[str, Any], dict[str, bytes]]]:
+    """Authenticate ordered compact headers and bytes without expanding samples."""
+    n_states, n_steps = _flow_detail_counts(details, result)
+    for kind, total in (("flow_state", n_states), ("flow_step", n_steps)):
+        for offset in range(0, total, _FLOW_CHUNK_ROWS):
+            expected_count = min(total - offset, _FLOW_CHUNK_ROWS)
+            row = next(rows, None)
+            if (
+                row is None
+                or set(row)
+                != {
+                    "stream_schema",
+                    "record_kind",
+                    "trial_id",
+                    "first_index",
+                    "sample_count",
+                    "inventory",
+                    "blobs",
+                }
+                or (
+                    row["stream_schema"] != COMPACT_FLOW_SCHEMA
+                    or row["record_kind"] != kind
+                    or row["trial_id"] != trial_id
+                    or type(row["first_index"]) is not int
+                    or row["first_index"] != offset
+                    or type(row["sample_count"]) is not int
+                    or row["sample_count"] != expected_count
+                )
+            ):
+                raise IntegratedTransportError(
+                    "compact flow chunk identity, count, or order changed"
+                )
+            inventory = row["inventory"]
+            blobs = row["blobs"]
+            if (
+                not isinstance(inventory, Mapping)
+                or set(inventory) != {"n_samples", "chunks"}
+                or type(inventory["n_samples"]) is not int
+                or inventory["n_samples"] != expected_count
+                or not isinstance(inventory["chunks"], list)
+                or len(inventory["chunks"]) != 1
+                or not isinstance(inventory["chunks"][0], Mapping)
+                or type(inventory["chunks"][0].get("start")) is not int
+                or inventory["chunks"][0]["start"] != 0
+                or type(inventory["chunks"][0].get("count")) is not int
+                or inventory["chunks"][0]["count"] != expected_count
+                or not isinstance(blobs, Mapping)
+                or not 1 <= len(blobs) <= 2
+                or any(not isinstance(blob, str) or not blob for blob in blobs.values())
+            ):
+                raise IntegratedTransportError("compact flow chunk inventory changed")
+            yield row, _authenticated_flow_blobs(row, inventory["chunks"][0])
+
+
+def _unpack_flow_chunk(
+    row: Mapping[str, Any], blobs: Mapping[str, bytes]
+) -> list[dict[str, Any]]:
+    used: set[str] = set()
+    try:
+        decoded = _unpack_stream(
+            row["inventory"],
+            name=row["record_kind"],
+            cell_id=_flow_chunk_id(
+                row["trial_id"], row["record_kind"], row["first_index"]
+            ),
+            blobs=blobs,
+            used_blobs=used,
+        )
+        if used != set(blobs) or any(not isinstance(item, dict) for item in decoded):
+            raise ValueError("unexpected flow samples or blobs")
+    except (KeyError, TypeError, ValueError, zlib.error) as exc:
+        raise IntegratedTransportError(
+            "invalid compact flow sample bytes or digest"
+        ) from exc
+    return cast(list[dict[str, Any]], decoded)
+
+
 def _hydrate_trial(
-    rows: Iterator[Mapping[str, Any]], *, envelope_id: str, pointer: Mapping[str, Any]
+    rows: Iterator[Mapping[str, Any]],
+    *,
+    envelope_id: str,
+    pointer: Mapping[str, Any],
+    compact_flow: bool,
 ) -> IntegratedAttempt:
     row = _next_row(rows, "trial")
     data = row["payload"]
@@ -302,28 +525,33 @@ def _hydrate_trial(
             rows, trial_id=key.trial_id, kind="tracking_step", count=n
         )
         result["tracking"] = tracking
-    elif key.column_id == "flow" and set(details) == {"flow_state", "flow_step"}:
-        n_states = _count(details["flow_state"], maximum=8001)
-        n_steps = _count(details["flow_step"], maximum=8000)
-        if n_steps != result.get("attempted_steps") or max(
-            0, n_states - 1
-        ) != result.get("completed_steps"):
-            raise IntegratedTransportError(
-                "flow counts differ from the retained trajectory summary"
+    elif key.column_id == "flow":
+        if compact_flow:
+            streams: dict[str, list[dict[str, Any]]] = {
+                "flow_state": [],
+                "flow_step": [],
+            }
+            for chunk, blobs in iter_compact_flow_chunks(
+                rows, trial_id=key.trial_id, details=details, result=result
+            ):
+                streams[chunk["record_kind"]].extend(_unpack_flow_chunk(chunk, blobs))
+            result["states"] = streams["flow_state"]
+            result["steps"] = streams["flow_step"]
+        else:
+            n_states, n_steps = _flow_detail_counts(details, result)
+            result["states"] = _retain_steps(
+                rows, trial_id=key.trial_id, kind="flow_state", count=n_states
             )
-        result["states"] = _retain_steps(
-            rows, trial_id=key.trial_id, kind="flow_state", count=n_states
-        )
-        result["steps"] = _retain_steps(
-            rows, trial_id=key.trial_id, kind="flow_step", count=n_steps
-        )
+            result["steps"] = _retain_steps(
+                rows, trial_id=key.trial_id, kind="flow_step", count=n_steps
+            )
     elif key.column_id != "force" or details:
         raise IntegratedTransportError("unknown or mismatched scientific detail stream")
     return IntegratedAttempt(key=key, status=data["status"], result=result)
 
 
 def iter_hydrated_envelopes(
-    records: Iterable[Mapping[str, Any]],
+    records: Iterable[Mapping[str, Any]], *, compact_flow: bool = False
 ) -> Iterator[ArmTaskEnvelope]:
     """Read bounded ordered streams and rejoin every retained trajectory record."""
     rows = iter(records)
@@ -357,7 +585,12 @@ def iter_hydrated_envelopes(
                 "joined envelope must contain all four columns"
             )
         attempts = tuple(
-            _hydrate_trial(rows, envelope_id=envelope_id, pointer=pointer)
+            _hydrate_trial(
+                rows,
+                envelope_id=envelope_id,
+                pointer=pointer,
+                compact_flow=compact_flow,
+            )
             for column in expected
             for pointer in columns[column]
         )

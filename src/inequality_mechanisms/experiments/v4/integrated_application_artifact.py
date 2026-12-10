@@ -69,10 +69,12 @@ from inequality_mechanisms.experiments.v4.integrated_task_bank import (
     load_integrated_task_bank,
 )
 from inequality_mechanisms.experiments.v4.integrated_transport import (
+    COMPACT_FLOW_SCHEMA,
     SMOKE_ROOT,
     STUDY_ROOT,
     IntegratedTaskShard,
     integrated_task_shards,
+    iter_compact_flow_chunks,
     iter_hydrated_envelopes,
     iter_integrated_envelope_records,
 )
@@ -495,15 +497,18 @@ def _iter_gzip_records(
     if path.stat().st_size > MAX_INTEGRATED_SHARD_BYTES:
         raise V4_6ArtifactError("integrated stream exceeds its byte ceiling")
     try:
-        with gzip.open(path, "rt", encoding="utf-8", newline="") as stream:
-            for index, line in enumerate(stream):
+        with gzip.open(path, "rb") as stream:
+            lines = iter(
+                lambda: stream.readline(MAX_INTEGRATED_JSONL_RECORD_BYTES + 1), b""
+            )
+            for index, line in enumerate(lines):
                 if index >= max_records:
                     raise V4_6ArtifactError("integrated stream exceeds its row ceiling")
-                if len(line.encode("utf-8")) > MAX_INTEGRATED_JSONL_RECORD_BYTES:
+                if len(line) > MAX_INTEGRATED_JSONL_RECORD_BYTES:
                     raise V4_6ArtifactError(
                         "integrated stream row exceeds its byte ceiling"
                     )
-                value = read_json_text(line)
+                value = read_json_text(line.decode("utf-8"))
                 if not isinstance(value, dict):
                     raise V4_6ArtifactError("integrated stream row must be an object")
                 yield value
@@ -665,6 +670,7 @@ def _validate_envelope_shard(
     shard: IntegratedTaskShard,
     bank_digest: str,
     config_digest: str,
+    compact_flow: bool,
 ) -> Iterator[ArmTaskEnvelope]:
     expected = [
         (task_id, arm_id)
@@ -672,7 +678,7 @@ def _validate_envelope_shard(
         for arm_id in FROZEN_MECHANISM_IDS
     ]
     observed: list[tuple[str, str]] = []
-    for envelope in iter_hydrated_envelopes(records):
+    for envelope in iter_hydrated_envelopes(records, compact_flow=compact_flow):
         first = envelope.attempts[0].key
         identity = (first.task_id, first.arm_id)
         if (
@@ -719,6 +725,7 @@ def iter_integrated_application_envelopes(
             shard=shard,
             bank_digest=bank_digest,
             config_digest=config_digest,
+            compact_flow=scope == "study",
         )
 
 
@@ -789,6 +796,8 @@ def _raw_records_for_shard(
     evaluator: IntegratedCaseEvaluator,
     tasks: Mapping[str, Mapping[str, Any]],
     shard: IntegratedTaskShard,
+    *,
+    compact_flow: bool,
 ) -> Iterator[dict[str, Any]]:
     observed = 0
     for task_id in shard.task_ids:
@@ -800,7 +809,9 @@ def _raw_records_for_shard(
             raise V4_6ArtifactError("integrated evaluator changed the arm population")
         for envelope in envelopes:
             observed += 1
-            yield from iter_integrated_envelope_records(envelope)
+            yield from iter_integrated_envelope_records(
+                envelope, compact_flow=compact_flow
+            )
     if observed != 3 * len(shard.task_ids):
         raise V4_6ArtifactError("integrated shard envelope count changed")
 
@@ -823,7 +834,9 @@ def _joined_records_for_pair(
         bank_ids=(bank_id,),
     )
     for shard in selected:
-        for record in _iter_trial_summaries(root / shard.relative_path):
+        for record in _iter_trial_summaries(
+            root / shard.relative_path, compact_flow=scope == "study"
+        ):
             grouped.setdefault(str(record["task_id"]), []).append(record)
     for task_id in (
         value
@@ -840,10 +853,16 @@ def _joined_records_for_pair(
         )
 
 
-def _iter_trial_summaries(path: Path) -> Iterator[dict[str, Any]]:
+def _iter_trial_summaries(
+    path: Path, *, compact_flow: bool = False
+) -> Iterator[dict[str, Any]]:
     """Read join-sufficient rows while streaming past large step/state details."""
     rows = iter(_iter_gzip_records(path))
     for row in rows:
+        if row.get("stream_schema") == COMPACT_FLOW_SCHEMA or (
+            compact_flow and row.get("record_kind") in {"flow_state", "flow_step"}
+        ):
+            raise V4_6ArtifactError("unexpected flow detail outside its trial")
         if row.get("record_kind") != "trial":
             continue
         payload = row.get("payload")
@@ -881,6 +900,16 @@ def _iter_trial_summaries(path: Path) -> Iterator[dict[str, Any]]:
                 if not isinstance(trajectory, Mapping) or first_q is None:
                     raise V4_6ArtifactError("integrated planning witness is missing")
                 retained["trajectory"] = {**trajectory, "q": [first_q]}
+        elif compact_flow and record.get("column_id") == "flow":
+            trial_id = record.get("trial_id")
+            if not isinstance(trial_id, str) or row.get("trial_id") != trial_id:
+                raise V4_6ArtifactError(
+                    "integrated flow summary trial identity changed"
+                )
+            for _ in iter_compact_flow_chunks(
+                rows, trial_id=trial_id, details=details, result=retained
+            ):
+                pass
         record["result"] = retained
         yield record
 
@@ -1300,6 +1329,7 @@ def _block_view_payload(
         shard=shard,
         bank_digest=str(bank["sha256"]),
         config_digest=integrated_evaluation_digest(config),
+        compact_flow=scope == "study",
     )
     payload = module.build_integrated_application_block_view(
         shard,
@@ -1496,7 +1526,9 @@ def generate_integrated_application_package(
             shard_id=shard.shard_id,
             relative=shards[shard.shard_id],
             kind="gzip",
-            payload=_raw_records_for_shard(evaluator, task_rows, shard),
+            payload=_raw_records_for_shard(
+                evaluator, task_rows, shard, compact_flow=scope == "study"
+            ),
         )
         completed.add(shard.shard_id)
         if on_shard_complete is not None:

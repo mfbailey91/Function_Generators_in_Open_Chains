@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from inequality_mechanisms.audits.v4_4_artifact import read_json_text, strict_json
@@ -12,6 +14,7 @@ from inequality_mechanisms.experiments.v4.integrated_application import (
     TrialKey,
 )
 from inequality_mechanisms.experiments.v4.integrated_transport import (
+    COMPACT_FLOW_SCHEMA,
     IntegratedTransportError,
     integrated_task_shards,
     iter_hydrated_envelopes,
@@ -116,3 +119,80 @@ def test_trajectory_round_trip_and_missing_failed_row_rejection():
         list(iter_hydrated_envelopes([*records[:failed], *records[failed + 1 :]]))
     with pytest.raises(IntegratedTransportError, match="flow_state"):
         list(iter_hydrated_envelopes(records[:-1]))
+
+
+@pytest.fixture(scope="module")
+def long_flow_envelope():
+    envelope = _envelope()
+    flow = envelope.attempts[-3]
+    states = [
+        {"index": index, "u": [-0.0, index * 0.01], "t": index * 0.01}
+        for index in range(514)
+    ]
+    steps = [
+        {"step_index": index, "t": row["t"], "policy": {"status": "available"}}
+        for index, row in enumerate(states[:-1])
+    ]
+    long_flow = replace(
+        flow,
+        result={
+            **flow.result,
+            "states": states,
+            "steps": steps,
+            "completed_steps": len(steps),
+            "attempted_steps": len(steps),
+        },
+    )
+    return replace(
+        envelope, attempts=(*envelope.attempts[:-3], long_flow, *envelope.attempts[-2:])
+    )
+
+
+def test_study_compact_flow_expands_to_exact_plain_smoke_rows(long_flow_envelope):
+    expected = list(iter_integrated_envelope_records(long_flow_envelope))
+    compact = list(
+        iter_integrated_envelope_records(long_flow_envelope, compact_flow=True)
+    )
+    chunks = [item for item in compact if item["stream_schema"] == COMPACT_FLOW_SCHEMA]
+    assert [(chunk["first_index"], chunk["sample_count"]) for chunk in chunks] == [
+        (0, 512),
+        (512, 2),
+        (0, 512),
+        (512, 1),
+        (0, 1),
+        (0, 1),
+    ]
+    restored = list(iter_hydrated_envelopes(compact, compact_flow=True))
+    assert len(restored) == 1
+    assert strict_json(
+        list(iter_integrated_envelope_records(restored[0]))
+    ) == strict_json(expected)
+    with pytest.raises(IntegratedTransportError, match="flow_state"):
+        list(iter_hydrated_envelopes(compact))
+    with pytest.raises(IntegratedTransportError, match="compact flow chunk"):
+        list(iter_hydrated_envelopes(expected, compact_flow=True))
+
+
+@pytest.mark.parametrize(
+    "mutation", ["trial", "count", "sample_digest", "base64", "order"]
+)
+def test_study_compact_flow_rejects_changed_chunks(long_flow_envelope, mutation):
+    rows = list(iter_integrated_envelope_records(long_flow_envelope, compact_flow=True))
+    position = next(
+        index
+        for index, row in enumerate(rows)
+        if row["stream_schema"] == COMPACT_FLOW_SCHEMA
+    )
+    row = rows[position]
+    if mutation == "trial":
+        row["trial_id"] = "different-trial"
+    elif mutation == "count":
+        row["sample_count"] -= 1
+    elif mutation == "sample_digest":
+        row["inventory"]["chunks"][0]["original_samples_sha256"] = "0" * 64
+    elif mutation == "base64":
+        row["blobs"]["flow_state-00000.schema"] = "!invalid-base64"
+    else:
+        rows[position], rows[position + 1] = rows[position + 1], rows[position]
+    with pytest.raises(IntegratedTransportError, match="compact flow"):
+        list(iter_hydrated_envelopes(rows, compact_flow=True))
