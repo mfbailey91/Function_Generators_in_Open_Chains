@@ -63,6 +63,7 @@ from inequality_mechanisms.visualization.v4.paired_population import (
 _RESOURCE_LOG = "resources.jsonl"
 _PHASE_MANIFEST = "phase_manifest.json"
 _INTERRUPT_AFTER_EMISSIONS = 64
+_PILOT_INTERRUPTION_REPORT = "pilot_interruption.json"
 _RESOURCE_LOG_LIMIT = 8 * 1024**2
 
 
@@ -221,7 +222,11 @@ def _execute_phase(
     budget.checkpoint("phase_returned", result.get("progress"))
     if result["status"] == "complete":
         return read_population_json(campaign.phase_directory(phase) / _PHASE_MANIFEST)
-    if interrupt_after_emissions is not None and not budget.should_stop():
+    if (
+        interrupt_after_emissions is not None
+        and result.get("reason") == "controlled_shutdown"
+        and not budget.should_stop()
+    ):
         return result
     raise IncompletePopulationCampaign(
         {
@@ -312,6 +317,61 @@ def _calibrate(
         )
     budget.checkpoint("calibration_reports_complete")
     return choice, executed
+
+
+def _run_pilot_replay(
+    campaign: PopulationCampaign,
+    replay: PopulationPhase,
+    *,
+    config_digest: str,
+    budget: _Budget,
+    on_progress: Callable[[Mapping[str, Any]], None],
+) -> dict[str, Any]:
+    def exercise_interruption() -> dict[str, Any]:
+        interrupted = _execute_phase(
+            campaign,
+            replay,
+            config_digest=config_digest,
+            budget=budget,
+            on_progress=on_progress,
+            interrupt_after_emissions=_INTERRUPT_AFTER_EMISSIONS,
+        )
+        checkpoint = interrupted.get("remaining_inventory")
+        if (
+            interrupted.get("status") != "incomplete_execution"
+            or not isinstance(checkpoint, Mapping)
+            or checkpoint.get("reason") != "controlled_shutdown"
+            or int(checkpoint["n_remaining"]) <= 0
+        ):
+            raise PopulationCampaignError("planned pilot replay never interrupted")
+        return {
+            "phase_id": replay.phase_id,
+            "config_digest": config_digest,
+            "interrupt_after_emissions": _INTERRUPT_AFTER_EMISSIONS,
+            "checkpoint": dict(checkpoint),
+        }
+
+    # The report is written only after the deliberate stop returns. A partial
+    # replay directory alone can also mean the process died before that stop.
+    interruption = _write_report(
+        campaign, _PILOT_INTERRUPTION_REPORT, exercise_interruption
+    )
+    if (
+        interruption.get("phase_id") != replay.phase_id
+        or interruption.get("config_digest") != config_digest
+        or interruption.get("interrupt_after_emissions") != _INTERRUPT_AFTER_EMISSIONS
+    ):
+        raise PopulationCampaignError("planned pilot interruption identity changed")
+    resumed = _execute_phase(
+        campaign,
+        replay,
+        config_digest=config_digest,
+        budget=budget,
+        on_progress=on_progress,
+    )
+    if interruption.get("checkpoint") not in resumed["remaining_checkpoints"]:
+        raise PopulationCampaignError("planned pilot interruption was lost on resume")
+    return resumed
 
 
 def _design_projection(
@@ -475,19 +535,7 @@ def run_population_campaign(
             budget=budget,
             on_progress=on_progress,
         )
-        replay_path = campaign.phase_directory(replay)
-        if not replay_path.exists():
-            interrupted = _execute_phase(
-                campaign,
-                replay,
-                config_digest=config_digest,
-                budget=budget,
-                on_progress=on_progress,
-                interrupt_after_emissions=_INTERRUPT_AFTER_EMISSIONS,
-            )
-            if interrupted["status"] == "complete":
-                raise PopulationCampaignError("planned pilot replay never interrupted")
-        resumed = _execute_phase(
+        resumed = _run_pilot_replay(
             campaign,
             replay,
             config_digest=config_digest,
@@ -665,15 +713,18 @@ def run_population_campaign(
         "total_cpu_seconds": budget.cpu_seconds,
         "artifact_bytes": sum(row["byte_count"] for row in files),
     }
+    manifest_payload = (strict_json(manifest) + "\n").encode()
     if manifest["total_cpu_seconds"] >= float(
         campaign.design["max_cpu_seconds"]
-    ) or manifest["artifact_bytes"] >= int(campaign.design["max_artifact_bytes"]):
+    ) or manifest["artifact_bytes"] + len(manifest_payload) > int(
+        campaign.design["max_artifact_bytes"]
+    ):
         budget.checkpoint("campaign_finalize_resources_exhausted")
         return {
             "status": "incomplete_execution",
             "reason": "resource_budget_exhausted_before_finalize",
         }
-    publish_population_json(campaign.root / "manifest.json", manifest)
+    publish_population_bytes(campaign.root / "manifest.json", manifest_payload)
     return {
         "status": "complete",
         "n_files": len(files),

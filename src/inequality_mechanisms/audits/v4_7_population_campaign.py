@@ -30,7 +30,11 @@ from inequality_mechanisms.experiments.v4.paired_population_matrix import Popula
 from inequality_mechanisms.experiments.v4.population_bank_artifact import (
     restore_population_arms,
 )
-from inequality_mechanisms.experiments.v4.population_campaign import _tree_inventory
+from inequality_mechanisms.experiments.v4.population_campaign import (
+    _INTERRUPT_AFTER_EMISSIONS,
+    _PILOT_INTERRUPTION_REPORT,
+    _tree_inventory,
+)
 from inequality_mechanisms.experiments.v4.population_campaign_calibration import (
     compare_calibration_observations,
     heldout_claim_sensitivity,
@@ -250,6 +254,22 @@ def _audit_pilot(
         pilot.columns,
     )
     expected = _report(campaign, "pilot_audit.json")
+    interruption = _report(campaign, _PILOT_INTERRUPTION_REPORT)
+    checkpoint = interruption.get("checkpoint")
+    if (
+        set(interruption)
+        != {"phase_id", "config_digest", "interrupt_after_emissions", "checkpoint"}
+        or interruption["phase_id"] != replay.phase_id
+        or interruption["config_digest"] != config_digest
+        or interruption["interrupt_after_emissions"] != _INTERRUPT_AFTER_EMISSIONS
+        or not isinstance(checkpoint, Mapping)
+        or checkpoint.get("reason") != "controlled_shutdown"
+        or type(checkpoint.get("n_remaining")) is not int
+        or checkpoint["n_remaining"] <= 0
+    ):
+        raise PopulationCampaignAuditError(
+            "planned pilot interruption evidence changed"
+        )
     for left, right in zip(
         reader.read(pilot, config_digest=config_digest),
         reader.read(replay, config_digest=config_digest),
@@ -270,6 +290,7 @@ def _audit_pilot(
         or expected["scientific_digest"] != resumed["scientific_digest"]
         or expected["verified_cells"] != complete["n_cells"]
         or not expected["retained_interruption_records"]
+        or checkpoint not in resumed["remaining_checkpoints"]
         or expected["retained_interruption_records"] != resumed["remaining_checkpoints"]
     ):
         raise PopulationCampaignAuditError(
