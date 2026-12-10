@@ -1,0 +1,89 @@
+{
+  "design": {
+    "bootstrap_seed": 480704,
+    "calibrated_edge_n_samples": 32,
+    "campaign_id": "v4.7_paired_population_v1",
+    "cohort_counts": {
+      "calibration": 8,
+      "heldout": 32,
+      "heldout_refinement": 8,
+      "pilot": 16,
+      "production": 128
+    },
+    "confirmation_fallback_grid": 257,
+    "confirmation_fallback_timestep": 0.00125,
+    "confirmation_solver_seed": 480705,
+    "geometry_bank_digest": "4f3e5d8f6b494e6b695d9227a63f2c246baa123faa7284f9227c73be0510dee9",
+    "inherited_integrated_flow_dt": 0.01,
+    "inherited_integrated_tracking_dt": 0.01,
+    "integrated_config_digest": "981b97614f5b174df48e4149536272eaf46c854aba1cdb1ea3db70e1036eecb6",
+    "integration_timestep_ladder": [
+      0.01,
+      0.005,
+      0.0025
+    ],
+    "max_artifact_bytes": 8589934592,
+    "max_cpu_seconds": 86400,
+    "max_ram_fraction": 0.5,
+    "planning_grid_ladder": [
+      33,
+      65,
+      129
+    ],
+    "policy_cells": [
+      [
+        "planning",
+        "dijkstra"
+      ],
+      [
+        "planning",
+        "astar"
+      ],
+      [
+        "tracking",
+        "dls_0_05_uniform_scale"
+      ],
+      [
+        "force",
+        "unit_task_direction"
+      ],
+      [
+        "flow",
+        "u_euclidean"
+      ],
+      [
+        "flow",
+        "q_euclidean"
+      ],
+      [
+        "flow",
+        "u_covariant_q_control"
+      ]
+    ],
+    "schema_version": "v4.7.population_campaign_design.v1",
+    "solver_seed": 480703,
+    "task_bank_digest": "f3148274bac32e63f58731ec7ed40a81bdad50779cfb113655e8dc94b1802762",
+    "task_counts": {
+      "application": 64,
+      "neutral": 64
+    },
+    "workers": 1
+  },
+  "design_digest": "406e8f439fe015a1d0def148805dcce12b9a09c08e0422af4310a62ebb93998a",
+  "environment": {
+    "machine": "arm64",
+    "packages": {
+      "numpy": "2.4.6",
+      "scipy": "1.17.1"
+    },
+    "platform": "macOS-15.7.9-arm64-arm-64bit",
+    "population_ompl": "outside_frozen_primary_matrix",
+    "python": "3.11.15 | packaged by conda-forge | (main, Jun 11 2026, 03:29:05) [Clang 19.1.7 ]",
+    "python_implementation": "CPython",
+    "schema_version": "v4.7.population_environment.v1"
+  },
+  "geometry_cpu_seconds": 445.545832,
+  "ram_capacity_bytes": 38654705664,
+  "schema_version": "v4.7.population_campaign_identity.v1",
+  "source_revision": "1eabeaad86adcc8d8037deaca8ed946d6e01faa2"
+}

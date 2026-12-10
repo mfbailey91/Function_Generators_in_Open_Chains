@@ -1451,3 +1451,25 @@ all 221 tests in 350.71 seconds. Exact host-local outputs are
   `/tmp/v48_v47_geometry_registered.resource.json`. The V4.6 shared
   numerical audit regression also passed 20 tests in 183.80 seconds
   on the adopted V4.7 source.
+
+## V4.7 original calibration attempt — 2026-12-10 11:56 PST
+
+- The original registered command from `1eabeaad86adcc8d8037deaca8ed946d6e01faa2`
+  exited 1 at 11:52:43 PST while consolidating `neutral_037`. The
+  archive reader reported `phase archive changed after inventory`.
+  The coarse calibration ledger retained 798 verified cells of
+  its planned 21,504 and zero sealed pairs. All 18 active task
+  archives passed a separate read-only readback afterward.
+- The same-source guarded `--resume` advanced past that task and then
+  exited 1 with the same error at 11:56:16 PST. The incomplete
+  root now retains 966 verified cells, next index 966, and zero
+  sealed pairs. The settled journal records `1147.473682` total
+  CPU seconds, including the original geometry charge. No later
+  calibration rung, pilot, production or confirmation ran.
+- A disposable fixture reproduced the guard rejection after a ctime-only
+  extended-attribute update with identical archive bytes. This establishes
+  a possible mechanism. The exact cause of the two live discrepancies
+  remains unconfirmed. The exact original and resume logs are at
+  `/tmp/v48_v47_campaign_generation.*` and `/tmp/v48_v47_campaign_resume1.*`.
+  Their stderr SHA-256 values are `99623a5e29655698de4689e27ba2e589de32a089b3d03fa0e4721869aa28337e`
+  and `b8f1a7852c381073eec5556fa25d1bc8166f813a0b9d5ba3096debed2328df75` respectively.
