@@ -903,6 +903,7 @@ def _build_refinement_view(
                 "start_id",
                 "potential_id",
                 "policy_id",
+                "schema_version",
             )
         )
         if key in seen:
@@ -924,6 +925,7 @@ def _build_refinement_view(
                 str(row.get("start_id")),
                 str(row.get("potential_id")),
                 str(row.get("policy_id")),
+                str(row.get("schema_version")),
             ),
         ),
     }

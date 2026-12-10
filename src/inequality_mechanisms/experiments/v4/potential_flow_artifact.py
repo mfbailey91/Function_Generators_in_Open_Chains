@@ -23,6 +23,7 @@ from typing import Any
 
 from inequality_mechanisms.analysis.v4.potential_flow import (
     assess_stored_flow_refinement_summaries,
+    classify_retained_success_stopping_events,
 )
 from inequality_mechanisms.audits.v4_4_artifact import (
     inventory_digest,
@@ -1865,6 +1866,25 @@ def _refinement_report(
         raise V4_5ArtifactError(
             f"refinement report expected {expected_groups} groups, got {len(records)}"
         )
+    calibration_record_limit = _trajectory_record_ceiling(
+        config, scope="study", partition="calibration"
+    )
+
+    def calibration_records(
+        case_id: str, mechanism_id: str
+    ) -> Iterator[dict[str, Any]]:
+        return _iter_gzip_records(
+            root / shards[f"calibration::{case_id}::{mechanism_id}"],
+            max_records=calibration_record_limit,
+        )
+
+    classify_retained_success_stopping_events(
+        records,
+        calibration_records=calibration_records,
+        roundoff_floor=floor,
+        q_tolerance=q_limit,
+        x_normalized_tolerance=x_limit,
+    )
     counts = Counter(str(item["classification"]) for item in records)
     return {
         "schema_version": POTENTIAL_FLOW_REFINEMENT_SCHEMA,

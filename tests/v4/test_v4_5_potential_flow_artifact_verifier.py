@@ -19,6 +19,10 @@ from tests.flows._fixtures import (
     make_spec,
 )
 
+from inequality_mechanisms.analysis.v4.potential_flow import (
+    assess_stored_flow_refinement_summaries,
+    classify_retained_success_stopping_events,
+)
 from inequality_mechanisms.audits import v4_5_potential_flow_artifact as audit
 from inequality_mechanisms.audits.v4_production_guard import ProductionIdentity
 from inequality_mechanisms.experiments.v4.intrinsic_static_wrench_config import (
@@ -485,6 +489,94 @@ def test_readme_replays_exact_retained_labels(
         scope=scope, aggregate=aggregate, revision=identity.source_revision
     )
     assert rebuilt == _readme_text(scope=scope, aggregate=aggregate, identity=identity)
+
+
+def test_success_event_requires_agreement_on_common_preterminal_grid() -> None:
+    flattened: list[dict[str, Any]] = []
+    summaries = []
+    for index, dt in enumerate((0.01, 0.005, 0.0025)):
+        base = make_spec(
+            IDENTITY_PLANT,
+            policy_id="q_euclidean",
+            start_u=(0.6, 0.0),
+            dt=dt,
+            horizon=8.0,
+            success_tolerance=1e-3,
+            run_id=f"halving-{index}",
+        )
+        spec = replace(
+            base,
+            source_identity={
+                "run_kind": "retained_refinement" if index else "primary",
+                "sample_grid_index": [8, 24],
+            },
+        )
+        result = run_potential_flow(IDENTITY_PLANT, spec)
+        records = list(trajectory_records(result))
+        flattened.extend(records)
+        summaries.append(records[0]["payload"])
+    assessment = {
+        "case_id": "synthetic_case",
+        "mechanism_id": "synthetic_linear",
+        "start_id": "synthetic_start",
+        "potential_id": "phi_q",
+        "policy_id": "q_euclidean",
+        **assess_stored_flow_refinement_summaries(*summaries),
+    }
+    assert assessment["classification"] == "refinement_diverged"
+    assert assessment["terminal_codes"] == ["success"] * 3
+    repaired = dict(assessment)
+    classify_retained_success_stopping_events(
+        [repaired],
+        calibration_records=lambda _case, _arm: flattened,
+        roundoff_floor=1e-12,
+        q_tolerance=1e-3,
+        x_normalized_tolerance=1e-3,
+    )
+    witness = repaired["stopping_event_audit"]
+    assert witness["status"] == "success_stop_time_sensitive"
+    assert witness["last_aligned_time"] < min(witness["terminal_times"])
+    assert repaired["classification"] == "event_sensitive"
+    assert repaired["retained_convergence_pass"] is None
+    assert not repaired["successive_q_discrepancy_decreased"]
+
+    config = load_potential_flow_experiment()
+    config["study"]["case_ids"] = ["synthetic_case"]
+    config["common"].update(
+        mechanisms=["synthetic_linear"], potentials=["phi_q"], policies=["q_euclidean"]
+    )
+    audit_inputs: dict[str, Any] = {
+        "config": config,
+        "contract": load_potential_flow_contract(),
+        "summaries": summaries,
+        "calibration_inventory": [],
+        "calibration_records": lambda _case, _arm: flattened,
+    }
+    retained_report = audit._refinement_report(**audit_inputs)
+    assert retained_report["records"] == [repaired]
+    assert audit.verify_potential_flow_refinement(retained_report, **audit_inputs)
+
+    bad_state = next(
+        record
+        for record in flattened
+        if record["run_id"] == "halving-2"
+        and record["record_kind"] == "state"
+        and record["payload"]["index"] == 8
+    )
+    bad_state["payload"]["q"][0] += 0.005
+    classify_retained_success_stopping_events(
+        [assessment],
+        calibration_records=lambda _case, _arm: flattened,
+        roundoff_floor=1e-12,
+        q_tolerance=1e-3,
+        x_normalized_tolerance=1e-3,
+    )
+    assert assessment["classification"] == "refinement_diverged"
+    assert assessment["stopping_event_audit"]["status"] == "unresolved"
+    with pytest.raises(
+        audit.V4_5PotentialFlowArtifactError, match="refinement mismatch"
+    ):
+        audit.verify_potential_flow_refinement(retained_report, **audit_inputs)
 
 
 def test_fabricated_inspector_is_rejected_from_canonical_records(

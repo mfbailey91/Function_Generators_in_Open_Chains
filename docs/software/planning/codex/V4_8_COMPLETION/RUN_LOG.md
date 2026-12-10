@@ -871,3 +871,52 @@ do not put a package's own eventual commit hash into its self-hashed files.
   45 V4.7 tests, with both scoped quality gates. The V4.6 read-only
   geometry preflight found all 51 retained case/arm domains eligible.
   No V4.6 bank was frozen before the V4.5 internal gate.
+
+## V4.5 retained stopping-event diagnosis — 2026-12-09 18:00 PST
+
+- The read-only exact `(8,24)` calibration probe found same-success rows
+  with larger finest discrepancies at their separately stopped endpoints.
+  For `span_j1_145_j2_095`, Fourbar, `phi_q`, `q_euclidean`, stopping times
+  were `6.400`, `6.415`, and `6.425`. Stopped Q discrepancies were
+  `1.1218538920054755e-6` and `1.9501695689427834e-6`. The original
+  stopped-endpoint classifier marked this triplet `refinement_diverged`.
+- Independent live comparisons on the 640 equal-time samples through
+  `t=6.39`, strictly before the first success event, found pointwise
+  decrease for Q and X/L. The maximum Q discrepancy fell from
+  `5.744187909861864e-4` to `2.8631024193437327e-4`; the X/L maximum fell
+  from `5.626556425053358e-4` to `2.8044708377207816e-4`. The Fourbar
+  covariant control also passed the same pre-event test. Both normalized
+  finer maxima remain within `1e-3` and all three paths have zero
+  retained potential increases.
+- The study now requires an explicit stopping-event witness before it
+  may classify an otherwise divergent same-success triplet as
+  event-sensitive. It uses exact aligned pre-terminal states and the
+  inherited tolerance and roundoff floor. Stable success alone never
+  avoids the gate. The stop-time discrepancy and all raw endpoint fields
+  remain visible, and the study reader reconstructs the witness from
+  canonical trajectories. The fixed and adaptive presentation retains
+  both assessment identities when the same start occurs in both banks.
+- The original fixed calibration probe is still running. The registered
+  study root remains untouched. Its acceptance requires accounting for all
+  306 fixed triplets. Any unresolved divergence still blocks the primary bank.
+- The analytical success fixture reproduces the endpoint reversal and
+  is accepted only with the common-time witness. Altering one retained
+  quarter-step Q state keeps the triplet divergent and invalidates the
+  originally accepted report on independent replay. The combined V4.5
+  and flow suite passed 122 tests and the full scoped quality gate passed.
+
+## V4.8 inspector fixture — recorded 2026-12-09 18:00 PST
+
+- Source checkpoint `fa98c01ab6a8a719bec86e3c6fe7bf99cfcec246` adds the
+  inspector and a disjoint review preview in the prep checkout. All 56
+  V4.8 tests passed, as did the scoped quality gate and a JavaScript
+  syntax check. A prior reproduction-test run overlapped shared source
+  edits and rejected the changed source identity. The clean test rerun
+  passed.
+- At 17:52 PST in an isolated fixture, keyboard submission opened
+  `application::case_000::application_001::fourbar`. The browser showed
+  six exact comparison IDs and typed flow time/travel timeouts. Changing
+  the mechanism to the span-matched gearbox updated the loaded row IDs
+  and removed the fixture's Fourbar timeouts from the display. The
+  canonical source path was visible. This observed source fixture leaves
+  the actual V4.8 campaign UI gate pending.

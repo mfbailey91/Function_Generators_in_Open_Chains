@@ -545,6 +545,23 @@ def test_coordinate_and_refinement_views_preserve_canonical_outcomes(
     )
 
 
+def test_refinement_view_keeps_fixed_and_adaptive_records_at_one_start(
+    canonical_records,
+) -> None:
+    _, _, refinement = canonical_records
+    fixed = refinement[0]
+    adaptive = {
+        **fixed,
+        "schema_version": "v4.5.potential_flow.adaptive_refinement.v1",
+        "record_kind": "refinement_assessment",
+    }
+    view = viz._build_refinement_view([fixed, adaptive], case_id=CASE_ID)
+    assert len(view["records"]) == 2
+    assert view == viz._build_refinement_view([adaptive, fixed], case_id=CASE_ID)
+    with pytest.raises(viz.PotentialFlowVisualizationError, match="duplicate"):
+        viz._build_refinement_view([fixed, fixed], case_id=CASE_ID)
+
+
 def _canonical_maps(canonical_records):
     fields, trajectories, refinement = canonical_records
     fields_by_id = {str(row["field_id"]): row for row in fields}

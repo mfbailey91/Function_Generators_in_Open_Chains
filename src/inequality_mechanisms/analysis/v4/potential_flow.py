@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import math
 from collections import Counter, defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -30,6 +31,8 @@ FLOW_ATTEMPT_SUMMARY_SCHEMA = "v4.5.potential_flow.attempt_summary.v1"
 FLOW_FIELD_SUMMARY_SCHEMA = "v4.5.potential_flow.field_summary.v1"
 FLOW_MECHANISM_PAIR_SCHEMA = "v4.5.potential_flow.mechanism_pair.v1"
 FLOW_COORDINATE_PAIR_SCHEMA = "v4.5.potential_flow.coordinate_pair.v1"
+FLOW_STOPPING_EVENT_AUDIT_SCHEMA = "v4.5.potential_flow.stopping_event_audit.v1"
+_CALIBRATION_TIME_ATOL = 1e-12
 
 
 class PotentialFlowAnalysisError(ValueError):
@@ -524,6 +527,177 @@ def assess_stored_flow_refinement_summaries(
         "retained_convergence_pass": retained_pass,
         "classification": classification,
     }
+
+
+@dataclass(slots=True)
+class _CalibrationTrace:
+    stride: int
+    coarse_dt: float
+    stop_time: float | None = None
+    length_scale: float | None = None
+    states: list[tuple[float, float, float, float]] = field(default_factory=list)
+
+    def add_summary(self, summary: Mapping[str, Any]) -> None:
+        spec, _metrics, code, dt = _stored_summary_parts(summary)
+        if (
+            self.stop_time is not None
+            or code != TERMINAL_SUCCESS
+            or not math.isclose(
+                dt * self.stride, self.coarse_dt, abs_tol=1e-15, rel_tol=0
+            )
+        ):
+            raise PotentialFlowAnalysisError(
+                "calibration stopping trace identity changed"
+            )
+        self.stop_time = _stored_float(
+            summary, "final_t", label="calibration stop time"
+        )
+        self.length_scale = _stored_float(
+            spec, "length_scale", label="calibration reach"
+        )
+
+    def add_state(self, state: Mapping[str, Any]) -> None:
+        index = state.get("index")
+        if self.stop_time is None or type(index) is not int or index < 0:
+            raise PotentialFlowAnalysisError("invalid retained calibration state index")
+        if index % self.stride:
+            return
+        time = _stored_float(state, "t", label="calibration state time")
+        if index != len(self.states) * self.stride or not math.isclose(
+            time,
+            len(self.states) * self.coarse_dt,
+            abs_tol=_CALIBRATION_TIME_ATOL,
+            rel_tol=0,
+        ):
+            raise PotentialFlowAnalysisError(
+                "calibration trajectories lack aligned samples"
+            )
+        q = _stored_vector(state.get("q"), label="aligned calibration Q")
+        x = _stored_vector(state.get("x"), label="aligned calibration X")
+        if q.shape != (2,) or x.shape != (2,):
+            raise PotentialFlowAnalysisError(
+                "aligned calibration geometry must be planar"
+            )
+        self.states.append((float(q[0]), float(q[1]), float(x[0]), float(x[1])))
+
+
+def _stopping_event_witness(
+    traces: Sequence[_CalibrationTrace],
+    *,
+    roundoff_floor: float,
+    q_tolerance: float,
+    x_normalized_tolerance: float,
+) -> dict[str, Any]:
+    stop_times = [trace.stop_time for trace in traces if trace.stop_time is not None]
+    reach = traces[0].length_scale
+    if (
+        len(stop_times) != 3
+        or reach is None
+        or reach <= 0.0
+        or any(trace.length_scale != reach or not trace.states for trace in traces)
+    ):
+        raise PotentialFlowAnalysisError("incomplete calibration stopping traces")
+    coarse_dt = traces[0].coarse_dt
+    if any(
+        len(trace.states)
+        != 1 + math.floor((stop_time + _CALIBRATION_TIME_ATOL) / coarse_dt)
+        for trace, stop_time in zip(traces, stop_times, strict=True)
+    ):
+        raise PotentialFlowAnalysisError(
+            "calibration trace coverage disagrees with stop time"
+        )
+    sample_count = min(len(trace.states) for trace in traces)
+    if (sample_count - 1) * coarse_dt >= min(stop_times) - _CALIBRATION_TIME_ATOL:
+        sample_count -= 1
+    witness: dict[str, Any] = {
+        "schema_version": FLOW_STOPPING_EVENT_AUDIT_SCHEMA,
+        "terminal_times": stop_times,
+        "aligned_sample_count": sample_count,
+        "last_aligned_time": (sample_count - 1) * coarse_dt if sample_count else None,
+    }
+    if sample_count < 2:
+        return {**witness, "status": "insufficient_common_pre_event_samples"}
+    coarse, half, fine = (np.asarray(trace.states[:sample_count]) for trace in traces)
+    q_coarse = np.linalg.norm(coarse[:, :2] - half[:, :2], axis=1)
+    q_fine = np.linalg.norm(half[:, :2] - fine[:, :2], axis=1)
+    x_coarse = np.linalg.norm(coarse[:, 2:] - half[:, 2:], axis=1) / reach
+    x_fine = np.linalg.norm(half[:, 2:] - fine[:, 2:], axis=1) / reach
+    checks = {
+        "q_fine_max_within_tolerance": bool(np.max(q_fine) <= q_tolerance),
+        "x_fine_max_within_tolerance": bool(np.max(x_fine) <= x_normalized_tolerance),
+        "q_refinement_decreased_at_aligned_samples": bool(
+            np.all(q_fine <= q_coarse + roundoff_floor)
+        ),
+        "x_refinement_decreased_at_aligned_samples": bool(
+            np.all(x_fine <= x_coarse + roundoff_floor)
+        ),
+    }
+    return {
+        **witness,
+        **checks,
+        "maximum_aligned_q_discrepancy": [
+            float(np.max(q_coarse)),
+            float(np.max(q_fine)),
+        ],
+        "maximum_aligned_x_over_l_discrepancy": [
+            float(np.max(x_coarse)),
+            float(np.max(x_fine)),
+        ],
+        "status": "success_stop_time_sensitive"
+        if all(checks.values())
+        else "unresolved",
+    }
+
+
+def classify_retained_success_stopping_events(
+    assessments: Sequence[dict[str, Any]],
+    *,
+    calibration_records: Callable[[str, str], Iterable[Mapping[str, Any]]],
+    roundoff_floor: float,
+    q_tolerance: float,
+    x_normalized_tolerance: float,
+) -> None:
+    """Resolve stop-time sensitivity only with verified common-time trajectories."""
+    candidates: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for row in assessments:
+        if (
+            row["classification"] == "refinement_diverged"
+            and row["terminal_codes"] == [TERMINAL_SUCCESS] * 3
+            and row["finest_q_within_tolerance"]
+            and row["finest_x_within_tolerance"]
+            and row["potential_increase_counts"] == [0, 0, 0]
+            and max(row["terminal_time_coarse_half"], row["terminal_time_half_quarter"])
+            > _CALIBRATION_TIME_ATOL
+        ):
+            candidates[(row["case_id"], row["mechanism_id"])].append(row)
+
+    for (case_id, mechanism_id), rows in candidates.items():
+        traces = {
+            run_id: _CalibrationTrace(stride, row["dt"][0])
+            for row in rows
+            for stride, run_id in zip((1, 2, 4), row["run_ids"], strict=True)
+        }
+        for envelope in calibration_records(case_id, mechanism_id):
+            trace = traces.get(envelope["run_id"])
+            if trace is None:
+                continue
+            payload = envelope["payload"]
+            if envelope["record_kind"] == "attempt_summary":
+                trace.add_summary(payload)
+            elif envelope["record_kind"] == "state":
+                trace.add_state(payload)
+        for row in rows:
+            witness = _stopping_event_witness(
+                [traces[run_id] for run_id in row["run_ids"]],
+                roundoff_floor=roundoff_floor,
+                q_tolerance=q_tolerance,
+                x_normalized_tolerance=x_normalized_tolerance,
+            )
+            row["stopping_event_audit"] = witness
+            if witness["status"] == "success_stop_time_sensitive":
+                row["classification"] = "event_sensitive"
+                row["event_sensitive"] = True
+                row["retained_convergence_pass"] = None
 
 
 def _refinement_key(result: FlowResult) -> tuple[Any, ...]:

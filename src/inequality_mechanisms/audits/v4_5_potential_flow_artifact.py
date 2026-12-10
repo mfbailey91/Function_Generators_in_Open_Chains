@@ -13,8 +13,8 @@ import math
 import os
 import subprocess
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import replace
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -83,6 +83,7 @@ POTENTIAL_FLOW_FIELD_SPEC_SCHEMA = "v4.5.potential_flow.field_spec.v1"
 FLOW_RESULT_SCHEMA = "v4.5.potential_flow.result.v1"
 FLOW_STATE_SCHEMA = "v4.5.potential_flow.state.v1"
 FLOW_STEP_SCHEMA = "v4.5.potential_flow.step.v1"
+FLOW_STOPPING_EVENT_AUDIT_SCHEMA = "v4.5.potential_flow.stopping_event_audit.v1"
 
 MAX_POTENTIAL_FLOW_JSONL_RECORD_BYTES = 1_000_000
 MAX_POTENTIAL_FLOW_METADATA_BYTES = MAX_PRODUCTION_METADATA_BYTES
@@ -2404,12 +2405,286 @@ def _norm_difference(left: Any, right: Any, label: str) -> float:
     return float(np.linalg.norm(left_vector - right_vector))
 
 
+@dataclass(slots=True)
+class _VerifierCalibrationTrace:
+    run_id: str
+    case_id: str
+    mechanism_id: str
+    stride: int
+    coarse_dt: float
+    stop_time: float | None = None
+    length_scale: float | None = None
+    states: list[tuple[float, float, float, float]] = field(default_factory=list)
+
+    def _verify_envelope(self, envelope: Mapping[str, Any], kind: str) -> None:
+        _exact_fields(envelope, _ENVELOPE_FIELDS, "calibration trace envelope")
+        if (
+            envelope.get("schema_version") != POTENTIAL_FLOW_TRAJECTORY_RECORD_SCHEMA
+            or envelope.get("record_kind") != kind
+            or envelope.get("run_id") != self.run_id
+            or envelope.get("case_id") != self.case_id
+            or envelope.get("mechanism_id") != self.mechanism_id
+        ):
+            raise V4_5PotentialFlowArtifactError(
+                "calibration trace envelope identity changed"
+            )
+        _close(
+            envelope.get("dt"),
+            self.coarse_dt / self.stride,
+            "calibration trace envelope dt",
+        )
+
+    def add_summary(self, envelope: Mapping[str, Any]) -> None:
+        self._verify_envelope(envelope, "attempt_summary")
+        summary = _mapping(envelope.get("payload"), "calibration trace summary")
+        _exact_fields(summary, _SUMMARY_FIELDS, "calibration trace summary")
+        spec = _mapping(summary.get("spec"), "calibration trace spec")
+        _exact_fields(spec, _SPEC_FIELDS, "calibration trace spec")
+        if (
+            self.stop_time is not None
+            or summary.get("schema_version") != FLOW_RESULT_SCHEMA
+            or summary.get("run_id") != self.run_id
+            or summary.get("case_id") != self.case_id
+            or summary.get("mechanism_id") != self.mechanism_id
+            or summary.get("terminal_code") != "success"
+            or spec.get("run_id") != self.run_id
+        ):
+            raise V4_5PotentialFlowArtifactError(
+                "calibration stopping summary identity changed"
+            )
+        _close(
+            spec.get("dt"),
+            self.coarse_dt / self.stride,
+            "calibration stopping summary dt",
+        )
+        self.stop_time = _finite_float(summary.get("final_t"), "calibration stop time")
+        self.length_scale = _finite_float(spec.get("length_scale"), "calibration reach")
+
+    def add_state(self, envelope: Mapping[str, Any]) -> None:
+        self._verify_envelope(envelope, "state")
+        state = _mapping(envelope.get("payload"), "calibration trace state")
+        _exact_fields(state, _STATE_FIELDS, "calibration trace state")
+        index = state.get("index")
+        if (
+            self.stop_time is None
+            or state.get("schema_version") != FLOW_STATE_SCHEMA
+            or type(index) is not int
+            or index < 0
+        ):
+            raise V4_5PotentialFlowArtifactError(
+                "invalid retained calibration state index"
+            )
+        if index % self.stride:
+            return
+        time = _finite_float(state.get("t"), "calibration state time")
+        if index != len(self.states) * self.stride or not math.isclose(
+            time,
+            len(self.states) * self.coarse_dt,
+            abs_tol=1e-12,
+            rel_tol=0.0,
+        ):
+            raise V4_5PotentialFlowArtifactError(
+                "calibration trajectories lack aligned samples"
+            )
+        q = _vector(state.get("q"), "aligned calibration Q", size=2)
+        x = _vector(state.get("x"), "aligned calibration X", size=2)
+        self.states.append((float(q[0]), float(q[1]), float(x[0]), float(x[1])))
+
+
+def _verify_stopping_event_witness(
+    traces: Sequence[_VerifierCalibrationTrace],
+    *,
+    roundoff_floor: float,
+    q_tolerance: float,
+    x_normalized_tolerance: float,
+) -> dict[str, Any]:
+    stop_times = [trace.stop_time for trace in traces if trace.stop_time is not None]
+    reach = traces[0].length_scale
+    if (
+        len(stop_times) != 3
+        or reach is None
+        or reach <= 0.0
+        or any(trace.length_scale != reach or not trace.states for trace in traces)
+    ):
+        raise V4_5PotentialFlowArtifactError("incomplete calibration stopping traces")
+    coarse_dt = traces[0].coarse_dt
+    if any(
+        len(trace.states) != 1 + math.floor((stop_time + 1e-12) / coarse_dt)
+        for trace, stop_time in zip(traces, stop_times, strict=True)
+    ):
+        raise V4_5PotentialFlowArtifactError(
+            "calibration trace coverage disagrees with stop time"
+        )
+    sample_count = min(len(trace.states) for trace in traces)
+    if (sample_count - 1) * coarse_dt >= min(stop_times) - 1e-12:
+        sample_count -= 1
+    witness: dict[str, Any] = {
+        "schema_version": FLOW_STOPPING_EVENT_AUDIT_SCHEMA,
+        "terminal_times": stop_times,
+        "aligned_sample_count": sample_count,
+        "last_aligned_time": ((sample_count - 1) * coarse_dt if sample_count else None),
+    }
+    if sample_count < 2:
+        return {**witness, "status": "insufficient_common_pre_event_samples"}
+    coarse, half, fine = (
+        np.asarray(trace.states[:sample_count], dtype=np.float64) for trace in traces
+    )
+    q_coarse = np.linalg.norm(coarse[:, :2] - half[:, :2], axis=1)
+    q_fine = np.linalg.norm(half[:, :2] - fine[:, :2], axis=1)
+    x_coarse = np.linalg.norm(coarse[:, 2:] - half[:, 2:], axis=1) / reach
+    x_fine = np.linalg.norm(half[:, 2:] - fine[:, 2:], axis=1) / reach
+    checks = {
+        "q_fine_max_within_tolerance": bool(np.max(q_fine) <= q_tolerance),
+        "x_fine_max_within_tolerance": bool(np.max(x_fine) <= x_normalized_tolerance),
+        "q_refinement_decreased_at_aligned_samples": bool(
+            np.all(q_fine <= q_coarse + roundoff_floor)
+        ),
+        "x_refinement_decreased_at_aligned_samples": bool(
+            np.all(x_fine <= x_coarse + roundoff_floor)
+        ),
+    }
+    return {
+        **witness,
+        **checks,
+        "maximum_aligned_q_discrepancy": [
+            float(np.max(q_coarse)),
+            float(np.max(q_fine)),
+        ],
+        "maximum_aligned_x_over_l_discrepancy": [
+            float(np.max(x_coarse)),
+            float(np.max(x_fine)),
+        ],
+        "status": (
+            "success_stop_time_sensitive" if all(checks.values()) else "unresolved"
+        ),
+    }
+
+
+def _classify_retained_success_stopping_events(
+    assessments: Sequence[dict[str, Any]],
+    *,
+    calibration_records: Callable[[str, str], Iterable[Mapping[str, Any]]],
+    roundoff_floor: float,
+    q_tolerance: float,
+    x_normalized_tolerance: float,
+) -> None:
+    candidates: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for row in assessments:
+        terminal_times_changed = (
+            max(
+                _finite_float(
+                    row.get("terminal_time_coarse_half"),
+                    "calibration coarse-half terminal time discrepancy",
+                ),
+                _finite_float(
+                    row.get("terminal_time_half_quarter"),
+                    "calibration half-quarter terminal time discrepancy",
+                ),
+            )
+            > 1e-12
+        )
+        if (
+            row.get("classification") == "refinement_diverged"
+            and row.get("terminal_codes") == ["success"] * 3
+            and row.get("finest_q_within_tolerance") is True
+            and row.get("finest_x_within_tolerance") is True
+            and row.get("potential_increase_counts") == [0, 0, 0]
+            and terminal_times_changed
+        ):
+            case_id = str(row.get("case_id"))
+            mechanism_id = str(row.get("mechanism_id"))
+            candidates.setdefault((case_id, mechanism_id), []).append(row)
+
+    for (case_id, mechanism_id), rows in candidates.items():
+        traces: dict[str, _VerifierCalibrationTrace] = {}
+        for row in rows:
+            run_ids = row.get("run_ids")
+            dt = row.get("dt")
+            if (
+                not isinstance(run_ids, Sequence)
+                or isinstance(run_ids, (str, bytes))
+                or len(run_ids) != 3
+                or any(not isinstance(run_id, str) or not run_id for run_id in run_ids)
+                or len(set(run_ids)) != 3
+                or not isinstance(dt, Sequence)
+                or isinstance(dt, (str, bytes))
+                or len(dt) != 3
+            ):
+                raise V4_5PotentialFlowArtifactError(
+                    "calibration stopping identity changed"
+                )
+            coarse_dt = _finite_float(dt[0], "calibration stopping coarse dt")
+            if not (
+                math.isclose(
+                    _finite_float(dt[1], "calibration stopping half dt") * 2.0,
+                    coarse_dt,
+                    abs_tol=1e-15,
+                    rel_tol=0.0,
+                )
+                and math.isclose(
+                    _finite_float(dt[2], "calibration stopping quarter dt") * 4.0,
+                    coarse_dt,
+                    abs_tol=1e-15,
+                    rel_tol=0.0,
+                )
+            ):
+                raise V4_5PotentialFlowArtifactError(
+                    "calibration stopping timesteps changed"
+                )
+            for stride, run_id in zip((1, 2, 4), run_ids, strict=True):
+                if run_id in traces:
+                    raise V4_5PotentialFlowArtifactError(
+                        "calibration stopping run ID is duplicated"
+                    )
+                traces[run_id] = _VerifierCalibrationTrace(
+                    run_id=run_id,
+                    case_id=case_id,
+                    mechanism_id=mechanism_id,
+                    stride=stride,
+                    coarse_dt=coarse_dt,
+                )
+
+        for envelope_value in calibration_records(case_id, mechanism_id):
+            envelope = _mapping(envelope_value, "calibration trace envelope")
+            run_id = envelope.get("run_id")
+            trace = traces.get(run_id) if isinstance(run_id, str) else None
+            if trace is None:
+                continue
+            kind = envelope.get("record_kind")
+            if kind == "attempt_summary":
+                trace.add_summary(envelope)
+            elif kind == "state":
+                trace.add_state(envelope)
+            elif kind not in {"step", "terminal_event"}:
+                raise V4_5PotentialFlowArtifactError(
+                    "calibration trace record kind changed"
+                )
+            else:
+                trace._verify_envelope(envelope, str(kind))
+
+        for row in rows:
+            run_ids = [str(run_id) for run_id in row["run_ids"]]
+            witness = _verify_stopping_event_witness(
+                [traces[run_id] for run_id in run_ids],
+                roundoff_floor=roundoff_floor,
+                q_tolerance=q_tolerance,
+                x_normalized_tolerance=x_normalized_tolerance,
+            )
+            row["stopping_event_audit"] = witness
+            if witness["status"] == "success_stop_time_sensitive":
+                row["classification"] = "event_sensitive"
+                row["event_sensitive"] = True
+                row["retained_convergence_pass"] = None
+
+
 def _refinement_report(
     *,
     config: Mapping[str, Any],
     contract: Mapping[str, Any],
     summaries: Sequence[Mapping[str, Any]],
     calibration_inventory: Sequence[Mapping[str, str]],
+    calibration_records: Callable[[str, str], Iterable[Mapping[str, Any]]]
+    | None = None,
 ) -> dict[str, Any]:
     cases = flow_case_ids(config, "study")
     mechanisms = tuple(str(item) for item in config["common"]["mechanisms"])
@@ -2547,6 +2822,14 @@ def _refinement_report(
     )
     if len(records) != expected_groups:
         raise V4_5PotentialFlowArtifactError("refinement group count changed")
+    if calibration_records is not None:
+        _classify_retained_success_stopping_events(
+            records,
+            calibration_records=calibration_records,
+            roundoff_floor=floor,
+            q_tolerance=q_limit,
+            x_normalized_tolerance=x_limit,
+        )
     counts = Counter(str(item["classification"]) for item in records)
     return {
         "schema_version": POTENTIAL_FLOW_REFINEMENT_SCHEMA,
@@ -2570,12 +2853,15 @@ def verify_potential_flow_refinement(
     contract: Mapping[str, Any],
     summaries: Sequence[Mapping[str, Any]],
     calibration_inventory: Sequence[Mapping[str, str]],
+    calibration_records: Callable[[str, str], Iterable[Mapping[str, Any]]]
+    | None = None,
 ) -> dict[str, Any]:
     expected = _refinement_report(
         config=config,
         contract=contract,
         summaries=summaries,
         calibration_inventory=calibration_inventory,
+        calibration_records=calibration_records,
     )
     if strict_json(stored) != strict_json(expected):
         raise V4_5PotentialFlowArtifactError("potential-flow refinement mismatch")
@@ -4204,12 +4490,25 @@ def verify_v4_5_potential_flow_artifact(
                         "sha256": str(inventory_by_path[relative]["sha256"]),
                     }
                 )
+        calibration_record_limit = _trajectory_record_ceiling(
+            config, scope=scope, partition="calibration"
+        )
+
+        def calibration_records(
+            case_id: str, mechanism_id: str
+        ) -> Iterator[Mapping[str, Any]]:
+            return _iter_gzip(
+                package / shards[f"calibration::{case_id}::{mechanism_id}"],
+                max_records=calibration_record_limit,
+            )
+
         refinement = verify_potential_flow_refinement(
             _read_json(package / "refinement.json", label="potential-flow refinement"),
             config=config,
             contract=contract,
             summaries=summaries,
             calibration_inventory=calibration_inventory,
+            calibration_records=calibration_records,
         )
         refinement_records = tuple(
             _mapping(item, "refinement row") for item in refinement["records"]

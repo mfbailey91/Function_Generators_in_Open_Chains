@@ -175,6 +175,18 @@ event-sensitive outcomes. Resume verifies source/configuration/bank identity
 and completed shard hashes before appending missing work. The read-only
 verification mode calls the independent artifact audit.
 
+For a fixed calibration triplet that succeeds at different times, the
+terminal samples can lie on different sides of the stopping-time grid.
+An otherwise divergent same-success triplet is classified as event-sensitive
+only when both stopped finer discrepancies remain within the accepted limits,
+there are no retained potential increases, and the exact shared pre-event
+samples have nonincreasing successive Q and X/L discrepancies. The finer
+maximum on that shared interval must also satisfy the original limits.
+The report preserves the stopped endpoint measurements and records the
+separate pre-event witness. The independent audit rebuilds this witness
+from retained state records. An unresolved discrepancy still stops the
+full primary bank.
+
 ## 5. Evidence protection and source/evidence commits
 
 All production entry points must use the same preflight implementation. This includes Python APIs, CLI wrappers, packaging/report paths, and any resume entry point. It must run before the first filesystem mutation and check:
