@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Run, resume, or independently verify the frozen V4.7 paired population."""
+
+from __future__ import annotations
+
+import argparse
+import signal
+from collections.abc import Mapping
+from types import FrameType
+from typing import Any
+
+from inequality_mechanisms.audits.v4_4_artifact import strict_json
+from inequality_mechanisms.audits.v4_7_population_campaign import (
+    verify_v4_7_population_campaign,
+)
+from inequality_mechanisms.audits.v4_artifact_guard import CANONICAL_REPO_ROOT
+from inequality_mechanisms.experiments.v4.population_campaign import (
+    run_population_campaign,
+)
+from inequality_mechanisms.experiments.v4.population_campaign_runtime import (
+    open_population_campaign,
+)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--generate", action="store_true")
+    mode.add_argument("--resume", action="store_true")
+    mode.add_argument("--verify", action="store_true")
+    parser.add_argument(
+        "--geometry-cpu-seconds",
+        type=float,
+        help="measured CPU charge for retained geometry authoring attempts",
+    )
+    args = parser.parse_args()
+    if args.generate != (args.geometry_cpu_seconds is not None):
+        parser.error("--generate requires --geometry-cpu-seconds")
+    campaign = open_population_campaign(
+        CANONICAL_REPO_ROOT,
+        resume=args.resume,
+        geometry_cpu_seconds=args.geometry_cpu_seconds,
+        read_only=args.verify,
+    )
+    if args.verify:
+        print(strict_json(verify_v4_7_population_campaign(campaign)), flush=True)
+        return 0
+
+    stopping = False
+
+    def request_checkpoint(_signum: int, _frame: FrameType | None) -> None:
+        nonlocal stopping
+        stopping = True
+
+    def progress(record: Mapping[str, Any]) -> None:
+        print(strict_json(dict(record), indent=None), flush=True)
+
+    signal.signal(signal.SIGINT, request_checkpoint)
+    signal.signal(signal.SIGTERM, request_checkpoint)
+    total = run_population_campaign(
+        campaign, on_progress=progress, stop_requested=lambda: stopping
+    )
+    print(strict_json(total), flush=True)
+    return 0 if total["status"] == "complete" else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

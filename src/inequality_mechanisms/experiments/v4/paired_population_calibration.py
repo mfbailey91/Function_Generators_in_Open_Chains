@@ -37,6 +37,7 @@ class PopulationCalibrationObservation:
     actuator_cost: float | None = None
     final_x: tuple[float, float] | None = None
     rms_error: float | None = None
+    convergence_time: float | None = None
 
 
 def _inventory(

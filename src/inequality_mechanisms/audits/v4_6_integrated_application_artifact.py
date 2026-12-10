@@ -942,6 +942,7 @@ def _verify_flow(
     task: IntegratedMotionTask,
     live_robot: Any | None,
     deep_stride: int,
+    expected_source_identity: Mapping[str, Any] | None = None,
 ) -> None:
     result = _mapping(record["result"], "flow result")
     if (
@@ -964,7 +965,12 @@ def _verify_flow(
             "flow boundary attribution changed"
         )
     spec = _mapping(result.get("spec"), "flow spec")
-    if spec.get("source_identity") != _trial_identity(record):
+    identity = (
+        _trial_identity(record)
+        if expected_source_identity is None
+        else expected_source_identity
+    )
+    if spec.get("source_identity") != identity:
         raise V4_6IntegratedApplicationArtifactError("flow source identity changed")
     if (
         spec.get("start_id") != f"{task.task_id}/start"
@@ -1137,19 +1143,38 @@ def verify_integrated_trial(
         raise V4_6IntegratedApplicationArtifactError(
             "trial status must be a retained typed outcome"
         )
-    if cell[0] == "planning":
+    verify_integrated_policy_numerics(
+        record, task=task, live_robot=live_robot, deep_stride=deep_stride
+    )
+    return dict(record)
+
+
+def verify_integrated_policy_numerics(
+    record: Mapping[str, Any],
+    *,
+    task: IntegratedMotionTask,
+    live_robot: Any | None,
+    deep_stride: int,
+    expected_source_identity: Mapping[str, Any] | None = None,
+) -> None:
+    """Replay saved physics after the caller has checked the enclosing cell identity."""
+    column = record["column_id"]
+    if column == "planning":
         _verify_planning(record, task=task)
-    elif cell[0] == "tracking":
+    elif column == "tracking":
         _verify_tracking(record, task=task)
-    elif cell[0] == "force":
+    elif column == "force":
         _verify_force(record, task=task)
-    else:
+    elif column == "flow":
         _verify_flow(
             record,
             task=task,
             live_robot=live_robot,
             deep_stride=deep_stride,
+            expected_source_identity=expected_source_identity,
         )
+    else:
+        raise V4_6IntegratedApplicationArtifactError("unknown integrated column")
     if live_robot is not None:
         _verify_live_witness(
             record,
@@ -1157,7 +1182,6 @@ def verify_integrated_trial(
             live_robot=live_robot,
             deep_stride=deep_stride,
         )
-    return dict(record)
 
 
 def _metric(

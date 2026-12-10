@@ -671,6 +671,36 @@ def preflight_fresh_generation(
     )
 
 
+def preflight_incomplete_campaign(
+    repo_root: Path,
+    *,
+    registered_root: str,
+    expected_identity: ProductionIdentity,
+) -> Path:
+    """Check shared locks for a phase-based runner with its own shard ledger.
+
+    The caller must authenticate the campaign identity and each resumable phase
+    ledger before writing any new phase or shard.
+    """
+    repo = Path(repo_root).expanduser().resolve(strict=True)
+    registry = load_mission_registry(repo)
+    _assert_mission_branch(repo, registry)
+    target = _resolve_registered_destination(
+        repo, registry, registered_root=registered_root, destination=None
+    )
+    if not target.is_dir() or target.is_symlink():
+        raise ProductionResumeError("continuation requires the exact campaign root")
+    manifest = target / "manifest.json"
+    if manifest.exists() or manifest.is_symlink():
+        raise ProductionResumeError("a finalized campaign may never be continued")
+    _validate_production_identity(expected_identity)
+    verify_mission_locks(repo, registry)
+    revision = _assert_source_clean(repo, exclude=registered_root)
+    if revision != expected_identity.source_revision:
+        raise ProductionResumeError("campaign generation source has changed")
+    return target
+
+
 def sha256_file(path: Path, *, max_bytes: int | None = None) -> str:
     """Hash one shard without following any writer-controlled metadata."""
     if max_bytes is not None and max_bytes < 1:

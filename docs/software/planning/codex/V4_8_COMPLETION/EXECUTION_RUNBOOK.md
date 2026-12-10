@@ -231,6 +231,39 @@ the forward residual are still checked on every lookup. A focused comparison
 requires bitwise identical edge costs, the same admitted topology, and the
 same complete plan with the cache disabled.
 
+### Implemented V4.7 production entry points
+
+Run after the V4.6 internal gate and after committing the V4.7 source.
+
+```bash
+python scripts/check_v4_7_quality.py
+python -m pytest -q tests/v4/test_v4_7*.py
+python scripts/author_v4_7_population_geometry.py --freeze
+python scripts/author_v4_7_population_geometry.py --verify
+python scripts/author_v4_7_population_geometry.py --replay
+
+python scripts/generate_v4_7_paired_population.py --generate --geometry-cpu-seconds "${V47_GEOMETRY_CPU_SECONDS}"
+python scripts/generate_v4_7_paired_population.py --resume
+python scripts/generate_v4_7_paired_population.py --verify
+```
+
+Commit the verified geometry-only bank before the main campaign. Set
+`V47_GEOMETRY_CPU_SECONDS` from the recorded geometry authoring CPU charge,
+including completed or failed attempts within the campaign envelope.
+Calibration runs the declared adjacent grid and timestep levels, resolving
+boundary and rank transitions at the finest applicable level. Flow
+calibration computes the time-weighted Cartesian target RMS from the
+retained accepted states. Production numerics respect the accepted V4.6
+timestep as well as the population calibration.
+
+The runner keeps typed attempts and exact remaining cell identities, uses
+lossless binary64 trajectory chunks, and verifies every completed phase on
+resume. The pilot uses the 16 frozen pairs and a separate intentional
+interrupt/resume replay. The resource projection reserves an independent
+verification pass. The 128 production pairs freeze the primary analysis,
+claim identities, and descriptor models before the 32 heldout pairs run.
+The fixed eight-pair refinement subset measures numerical sensitivity.
+
 ## 5. Evidence protection and source/evidence commits
 
 All production entry points must use the same preflight implementation. This includes Python APIs, CLI wrappers, packaging/report paths, and any resume entry point. It must run before the first filesystem mutation and check:

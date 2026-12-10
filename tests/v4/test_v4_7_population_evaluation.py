@@ -8,7 +8,13 @@ import numpy as np
 import pytest
 
 from inequality_mechanisms.audits.v4_4_artifact import strict_json
-from inequality_mechanisms.experiments.v4.integrated_motion import CommonQDomain
+from inequality_mechanisms.audits.v4_6_integrated_application_artifact import (
+    verify_integrated_policy_numerics,
+)
+from inequality_mechanisms.experiments.v4.integrated_motion import (
+    CommonQDomain,
+    IntegratedMotionTask,
+)
 from inequality_mechanisms.experiments.v4.paired_population_bank import (
     _draw_axis,
     realize_population_pair,
@@ -119,6 +125,21 @@ def test_real_population_cells_bind_witness_and_numeric_payload(
         with pytest.raises((PopulationCellRecordError, PopulationTrajectoryCodecError)):
             solver.validate(cell, outcome, edited)
     result = load_population_result(cell, outcome, blobs, task_row=task)
+    verify_integrated_policy_numerics(
+        {
+            "column_id": cell.column_id,
+            "policy_id": cell.policy_id,
+            "trial_id": cell.cell_id,
+            "arm_id": cell.arm_id,
+            "case_or_pair_id": cell.pair_id,
+            "status": outcome["status"],
+            "result": result,
+        },
+        task=IntegratedMotionTask.from_bank_row(task),
+        live_robot=None,
+        deep_stride=1,
+        expected_source_identity=cell.to_dict(),
+    )
     if column == "flow":
         assert result["states"]
         assert result["steps"]

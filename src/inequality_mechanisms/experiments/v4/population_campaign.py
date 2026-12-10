@@ -1,0 +1,681 @@
+"""Run the guarded V4.7 population campaign from calibration to confirmation."""
+
+from __future__ import annotations
+
+import os
+import time
+from collections import Counter
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import replace
+from pathlib import Path
+from typing import Any, Literal
+
+from inequality_mechanisms.analysis.v4.population_descriptor_confirmation import (
+    evaluate_population_descriptor_confirmation,
+    freeze_population_descriptor_models,
+    verify_population_descriptor_model_freeze,
+)
+from inequality_mechanisms.analysis.v4.population_outcomes import (
+    analyze_population_outcomes,
+)
+from inequality_mechanisms.audits.v4_4_artifact import (
+    inventory_digest,
+    read_json_text,
+    strict_json,
+)
+from inequality_mechanisms.audits.v4_production_guard import sha256_file
+from inequality_mechanisms.experiments.v4.paired_population_matrix import (
+    PopulationCell,
+    project_population_budget,
+)
+from inequality_mechanisms.experiments.v4.population_campaign_calibration import (
+    compare_calibration_observations,
+    heldout_claim_sensitivity,
+    phase_calibration_observations,
+)
+from inequality_mechanisms.experiments.v4.population_campaign_design import (
+    ALL_COLUMNS,
+    CAMPAIGN_ID,
+    NUMERICAL_COLUMNS,
+    PopulationPhase,
+    calibration_phases,
+    fine_calibration_columns,
+    freeze_numerical_choice,
+    population_digest,
+    post_calibration_phases,
+)
+from inequality_mechanisms.experiments.v4.population_campaign_runtime import (
+    PopulationCampaign,
+    PopulationCampaignError,
+    publish_population_bytes,
+    publish_population_json,
+    read_population_json,
+)
+from inequality_mechanisms.experiments.v4.population_phase_artifact import (
+    PopulationPhaseProgress,
+)
+from inequality_mechanisms.visualization.v4.paired_population import (
+    plot_population_descriptors,
+    plot_population_effects,
+    render_population_readout,
+)
+
+_RESOURCE_LOG = "resources.jsonl"
+_PHASE_MANIFEST = "phase_manifest.json"
+_INTERRUPT_AFTER_EMISSIONS = 64
+_RESOURCE_LOG_LIMIT = 8 * 1024**2
+
+
+def _tree_inventory(root: Path, *, hash_contents: bool) -> list[dict[str, Any]]:
+    files = []
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink():
+            raise PopulationCampaignError("population campaign contains a symlink")
+        if path.is_dir() or (hash_contents and path == root / "manifest.json"):
+            continue
+        if not path.is_file():
+            raise PopulationCampaignError(
+                "population campaign contains a non-regular member"
+            )
+        record: dict[str, Any] = {
+            "path": path.relative_to(root).as_posix(),
+            "byte_count": path.stat().st_size,
+        }
+        if hash_contents:
+            record["sha256"] = sha256_file(path)
+        files.append(record)
+    return files
+
+
+class _Budget:
+    def __init__(
+        self, campaign: PopulationCampaign, *, stop_requested: Callable[[], bool]
+    ):
+        self.campaign = campaign
+        self.path = campaign.root / _RESOURCE_LOG
+        self.operator_stop = stop_requested
+        self.prior_cpu = campaign.geometry_cpu_seconds
+        self.prior_wall = 0.0
+        self._start_cpu = time.process_time()
+        self._start_wall = time.monotonic()
+        if self.path.exists() or self.path.is_symlink():
+            if self.path.is_symlink() or not self.path.is_file():
+                raise PopulationCampaignError("resource log must be a regular file")
+            with self.path.open("rb") as stream:
+                data = stream.read(_RESOURCE_LOG_LIMIT + 1)
+            if len(data) > _RESOURCE_LOG_LIMIT or not data.endswith(b"\n"):
+                raise PopulationCampaignError(
+                    "resource log exceeds its limit or is torn"
+                )
+            for line in data.splitlines():
+                event = read_json_text(line.decode())
+                if (
+                    event["source_revision"] != campaign.source_revision
+                    or event["campaign_id"] != CAMPAIGN_ID
+                    or event["total_cpu_seconds"] < self.prior_cpu
+                    or event["total_wall_seconds"] < self.prior_wall
+                ):
+                    raise PopulationCampaignError(
+                        "resource log identity or usage changed"
+                    )
+                self.prior_cpu = float(event["total_cpu_seconds"])
+                self.prior_wall = float(event["total_wall_seconds"])
+
+    @property
+    def cpu_seconds(self) -> float:
+        return self.prior_cpu + time.process_time() - self._start_cpu
+
+    @property
+    def artifact_bytes(self) -> int:
+        return sum(
+            item["byte_count"]
+            for item in _tree_inventory(self.campaign.root, hash_contents=False)
+        )
+
+    def should_stop(self) -> bool:
+        return self.operator_stop() or self.cpu_seconds >= float(
+            self.campaign.design["max_cpu_seconds"]
+        )
+
+    def checkpoint(self, event: str, snapshot: Mapping[str, Any] | None = None) -> None:
+        report = {
+            "schema_version": "v4.7.population_resource_checkpoint.v1",
+            "campaign_id": CAMPAIGN_ID,
+            "source_revision": self.campaign.source_revision,
+            "event": event,
+            "total_cpu_seconds": self.cpu_seconds,
+            "total_wall_seconds": self.prior_wall + time.monotonic() - self._start_wall,
+            "phase": None if snapshot is None else dict(snapshot),
+        }
+        record = (strict_json(report, indent=None) + "\n").encode()
+        flags = os.O_CREAT | os.O_APPEND | os.O_WRONLY | os.O_NOFOLLOW
+        descriptor = os.open(self.path, flags, 0o644)
+        with os.fdopen(descriptor, "ab") as stream:
+            if os.fstat(stream.fileno()).st_size + len(record) > _RESOURCE_LOG_LIMIT:
+                raise PopulationCampaignError(
+                    "population resource log exceeded its cap"
+                )
+            stream.write(record)
+            stream.flush()
+            os.fsync(stream.fileno())
+
+
+class IncompletePopulationCampaign(RuntimeError):
+    def __init__(self, detail: Mapping[str, Any]):
+        super().__init__(str(detail["reason"]))
+        self.detail = dict(detail)
+
+
+def _write_report(
+    campaign: PopulationCampaign,
+    filename: str,
+    produce: Callable[[], Mapping[str, Any]],
+) -> dict[str, Any]:
+    path = campaign.root / filename
+    if path.exists() or path.is_symlink():
+        result = read_population_json(path)
+        if (
+            set(result) != {"design_digest", "payload", "sha256"}
+            or result["design_digest"] != campaign.design_digest
+            or result["sha256"] != population_digest(result["payload"])
+        ):
+            raise PopulationCampaignError(f"stored report identity changed: {filename}")
+        return dict(result["payload"])
+    payload = dict(produce())
+    publish_population_json(
+        path,
+        {
+            "design_digest": campaign.design_digest,
+            "payload": payload,
+            "sha256": population_digest(payload),
+        },
+    )
+    return payload
+
+
+def _execute_phase(
+    campaign: PopulationCampaign,
+    phase: PopulationPhase,
+    *,
+    config_digest: str,
+    budget: _Budget,
+    on_progress: Callable[[Mapping[str, Any]], None],
+    interrupt_after_emissions: int | None = None,
+) -> dict[str, Any]:
+    def progressed(progress: PopulationPhaseProgress) -> None:
+        data = progress.to_dict()
+        budget.checkpoint("phase_progress", data)
+        on_progress(data)
+
+    result = campaign.run_phase(
+        phase,
+        config_digest=config_digest,
+        remaining_cpu_seconds=float(campaign.design["max_cpu_seconds"])
+        - budget.cpu_seconds,
+        remaining_artifact_bytes=int(campaign.design["max_artifact_bytes"])
+        - budget.artifact_bytes,
+        on_progress=progressed,
+        stop_requested=budget.should_stop,
+        interrupt_after_emissions=interrupt_after_emissions,
+    )
+    budget.checkpoint("phase_returned", result.get("progress"))
+    if result["status"] == "complete":
+        return read_population_json(campaign.phase_directory(phase) / _PHASE_MANIFEST)
+    if interrupt_after_emissions is not None and not budget.should_stop():
+        return result
+    raise IncompletePopulationCampaign(
+        {
+            "reason": "phase_incomplete",
+            "phase_id": phase.phase_id,
+            "phase_result": result,
+        }
+    )
+
+
+def _calibrate(
+    campaign: PopulationCampaign,
+    budget: _Budget,
+    on_progress: Callable[[Mapping[str, Any]], None],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    coarse, middle, _ = calibration_phases(campaign.design)
+    identity = campaign.design_digest
+    executed = [
+        _execute_phase(
+            campaign,
+            phase,
+            config_digest=identity,
+            budget=budget,
+            on_progress=on_progress,
+        )
+        for phase in (coarse, middle)
+    ]
+
+    def compare_coarse() -> dict[str, Any]:
+        left = phase_calibration_observations(
+            campaign,
+            coarse,
+            config_digest=identity,
+            columns=NUMERICAL_COLUMNS,
+            stop_requested=budget.should_stop,
+        )
+        right = phase_calibration_observations(
+            campaign,
+            middle,
+            config_digest=identity,
+            columns=NUMERICAL_COLUMNS,
+            stop_requested=budget.should_stop,
+        )
+        return compare_calibration_observations(left, right, columns=NUMERICAL_COLUMNS)
+
+    adjacent = _write_report(
+        campaign, "calibration_coarse_to_middle.json", compare_coarse
+    )
+    finer_columns = fine_calibration_columns(campaign.design, adjacent)
+    finer_report: dict[str, Any] = {}
+    if finer_columns:
+        fine = calibration_phases(campaign.design, finer_columns=finer_columns)[2]
+        executed.append(
+            _execute_phase(
+                campaign,
+                fine,
+                config_digest=identity,
+                budget=budget,
+                on_progress=on_progress,
+            )
+        )
+
+        def compare_fine() -> dict[str, Any]:
+            readings = [
+                phase_calibration_observations(
+                    campaign,
+                    phase,
+                    config_digest=identity,
+                    columns=finer_columns,
+                    stop_requested=budget.should_stop,
+                )
+                for phase in (middle, fine)
+            ]
+            return compare_calibration_observations(*readings, columns=finer_columns)
+
+        finer_report = _write_report(
+            campaign, "calibration_middle_to_fine.json", compare_fine
+        )
+    expected = freeze_numerical_choice(
+        campaign.design,
+        coarse_to_middle=adjacent,
+        middle_to_fine=finer_report,
+    )
+    choice = _write_report(campaign, "calibration.json", lambda: expected)
+    if choice != expected:
+        raise PopulationCampaignError(
+            "stored numerical choice differs from calibration"
+        )
+    budget.checkpoint("calibration_reports_complete")
+    return choice, executed
+
+
+def _design_projection(
+    campaign: PopulationCampaign,
+    budget: _Budget,
+    completed: Sequence[Mapping[str, Any]],
+    remaining: Sequence[PopulationPhase],
+) -> dict[str, Any]:
+    counts: Counter[str] = Counter({name: 0 for name in ALL_COLUMNS})
+    for phase in remaining:
+        counts.update(phase.counts())
+    cpu_rates = {name: 0.0 for name in ALL_COLUMNS}
+    byte_rates = {name: 0.0 for name in ALL_COLUMNS}
+    peak_rss = 0
+    for manifest in completed:
+        usage = manifest["resources_by_column"]
+        peak_rss = max(peak_rss, int(manifest["resource_totals"]["peak_rss_bytes"]))
+        sample_bytes = sum(
+            int(pair["byte_count"]) for pair in manifest["completed_pairs"]
+        )
+        blob_bytes = sum(row["blob_byte_count"] for row in usage.values())
+        shared_bytes = max(0, sample_bytes - blob_bytes) / manifest["n_cells"]
+        for name, row in usage.items():
+            if row["n_cells"]:
+                n = row["n_cells"]
+                cpu_rates[name] = max(
+                    cpu_rates[name],
+                    (
+                        row["attempt_cpu_seconds"]
+                        + row["scientific_validation_cpu_seconds"]
+                    )
+                    / n,
+                )
+                byte_rates[name] = max(
+                    byte_rates[name], row["blob_byte_count"] / n + shared_bytes
+                )
+    if any(cpu_rates[name] <= 0.0 or byte_rates[name] <= 0.0 for name in ALL_COLUMNS):
+        raise PopulationCampaignError("resource projection lacks a measured column")
+    # Independent readback is a second budgeted pass over the complete matrix.
+    projected_cpu = {name: measure * 2.0 for name, measure in cpu_rates.items()}
+    projection = project_population_budget(
+        completed_cpu_seconds=budget.cpu_seconds,
+        completed_artifact_bytes=budget.artifact_bytes,
+        remaining_cells_by_column=counts,
+        cpu_seconds_per_cell=projected_cpu,
+        artifact_bytes_per_cell=byte_rates,
+        peak_work_unit_rss_bytes=peak_rss,
+        available_ram_bytes=campaign.ram_capacity_bytes,
+        max_workers=1,
+    )
+    return {
+        "schema_version": "v4.7.population_resource_projection.v1",
+        **projection,
+        "remaining_cells_by_column": dict(counts),
+        "cpu_seconds_per_cell": projected_cpu,
+        "artifact_bytes_per_cell": byte_rates,
+        "profile_method": "maximum_phase_mean_by_column_and_verification_pass",
+    }
+
+
+def _analyze_cohort(
+    campaign: PopulationCampaign,
+    phase: PopulationPhase,
+    *,
+    cohort: Literal["production", "heldout"],
+    config_digest: str,
+    budget: _Budget,
+) -> dict[str, Any]:
+    def rows() -> Iterator[tuple[PopulationCell, Mapping[str, Any]]]:
+        for cell, outcome, _ in campaign.iter_phase(phase, config_digest=config_digest):
+            if budget.should_stop():
+                raise InterruptedError("stopped while verifying population outcomes")
+            yield cell, outcome
+
+    return analyze_population_outcomes(
+        rows(), task_bank=campaign.tasks, allocation=campaign.allocation, cohort=cohort
+    )
+
+
+def _refinement_report(
+    campaign: PopulationCampaign,
+    heldout: PopulationPhase,
+    refinement: PopulationPhase,
+    *,
+    config_digest: str,
+    budget: _Budget,
+    production_estimands: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    readings = [
+        phase_calibration_observations(
+            campaign,
+            phase,
+            config_digest=config_digest,
+            columns=NUMERICAL_COLUMNS,
+            stop_requested=budget.should_stop,
+        )
+        for phase in (heldout, refinement)
+    ]
+    return {
+        "schema_version": "v4.7.population_heldout_refinement.v1",
+        "pair_ids": list(campaign.allocation.heldout_refinement_pairs),
+        "columns": compare_calibration_observations(
+            *readings,
+            columns=NUMERICAL_COLUMNS,
+            pair_ids=campaign.allocation.heldout_refinement_pairs,
+        ),
+        "claim_sensitivity": heldout_claim_sensitivity(
+            campaign,
+            readings[0],
+            readings[1],
+            production_estimands=production_estimands,
+        ),
+    }
+
+
+def run_population_campaign(
+    campaign: PopulationCampaign,
+    *,
+    on_progress: Callable[[Mapping[str, Any]], None],
+    stop_requested: Callable[[], bool],
+) -> dict[str, Any]:
+    """Advance only after exact calibration, resource, and production-freeze gates."""
+    budget = _Budget(campaign, stop_requested=stop_requested)
+    try:
+        choice, completed = _calibrate(campaign, budget, on_progress)
+        if choice["status"] != "selected":
+            raise IncompletePopulationCampaign(
+                {"reason": "population_resolution_limited", "numerical_choice": choice}
+            )
+        config_digest = choice["sha256"]
+        pilot, production, heldout, refinement = post_calibration_phases(
+            campaign.design, choice
+        )
+        replay = replace(pilot, phase_id="pilot_interrupted_replay")
+        _write_report(
+            campaign,
+            "calibration_resource_projection.json",
+            lambda: _design_projection(
+                campaign,
+                budget,
+                completed,
+                (pilot, replay, production, heldout, refinement),
+            ),
+        )
+        pilot_budget = _write_report(
+            campaign,
+            "pilot_replay_resource_projection.json",
+            lambda: _design_projection(campaign, budget, completed, (pilot, replay)),
+        )
+        if pilot_budget["resource_projection_status"] != "within_envelope":
+            raise IncompletePopulationCampaign(
+                {
+                    "reason": "resource_projection_exceeds_envelope",
+                    "projection": pilot_budget,
+                }
+            )
+        run = _execute_phase(
+            campaign,
+            pilot,
+            config_digest=config_digest,
+            budget=budget,
+            on_progress=on_progress,
+        )
+        replay_path = campaign.phase_directory(replay)
+        if not replay_path.exists():
+            interrupted = _execute_phase(
+                campaign,
+                replay,
+                config_digest=config_digest,
+                budget=budget,
+                on_progress=on_progress,
+                interrupt_after_emissions=_INTERRUPT_AFTER_EMISSIONS,
+            )
+            if interrupted["status"] == "complete":
+                raise PopulationCampaignError("planned pilot replay never interrupted")
+        resumed = _execute_phase(
+            campaign,
+            replay,
+            config_digest=config_digest,
+            budget=budget,
+            on_progress=on_progress,
+        )
+        if (
+            run["n_cells"] != resumed["n_cells"]
+            or run["scientific_digest"] != resumed["scientific_digest"]
+            or not resumed["remaining_checkpoints"]
+        ):
+            raise PopulationCampaignError(
+                "interrupted pilot replay differs from unbroken pilot"
+            )
+        _write_report(
+            campaign,
+            "pilot_audit.json",
+            lambda: {
+                "primary_phase": pilot.phase_id,
+                "interrupted_replay_phase": replay.phase_id,
+                "verified_cells": run["n_cells"],
+                "scientific_digest": run["scientific_digest"],
+                "retained_interruption_records": resumed["remaining_checkpoints"],
+            },
+        )
+        projection = _write_report(
+            campaign,
+            "pilot_resource_projection.json",
+            lambda: _design_projection(
+                campaign,
+                budget,
+                (*completed, run, resumed),
+                (production, heldout, refinement),
+            ),
+        )
+        if projection["resource_projection_status"] != "within_envelope":
+            raise IncompletePopulationCampaign(
+                {
+                    "reason": "resource_projection_exceeds_envelope",
+                    "projection": projection,
+                }
+            )
+        _execute_phase(
+            campaign,
+            production,
+            config_digest=config_digest,
+            budget=budget,
+            on_progress=on_progress,
+        )
+        estimates = _write_report(
+            campaign,
+            "production_analysis.json",
+            lambda: _analyze_cohort(
+                campaign,
+                production,
+                cohort="production",
+                config_digest=config_digest,
+                budget=budget,
+            ),
+        )
+        source_identity = {
+            "campaign_id": CAMPAIGN_ID,
+            "source_git_revision": campaign.source_revision,
+            "config_digest": config_digest,
+            "population_bank_digest": campaign.geometry["sha256"],
+            "task_bank_digest": campaign.tasks["sha256"],
+        }
+        claims = [
+            [row["bank_id"], row["metric_id"], row["policy_id"]]
+            for row in estimates["estimands"]
+        ]
+        model = _write_report(
+            campaign,
+            "descriptor_freeze.json",
+            lambda: freeze_population_descriptor_models(
+                estimates["estimands"],
+                population_bank=campaign.geometry,
+                source_identity=source_identity,
+                claim_identities=claims,
+            ),
+        )
+        verify_population_descriptor_model_freeze(
+            model,
+            production_reports=estimates["estimands"],
+            population_bank=campaign.geometry,
+            source_identity=source_identity,
+            claim_identities=claims,
+        )
+        budget.checkpoint("production_report_claims_and_models_frozen")
+        _execute_phase(
+            campaign,
+            heldout,
+            config_digest=config_digest,
+            budget=budget,
+            on_progress=on_progress,
+        )
+        confirmation = _write_report(
+            campaign,
+            "heldout_analysis.json",
+            lambda: _analyze_cohort(
+                campaign,
+                heldout,
+                cohort="heldout",
+                config_digest=config_digest,
+                budget=budget,
+            ),
+        )
+        _write_report(
+            campaign,
+            "confirmation.json",
+            lambda: evaluate_population_descriptor_confirmation(
+                model,
+                confirmation["estimands"],
+                population_bank=campaign.geometry,
+                source_identity=source_identity,
+            ),
+        )
+        _execute_phase(
+            campaign,
+            refinement,
+            config_digest=config_digest,
+            budget=budget,
+            on_progress=on_progress,
+        )
+        refined = _write_report(
+            campaign,
+            "heldout_refinement.json",
+            lambda: _refinement_report(
+                campaign,
+                heldout,
+                refinement,
+                config_digest=config_digest,
+                budget=budget,
+                production_estimands=estimates["estimands"],
+            ),
+        )
+        views = {
+            "index.html": render_population_readout(
+                estimates, confirmation, refined
+            ).encode(),
+            "population_effects.png": plot_population_effects(estimates, confirmation),
+            "population_descriptors.png": plot_population_descriptors(
+                estimates, campaign.geometry["pairs"]
+            ),
+        }
+        for name, rendered in views.items():
+            path = campaign.root / name
+            if path.is_file() and not path.is_symlink():
+                if (
+                    path.stat().st_size != len(rendered)
+                    or path.read_bytes() != rendered
+                ):
+                    raise PopulationCampaignError("retained population view changed")
+            else:
+                publish_population_bytes(path, rendered)
+        budget.checkpoint("production_and_confirmation_analysis_complete")
+    except IncompletePopulationCampaign as exc:
+        budget.checkpoint("campaign_incomplete")
+        return {"status": "incomplete_execution", **exc.detail}
+    except InterruptedError:
+        budget.checkpoint("campaign_interrupted")
+        return {"status": "incomplete_execution", "reason": "operator_or_resource_stop"}
+
+    files = _tree_inventory(campaign.root, hash_contents=True)
+    manifest = {
+        "schema_version": "v4.7.population_campaign_manifest.v1",
+        "package_status": "complete",
+        "source_revision": campaign.source_revision,
+        "design_digest": campaign.design_digest,
+        "geometry_bank_digest": campaign.geometry["sha256"],
+        "task_bank_digest": campaign.tasks["sha256"],
+        "n_files": len(files),
+        "files": files,
+        "files_digest": inventory_digest(files),
+        "total_cpu_seconds": budget.cpu_seconds,
+        "artifact_bytes": sum(row["byte_count"] for row in files),
+    }
+    if manifest["total_cpu_seconds"] >= float(
+        campaign.design["max_cpu_seconds"]
+    ) or manifest["artifact_bytes"] >= int(campaign.design["max_artifact_bytes"]):
+        budget.checkpoint("campaign_finalize_resources_exhausted")
+        return {
+            "status": "incomplete_execution",
+            "reason": "resource_budget_exhausted_before_finalize",
+        }
+    publish_population_json(campaign.root / "manifest.json", manifest)
+    return {
+        "status": "complete",
+        "n_files": len(files),
+        "files_digest": manifest["files_digest"],
+    }
