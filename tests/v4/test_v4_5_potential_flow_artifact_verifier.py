@@ -300,9 +300,7 @@ def test_q_inverse_realization_uses_only_the_declared_state_tolerance() -> None:
         audit.verify_potential_flow_trajectory_records(inaccurate_residual)
 
     above_tolerance = copy.deepcopy(records)
-    changed_states = [
-        row for row in above_tolerance if row["record_kind"] == "state"
-    ]
+    changed_states = [row for row in above_tolerance if row["record_kind"] == "state"]
     changed_states[1]["payload"]["q"][0] += 2e-9
     with pytest.raises(audit.V4_5PotentialFlowArtifactError, match="Euler transition"):
         audit.verify_potential_flow_trajectory_records(above_tolerance)
