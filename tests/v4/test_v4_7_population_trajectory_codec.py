@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import lzma
 import zlib
 
 import numpy as np
@@ -38,6 +39,47 @@ def test_exact_float64_round_trip_preserves_sign_zero_and_subnormals():
     restored = decode_population_trajectory(metadata, chunk, **_READ)
     np.testing.assert_array_equal(restored.view(np.uint64), values.view(np.uint64))
     assert encode_population_trajectory(values, **_ARGS) == (metadata, chunk)
+
+
+@pytest.mark.parametrize("rows", [1, 7, 8, 255, 256, 257, 263, 8192])
+def test_exact_finite_word_patterns_at_layout_boundaries(rows):
+    random = np.random.default_rng(seed=47)
+    words = random.integers(0, 2**64, size=(rows, 3), dtype=np.uint64)
+    values = words.view(np.float64)
+    values[~np.isfinite(values)] = np.finfo(np.float64).max
+    values[-1] = [-0.0, -np.nextafter(0.0, 1.0), -np.finfo(np.float64).max]
+    metadata, blob = encode_population_trajectory(values, **_ARGS)
+    expected = (
+        "little_endian_uint64_delta6_time_bitplanes_xz"
+        if rows >= 256
+        else "little_endian_uint64_delta2_shuffled_columns_xz"
+    )
+    assert metadata["encoding"] == expected
+    assert encode_population_trajectory(values, **_ARGS) == (metadata, blob)
+    restored = decode_population_trajectory(metadata, blob, **_READ)
+    np.testing.assert_array_equal(restored.view(np.uint64), words)
+
+
+def test_rehashed_nonzero_padding_and_wrong_decompressed_size_fail():
+    rows = 257
+    metadata, blob = encode_population_trajectory(np.ones((rows, 3)), **_ARGS)
+    raw = bytearray(lzma.decompress(blob))
+    padding_byte = (rows + 7) // 8 - 1
+    assert raw[padding_byte] & 1 == 0
+    raw[padding_byte] |= 1
+    for changed, error in (
+        (raw, "bitplane padding"),
+        (raw[:-1], "decompressed shape"),
+        (raw + b"\x00", "decompressed shape"),
+    ):
+        compressed = lzma.compress(changed, preset=0)
+        changed_metadata = {
+            **metadata,
+            "compressed_bytes": len(compressed),
+            "compressed_sha256": hashlib.sha256(compressed).hexdigest(),
+        }
+        with pytest.raises(PopulationTrajectoryCodecError, match=error):
+            decode_population_trajectory(changed_metadata, compressed, **_READ)
 
 
 def test_legacy_delta_stream_still_decodes_exactly():
