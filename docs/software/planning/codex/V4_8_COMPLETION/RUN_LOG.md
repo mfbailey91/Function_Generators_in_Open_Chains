@@ -843,3 +843,31 @@ do not put a package's own eventual commit hash into its self-hashed files.
   README repair independently matches the original retained bytes. The
   view-only replay is repeating with the repaired order. These are audit
   code repairs and do not change any original smoke result files.
+
+## V4.5 replay checkpoints — 2026-12-09 17:50 PST
+
+- The third full smoke replay exited 1 after 985.03 seconds and reported
+  the README label discrepancy already repaired in pushed commit
+  `ed365b06c3df89f6d3572dffdf48ff41cdf82df6`. It reached the README after
+  complete live field and trajectory replay, exact pair comparison, and
+  matching scientific metadata.
+- The separate repaired view check exited 0 on all four cases. Each
+  case reproduced 1,458 field rows, 162 runs, and 486 inspector
+  selections. All stored view files were compared with freshly rendered
+  views from the raw records.
+- A new complete smoke audit started on `ed365b06` at 17:46 PST with
+  `/usr/bin/time -l` around the verifier. This timing wrapper returns 1
+  in the sandbox even for `/usr/bin/true`, because its kernel-clock
+  query is denied. The official status-capturing full replay therefore
+  started at 17:50 PST with the verifier command directly under
+  `/usr/bin/caffeinate -i`. Its stdout, stderr, and exact process status
+  are `/tmp/v48_flow_smoke_verified_ed365b06.{json,stderr,exit}`.
+- Started the exact-source repository regression the same way on
+  `ed365b06` at 17:50 PST. Its outputs are
+  `/tmp/v48_flow_regression_ed365b06.{stdout,stderr,exit}`. The earlier
+  regression remains useful for diagnosis, with the timing-wrapper
+  exit-code limitation described above.
+- Later-stage source checks in the prep checkout passed 38 V4.6 and
+  45 V4.7 tests, with both scoped quality gates. The V4.6 read-only
+  geometry preflight found all 51 retained case/arm domains eligible.
+  No V4.6 bank was frozen before the V4.5 internal gate.
