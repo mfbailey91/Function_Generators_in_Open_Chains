@@ -1111,3 +1111,19 @@ differences among the primary pairs were `0.0008120998472509806` in Q and
 separately recorded 247 converged and 59 stopping-event-sensitive groups.
 The event-sensitive witnesses use equal pre-terminal times and retain the
 stopped-endpoint discrepancies and stopping times.
+
+## V4.6 source adoption and bank gate — 2026-12-09 21:01 PST
+
+- All 512 retained V4.5 package paths were checked against their Git blobs
+  in `eae2ea7da7732c42366a9a9b8594f2a208781b14`. The V4.8 evidence reader
+  authenticated all five currently accepted stage receipts. The mission
+  checker passed again with the protected Git locks intact.
+- The V4.6 source-only stack was checked in isolation at `035ac6ef` and
+  applied on the mission branch to reach
+  `0ac1789f8e44dd348061e86bd6bb4e73d6470335`. The exact stage-only fixture
+  passed 39 tests and the 51-case/arm domain preflight. An accepted-resolution
+  isolated fixture with 72 envelopes produced the same 4,158,435 gzip bytes
+  with serial and three-worker calibration. SHA-256 was
+  `1581a4d66a234a408611caa3727b15525be86aa6c2b77b7a4ffd7541b432165c`.
+  Wall times in that fixture were 203.23 and 65.63 seconds respectively.
+  The registered V4.6 bank and calibration are still pending at this checkpoint.
