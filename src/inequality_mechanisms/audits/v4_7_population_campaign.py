@@ -351,6 +351,9 @@ def verify_v4_7_population_campaign(campaign: PopulationCampaign) -> dict[str, A
             for row in estimates["estimands"]
         ],
     )
+    heldout_gate = campaign.phase_predecessor_gate(heldout, config_digest=config_digest)
+    if heldout_gate is None:
+        raise PopulationCampaignAuditError("heldout predecessor gate is missing")
     confirmation = reader.cohort(heldout, config_digest=config_digest, cohort="heldout")
     if confirmation != _report(campaign, "heldout_analysis.json"):
         raise PopulationCampaignAuditError("heldout denominators or estimands changed")
@@ -362,6 +365,11 @@ def verify_v4_7_population_campaign(campaign: PopulationCampaign) -> dict[str, A
     )
     if predictions != _report(campaign, "confirmation.json"):
         raise PopulationCampaignAuditError("heldout predictions or errors changed")
+    refinement_gate = campaign.phase_predecessor_gate(
+        refinement, config_digest=config_digest
+    )
+    if refinement_gate is None:
+        raise PopulationCampaignAuditError("refinement predecessor gate is missing")
     readings = [
         reader.observations(
             phase, config_digest=config_digest, columns=NUMERICAL_COLUMNS
@@ -414,6 +422,10 @@ def verify_v4_7_population_campaign(campaign: PopulationCampaign) -> dict[str, A
         "status": "verified",
         "files_digest": manifest["files_digest"],
         "source_revision": campaign.source_revision,
+        "predecessor_gate_sha256": {
+            "heldout": heldout_gate["sha256"],
+            "heldout_refinement": refinement_gate["sha256"],
+        },
         "deep_replayed_cells": reader.deep_replayed,
         "production_and_confirmation_cells": sum(
             itertools.chain(

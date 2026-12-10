@@ -381,13 +381,32 @@ def _execute_phase(
         budget.checkpoint("phase_progress", data)
         on_progress(data)
 
+    remaining_cpu_seconds = (
+        float(campaign.design["max_cpu_seconds"]) - budget.cpu_seconds
+    )
+    remaining_artifact_bytes = (
+        int(campaign.design["max_artifact_bytes"]) - budget.artifact_bytes
+    )
+    exhausted = []
+    if remaining_cpu_seconds <= 0.0:
+        exhausted.append("cpu")
+    if remaining_artifact_bytes <= 0:
+        exhausted.append("artifact_storage")
+    if exhausted:
+        raise IncompletePopulationCampaign(
+            {
+                "reason": "resource_budget_exhausted_before_phase",
+                "phase_id": phase.phase_id,
+                "exhausted_resources": exhausted,
+                "remaining_cpu_seconds": remaining_cpu_seconds,
+                "remaining_artifact_bytes": remaining_artifact_bytes,
+            }
+        )
     result = campaign.run_phase(
         phase,
         config_digest=config_digest,
-        remaining_cpu_seconds=float(campaign.design["max_cpu_seconds"])
-        - budget.cpu_seconds,
-        remaining_artifact_bytes=int(campaign.design["max_artifact_bytes"])
-        - budget.artifact_bytes,
+        remaining_cpu_seconds=remaining_cpu_seconds,
+        remaining_artifact_bytes=remaining_artifact_bytes,
         on_progress=progressed,
         stop_requested=budget.should_stop,
         interrupt_after_emissions=interrupt_after_emissions,
@@ -901,6 +920,9 @@ def _run_population_campaign(
             [row["bank_id"], row["metric_id"], row["policy_id"]]
             for row in estimates["estimands"]
         ]
+        descriptor_path = campaign.root / "descriptor_freeze.json"
+        if not descriptor_path.exists() and not descriptor_path.is_symlink():
+            campaign.assert_confirmation_unopened(heldout, refinement)
         model = _write_report(
             campaign,
             "descriptor_freeze.json",

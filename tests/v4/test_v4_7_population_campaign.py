@@ -59,6 +59,51 @@ def test_partially_started_pilot_replay_still_exercises_intentional_stop(
     assert receipt["payload"]["checkpoint"] == checkpoint
 
 
+@pytest.mark.parametrize(
+    ("cpu_seconds", "artifact_bytes", "resources", "remaining"),
+    [
+        (100.0, 0, ["cpu"], (0.0, 100)),
+        (101.0, 0, ["cpu"], (-1.0, 100)),
+        (0.0, 100, ["artifact_storage"], (100.0, 0)),
+        (0.0, 101, ["artifact_storage"], (100.0, -1)),
+        (100.0, 100, ["cpu", "artifact_storage"], (0.0, 0)),
+    ],
+)
+def test_phase_boundary_resource_exhaustion_is_typed_incomplete_execution(
+    cpu_seconds: float,
+    artifact_bytes: int,
+    resources: list[str],
+    remaining: tuple[float, int],
+) -> None:
+    class CampaignStub:
+        design = {"max_cpu_seconds": 100.0, "max_artifact_bytes": 100}
+
+        @staticmethod
+        def run_phase(*_args: Any, **_kwargs: Any) -> None:
+            raise AssertionError("an exhausted phase must not enter its writer")
+
+    budget = SimpleNamespace(
+        cpu_seconds=cpu_seconds,
+        artifact_bytes=artifact_bytes,
+    )
+    phase = SimpleNamespace(phase_id="fixture_phase")
+    with pytest.raises(campaign.IncompletePopulationCampaign) as caught:
+        campaign._execute_phase(
+            CampaignStub(),
+            phase,
+            config_digest="a" * 64,
+            budget=budget,
+            on_progress=lambda _record: None,
+        )
+    assert caught.value.detail == {
+        "reason": "resource_budget_exhausted_before_phase",
+        "phase_id": "fixture_phase",
+        "exhausted_resources": resources,
+        "remaining_cpu_seconds": remaining[0],
+        "remaining_artifact_bytes": remaining[1],
+    }
+
+
 @pytest.mark.parametrize("stop_poll", [1, 2, 3])
 def test_finalization_honors_cooperative_stop_before_manifest_publication(
     tmp_path: Path,

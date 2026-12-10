@@ -9,11 +9,16 @@ import platform
 import re
 import sys
 import tempfile
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from inequality_mechanisms.analysis.v4.population_descriptor_confirmation import (
+    PopulationDescriptorConfirmationError,
+    evaluate_population_descriptor_confirmation,
+    verify_population_descriptor_model_freeze,
+)
 from inequality_mechanisms.audits.v4_4_artifact import read_json_text, strict_json
 from inequality_mechanisms.audits.v4_production_guard import (
     CampaignInputs,
@@ -30,6 +35,7 @@ from inequality_mechanisms.experiments.v4.integrated_task_bank import (
 from inequality_mechanisms.experiments.v4.paired_population_matrix import (
     PopulationAllocation,
     PopulationCell,
+    PopulationMatrixError,
     frozen_population_task_ids,
     iter_population_cells,
     population_allocation,
@@ -44,6 +50,7 @@ from inequality_mechanisms.experiments.v4.population_campaign_design import (
     PopulationPhase,
     population_campaign_design,
     population_digest,
+    post_calibration_phases,
 )
 from inequality_mechanisms.experiments.v4.population_evaluation import (
     PopulationEvaluator,
@@ -63,6 +70,8 @@ _CAMPAIGN = "campaign_identity.json"
 _PHASE_MANIFEST = "phase_manifest.json"
 _METADATA_LIMIT = 16 * 1024**2
 _HEX_REVISION = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+_PREDECESSOR_GATE_SCHEMA = "v4.7.population_phase_predecessor_gate.v1"
+_GATED_COHORTS = frozenset(("heldout", "heldout_refinement"))
 
 
 class PopulationCampaignError(ValueError):
@@ -189,6 +198,214 @@ class PopulationCampaign:
             raise PopulationCampaignError("population phase aliases another directory")
         return path
 
+    def _report_record(self, filename: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        record = read_population_json(self.root / filename)
+        payload = record.get("payload")
+        if (
+            set(record) != {"design_digest", "payload", "sha256"}
+            or record.get("design_digest") != self.design_digest
+            or not isinstance(payload, Mapping)
+        ):
+            raise PopulationCampaignError(f"stored report identity changed: {filename}")
+        result = dict(payload)
+        if record.get("sha256") != population_digest(result):
+            raise PopulationCampaignError(f"stored report digest changed: {filename}")
+        return record, result
+
+    def _post_calibration_gate(
+        self,
+    ) -> tuple[dict[str, Any], tuple[PopulationPhase, ...]]:
+        _, choice = self._report_record("calibration.json")
+        try:
+            phases = post_calibration_phases(self.design, choice)
+        except (KeyError, TypeError, PopulationMatrixError) as exc:
+            raise PopulationCampaignError(
+                "the authenticated post-calibration phase gate is incomplete"
+            ) from exc
+        return choice, phases
+
+    def _verified_phase_manifest(
+        self, phase: PopulationPhase, *, config_digest: str
+    ) -> dict[str, Any]:
+        return verify_population_phase_inventory(
+            self.phase_directory(phase),
+            identity=self.identity(phase, config_digest=config_digest),
+            cells=self.cells(phase),
+            limits=self.phase_limits(phase, config_digest=config_digest),
+        )
+
+    def _descriptor_source_identity(self, *, config_digest: str) -> dict[str, str]:
+        return {
+            "campaign_id": CAMPAIGN_ID,
+            "source_git_revision": self.source_revision,
+            "config_digest": config_digest,
+            "population_bank_digest": str(self.geometry["sha256"]),
+            "task_bank_digest": str(self.tasks["sha256"]),
+        }
+
+    def _production_freeze_gate(
+        self, production: PopulationPhase, *, config_digest: str
+    ) -> dict[str, Any]:
+        manifest = self._verified_phase_manifest(
+            production, config_digest=config_digest
+        )
+        analysis_record, analysis = self._report_record("production_analysis.json")
+        freeze_record, freeze = self._report_record("descriptor_freeze.json")
+        estimands = analysis.get("estimands")
+        if not isinstance(estimands, Sequence) or isinstance(estimands, (str, bytes)):
+            raise PopulationCampaignError("production estimands are missing")
+        try:
+            claim_identities = [
+                [row["bank_id"], row["metric_id"], row["policy_id"]]
+                for row in estimands
+                if isinstance(row, Mapping)
+            ]
+            if len(claim_identities) != len(estimands):
+                raise PopulationCampaignError("production estimands are malformed")
+            verified = verify_population_descriptor_model_freeze(
+                freeze,
+                production_reports=estimands,
+                population_bank=self.geometry,
+                source_identity=self._descriptor_source_identity(
+                    config_digest=config_digest
+                ),
+                claim_identities=claim_identities,
+            )
+        except (KeyError, TypeError, PopulationDescriptorConfirmationError) as exc:
+            raise PopulationCampaignError(
+                "the production descriptor and claim freeze is invalid"
+            ) from exc
+        body = {
+            "schema_version": _PREDECESSOR_GATE_SCHEMA,
+            "gate_id": "production_frozen_before_heldout.v1",
+            "source_revision": self.source_revision,
+            "design_digest": self.design_digest,
+            "config_digest": config_digest,
+            "production_phase_id": production.phase_id,
+            "production_phase_manifest_sha256": population_digest(manifest),
+            "production_analysis_sha256": analysis_record["sha256"],
+            "descriptor_freeze_sha256": freeze_record["sha256"],
+            "claim_list_sha256": freeze["claim_list_sha256"],
+            "n_claims": verified["n_claims"],
+        }
+        return {**body, "sha256": population_digest(body)}
+
+    def _confirmation_freeze_gate(
+        self,
+        production: PopulationPhase,
+        heldout: PopulationPhase,
+        *,
+        config_digest: str,
+    ) -> dict[str, Any]:
+        production_gate = self._production_freeze_gate(
+            production, config_digest=config_digest
+        )
+        manifest = self._verified_phase_manifest(heldout, config_digest=config_digest)
+        freeze_record, freeze = self._report_record("descriptor_freeze.json")
+        analysis_record, analysis = self._report_record("heldout_analysis.json")
+        confirmation_record, confirmation = self._report_record("confirmation.json")
+        estimands = analysis.get("estimands")
+        if not isinstance(estimands, Sequence) or isinstance(estimands, (str, bytes)):
+            raise PopulationCampaignError("heldout estimands are missing")
+        try:
+            expected = evaluate_population_descriptor_confirmation(
+                freeze,
+                estimands,
+                population_bank=self.geometry,
+                source_identity=self._descriptor_source_identity(
+                    config_digest=config_digest
+                ),
+            )
+        except (KeyError, TypeError, PopulationDescriptorConfirmationError) as exc:
+            raise PopulationCampaignError(
+                "the heldout descriptor confirmation is invalid"
+            ) from exc
+        if confirmation != expected:
+            raise PopulationCampaignError(
+                "stored descriptor confirmation differs from heldout analysis"
+            )
+        body = {
+            "schema_version": _PREDECESSOR_GATE_SCHEMA,
+            "gate_id": "heldout_confirmed_before_refinement.v1",
+            "source_revision": self.source_revision,
+            "design_digest": self.design_digest,
+            "config_digest": config_digest,
+            "production_gate_sha256": production_gate["sha256"],
+            "heldout_phase_id": heldout.phase_id,
+            "heldout_phase_manifest_sha256": population_digest(manifest),
+            "descriptor_freeze_sha256": freeze_record["sha256"],
+            "heldout_analysis_sha256": analysis_record["sha256"],
+            "confirmation_sha256": confirmation_record["sha256"],
+            "refinement_pair_ids_sha256": population_digest(
+                {"pair_ids": list(self.allocation.heldout_refinement_pairs)}
+            ),
+        }
+        return {**body, "sha256": population_digest(body)}
+
+    def _phase_artifacts_exist(self, phase: PopulationPhase) -> bool:
+        control = self.root / "phase_controls" / f"{phase.phase_id}.json"
+        directory = self.root / "phases" / phase.phase_id
+        return any(path.exists() or path.is_symlink() for path in (control, directory))
+
+    def assert_confirmation_unopened(
+        self, heldout: PopulationPhase, refinement: PopulationPhase
+    ) -> None:
+        """Prove the first model freeze precedes every confirmation artifact."""
+        for phase in (heldout, refinement):
+            if self._phase_artifacts_exist(phase):
+                raise PopulationCampaignError(
+                    "confirmation artifacts exist before the production model freeze"
+                )
+
+    def phase_predecessor_gate(
+        self, phase: PopulationPhase, *, config_digest: str
+    ) -> dict[str, Any] | None:
+        """Authenticate the immutable predecessor boundary for confirmation work."""
+        if phase.cohort not in _GATED_COHORTS:
+            return None
+        artifacts_exist = self._phase_artifacts_exist(phase)
+        try:
+            choice, phases = self._post_calibration_gate()
+            _, production, heldout, refinement = phases
+            if choice.get("sha256") != config_digest:
+                raise PopulationCampaignError(
+                    "phase configuration differs from the numerical freeze"
+                )
+            expected = heldout if phase.cohort == "heldout" else refinement
+            if phase != expected:
+                raise PopulationCampaignError(
+                    "confirmation phase differs from the frozen phase identity"
+                )
+            gate = (
+                self._production_freeze_gate(production, config_digest=config_digest)
+                if phase.cohort == "heldout"
+                else self._confirmation_freeze_gate(
+                    production, heldout, config_digest=config_digest
+                )
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            if artifacts_exist:
+                raise PopulationCampaignError(
+                    "pre-existing confirmation artifacts lack an authenticated "
+                    "predecessor gate"
+                ) from exc
+            raise PopulationCampaignError(
+                f"{phase.cohort} predecessor gate is incomplete or invalid"
+            ) from exc
+        if artifacts_exist:
+            control = self.root / "phase_controls" / f"{phase.phase_id}.json"
+            if not control.is_file() or control.is_symlink():
+                raise PopulationCampaignError(
+                    "pre-existing confirmation artifacts lack an authenticated "
+                    "phase control"
+                )
+            stored = read_population_json(control)
+            if stored.get("predecessor_gate") != gate:
+                raise PopulationCampaignError(
+                    "confirmation phase predecessor gate changed"
+                )
+        return gate
+
     def _phase_control(
         self, phase: PopulationPhase, *, config_digest: str
     ) -> tuple[PopulationPhaseIdentity, Path, dict[str, Any]]:
@@ -201,6 +418,11 @@ class PopulationCampaign:
             "columns": list(phase.columns),
             "expected_by_column": phase.counts(),
         }
+        predecessor_gate = self.phase_predecessor_gate(
+            phase, config_digest=config_digest
+        )
+        if predecessor_gate is not None:
+            settings["predecessor_gate"] = predecessor_gate
         return identity, path, settings
 
     def phase_limits(
