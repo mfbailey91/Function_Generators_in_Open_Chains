@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
@@ -37,6 +37,9 @@ class OperatingBranchRobotModel:
 
     branch: OperatingBranch
     kinematic_model: Any | None = None
+    _inverse_lookup: Callable[[ArrayLike], NDArray[np.floating]] | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
 
     def __post_init__(self) -> None:
         if self.kinematic_model is None:
@@ -77,6 +80,10 @@ class OperatingBranchRobotModel:
             "branch_id": self.branch.branch_id,
         }
 
+    def with_cached_inverse(self) -> OperatingBranchRobotModel:
+        """Keep inverse reuse local to a short-lived planner adapter."""
+        return replace(self, _inverse_lookup=self.branch.cached_inverse())
+
     def state_from_input(
         self,
         u: ArrayLike,
@@ -95,8 +102,9 @@ class OperatingBranchRobotModel:
     def states_from_output(self, q: ArrayLike) -> Sequence[StateCandidate]:
         """Return the unique monotonic inverse candidate for ``q``."""
         q_arr = np.asarray(q, dtype=np.float64)
+        inverse = self._inverse_lookup or self.branch.inverse
         try:
-            u = np.asarray(self.branch.inverse(q_arr), dtype=np.float64)
+            u = np.asarray(inverse(q_arr), dtype=np.float64)
         except BranchInverseError:
             return ()
         q_fwd = np.asarray(self.branch.forward(u), dtype=np.float64)

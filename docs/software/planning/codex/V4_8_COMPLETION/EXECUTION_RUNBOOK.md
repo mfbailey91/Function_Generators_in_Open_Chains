@@ -223,6 +223,12 @@ primary policy outcomes). The OMPL capability check governs the
 separately inventoried demonstration. The primary counts cover the
 planning, tracking, force, and flow columns.
 
+Base lattice compilation caches exact scalar inverse solutions inside each
+arm's certified branch for that lattice build. Output and input bounds and
+the forward residual are still checked on every lookup. A focused comparison
+requires bitwise identical edge costs, the same admitted topology, and the
+same complete plan with the cache disabled.
+
 ## 5. Evidence protection and source/evidence commits
 
 All production entry points must use the same preflight implementation. This includes Python APIs, CLI wrappers, packaging/report paths, and any resume entry point. It must run before the first filesystem mutation and check:

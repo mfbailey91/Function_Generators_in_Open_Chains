@@ -17,6 +17,9 @@ from inequality_mechanisms.adapters.finite_search_edges import (
 from inequality_mechanisms.adapters.lattice_edge_cost import (
     integrated_actuator_edge_cost,
 )
+from inequality_mechanisms.adapters.operating_branch_robot import (
+    OperatingBranchRobotModel,
+)
 from inequality_mechanisms.core.goals import ExactOutputGoal
 from inequality_mechanisms.core.local_motion import OutputLinearMotion
 from inequality_mechanisms.core.objectives import ActuatorTravelObjective
@@ -108,12 +111,15 @@ def build_integrated_planning_lattice(
             raise IntegratedPlanningError(f"{arm_id} does not contain the entire B")
         embedded = EmbeddedPlanningGraph.from_output_lattice(shared, arm.branch)
         embeddings[arm_id] = embedded
+        planning_robot = arm.robot
+        if isinstance(planning_robot, OperatingBranchRobotModel):
+            planning_robot = planning_robot.with_cached_inverse()
         midpoint_u = 0.5 * (np.asarray(cert.input_lower) + np.asarray(cert.input_upper))
-        assembly = arm.robot.state_from_input(midpoint_u).assembly_state
+        assembly = planning_robot.state_from_input(midpoint_u).assembly_state
         costs[arm_id] = integrated_actuator_edge_cost(
             embedded,
-            arm.robot,
-            scene=FreeSpaceScene(arm.robot),
+            planning_robot,
+            scene=FreeSpaceScene(planning_robot),
             n_samples=edge_n_samples,
             assembly_state=dict(assembly),
         )
