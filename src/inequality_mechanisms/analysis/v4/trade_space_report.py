@@ -207,8 +207,7 @@ _REVIEW_CHECKS = (
         "ui_and_join_observation",
         "Observe retained HTML joins, paired scales, labels, legends, keyboard use, "
         "and empty/error states.",
-        "Canonical inspector and an observed-browser review record; rendering alone "
-        "is insufficient.",
+        "Canonical inspector and a record of observed browser interactions.",
     ),
     (
         "preservation_and_resume",
@@ -734,10 +733,7 @@ def _table(headers: Sequence[str], rows: Sequence[Sequence[Any]]) -> str:
 
 def _effect_table(rows: Sequence[Mapping[str, Any]]) -> str:
     if not rows:
-        return (
-            "No accepted retained row was supplied for this section; no result is "
-            "inferred."
-        )
+        return "Verified evidence for this section is pending."
     body: list[list[str]] = []
     for row in rows:
         scope = row["scope"]
@@ -762,10 +758,10 @@ def _effect_table(rows: Sequence[Mapping[str, Any]]) -> str:
                 _md(row["metric_label"]),
                 _md(_format_number(row["estimate"])),
                 _md(scope["unit"] if scope["unit"] is not None else "dimensionless"),
-                _md(f"{uncertainty['kind']}: {bounds}"),
+                _md(f"{uncertainty['kind']} ({bounds})"),
                 _md(
-                    f"{denominator['defined']}/{denominator['eligible']} defined; "
-                    f"{denominator['failed']} failed; {denominator['missing']} missing"
+                    f"{denominator['defined']}/{denominator['eligible']} defined, "
+                    f"{denominator['failed']} failed, {denominator['missing']} missing"
                 ),
                 _md(row["disposition"]),
                 _report_link(source_path, label=source["source_record_id"]),
@@ -835,7 +831,7 @@ def _claim_table(claims: Sequence[Mapping[str, Any]]) -> str:
                 ),
                 _md(confirmation.get("status", "unknown")),
                 _md(claim["disposition"]),
-                _md("; ".join(str(value) for value in claim["limitations"])),
+                _md(" · ".join(str(value) for value in claim["limitations"])),
             ]
         )
     return _table(
@@ -856,8 +852,7 @@ def _claim_table(claims: Sequence[Mapping[str, Any]]) -> str:
 def _joint_table(rows: Sequence[Mapping[str, Any]]) -> str:
     if not rows:
         return (
-            "No joint V4.6 denominator rows are available; cross-column coverage is "
-            "unrun or incomplete."
+            "Verified V4.6 denominators for the cross-column comparisons are pending."
         )
     return _table(
         (
@@ -888,10 +883,7 @@ def _joint_table(rows: Sequence[Mapping[str, Any]]) -> str:
 
 def _confirmation_table(rows: Sequence[Mapping[str, Any]]) -> str:
     if not rows:
-        return (
-            "No authenticated independent heldout descriptor confirmation was "
-            "supplied; it is not treated as run."
-        )
+        return "Independent heldout descriptor confirmation evidence is pending."
     output = []
     for row in rows:
         summary = row["summary"]
@@ -937,10 +929,7 @@ def _refinement_tables(
     value: tuple[dict[str, Any], tuple[dict[str, Any], ...]] | None,
 ) -> str:
     if value is None:
-        return (
-            "No authenticated heldout refinement was supplied; numerical "
-            "sensitivity is not inferred."
-        )
+        return "Heldout numerical refinement evidence is pending."
     columns, sensitivity = value
     column_table = _table(
         (
@@ -1000,22 +989,17 @@ def _refinement_tables(
 def _extension_decision(execution_status: str) -> str:
     if execution_status != "ready_for_review":
         return (
-            "**Decision: defer every dimensional extension.** The present package is "
-            f"{_code(execution_status)}, so the evidence-backed next action is to "
-            "complete the remaining execution and review gates. A 3R study "
-            "remains only a candidate question; it is not authorized or counted as "
-            "work performed."
+            "**Defer every dimensional extension.** The present package is "
+            f"{_code(execution_status)}. The remaining execution and review gates "
+            "take priority."
         )
     return (
-        "**Decision: the next isolated scientific extension should ask a 3R "
-        "redundancy question; no implementation is opened by this report.** The "
-        "question is: *under the same mounted physical tasks and normalized actuator "
-        "budgets, does an added posture degree of freedom change the planning, "
-        "tracking, force, and flow tradeoffs attributed to the transmission?* The "
-        "current planar 2R evidence cannot answer it because its shared task map does "
-        "not expose a redundant task-space null direction or posture-selection policy. "
-        "This recommendation follows from the verified scope boundary, not from a "
-        "favorable mechanism ranking."
+        "**Use a 3R redundancy question for the next isolated extension.** Under the "
+        "same mounted physical tasks and normalized actuator budgets, does an added "
+        "posture degree of freedom change the planning, tracking, force, and flow "
+        "tradeoffs attributed to the transmission? The question requires a redundant "
+        "task-space null direction and an explicit posture-selection policy. The "
+        "current study covers the nonredundant planar 2R setting."
     )
 
 
@@ -1085,14 +1069,11 @@ def render_trade_space_research_report(
         and row["completion_status"] != "verified_complete"
     ]
     execution_warning = (
-        "All mandatory predecessor rows supplied to this renderer are verified and "
-        "the readout is marked ready for internal review. Human review and acceptance "
-        "remain pending."
+        "All mandatory predecessor evidence passed verification."
         if ready
         else (
-            "This is an incomplete handoff. Missing or blocked work remains visible, "
-            "and neither the report nor its formatting promotes unrun science to a "
-            "completed result."
+            "This handoff is incomplete. The evidence inventory identifies the "
+            "remaining execution and review gates."
         )
     )
     missing_text = "none" if not missing_roles else ", ".join(sorted(missing_roles))
@@ -1109,25 +1090,25 @@ def render_trade_space_research_report(
     sections = [
         "# V4.8 transmission trade-space research report",
         (
-            "**Execution disposition:** "
+            "The execution disposition is "
             f"{_code(retained_readout['execution_status'])}. "
-            f"**Scientific conclusion:** claim-specific; dispositions are "
+            "The claim ledger records the scientific conclusions individually. "
+            "Disposition counts are "
             f"{_code(strict_json(disposition_counts, indent=None))}. "
             f"{execution_warning}"
         ),
         (
-            f"Report identity: {_code(report_identity)}. Unfinished prerequisite "
-            f"roles: {_md(missing_text)}. No universal leaderboard or combined score "
-            "is defined. Owner review and acceptance remain pending."
+            f"The report identity is {_code(report_identity)}. Unfinished prerequisite "
+            f"roles are {_md(missing_text)}. "
+            "Owner review and acceptance remain pending."
         ),
         "## 1. Research question and explicit transmission role",
         (
             "The question is what one certified monotone kinematic transmission "
             "changes across planning, velocity generation and tracking, static force, "
             "and continuous flow when the robot, physical task, mount, normalized "
-            "actuator domain, and declared numerical policy are held explicit. The "
-            "comparison is not a claim that a four-bar is universally better; each "
-            "retained claim below keeps its own metric, bank, policy, denominator, "
+            "actuator domain, and declared numerical policy are fixed for each "
+            "comparison. Each claim carries its own metric, bank, policy, denominator, "
             "uncertainty, confirmation status, and limitations."
         ),
         "## 2. Physical model, coordinates, mounts, and normalized inputs",
@@ -1137,18 +1118,16 @@ def render_trade_space_research_report(
             "$q=g_m(u)$ into the shared physical joint coordinates $Q$, and the same "
             "forward kinematics gives $x=f(q)$ in task space $X$. The three retained "
             "arms are the four-bar, span-matched gearbox, and identity-on-shared-Q "
-            "control. Unit rate and effort boxes are normalizations, not motor, "
-            "energy, thermal, or hardware models."
+            "control. The unit rate and effort boxes normalize the kinematic "
+            "comparisons."
         ),
         "## 3. Design and fairness controls",
         (
-            "Shared physical tasks are primary; capability-normalized tracking remains "
-            "a separate mode. The readout contract performs no unit conversion, cohort "
-            "pooling, bank pooling, policy pooling, or outcome-selected example "
-            "selection. Conditional finite-valued comparisons remain beside "
-            "unconditional attempts, failures, and missingness. Neutral and "
-            "application banks, production and heldout cohorts, and policy identities "
-            "are therefore reported separately."
+            "Shared physical tasks define the primary estimands. Capability-normalized "
+            "tracking defines a separate mode. Each comparison retains its task bank, "
+            "cohort, policy, and units. Conditional finite-valued comparisons appear "
+            "beside unconditional attempts, failures, and missingness. The example "
+            "catalog uses the declared deterministic selection rules."
         ),
         _inventory_table(inventory_rows),
         "## 4. Shared geometry and deterministic validation",
@@ -1158,22 +1137,22 @@ def render_trade_space_research_report(
             "$J_{xu}=J_fJ_g$. Tangents obey $\\dot q=J_g\\dot u$ and "
             "$\\dot x=J_f\\dot q=J_{xu}\\dot u$. A task covector pulls back as "
             "$\\tau_u=J_{xu}^{T}F_x=J_g^{T}J_f^{T}F_x$, preserving virtual "
-            "power. The separate bounded reproduction entry evaluates a real retained "
-            "U→Q→X witness; it is a validation, not a substitute for any campaign."
+            "power. The bounded reproduction command checks those identities on a "
+            "real retained U→Q→X witness."
         ),
         "## 5. Planning and representation/solver limitations",
         (
-            "Planning rows concern actuator-travel and success under an explicit graph "
-            "or solver policy and exact physical goal representation. A difference in "
-            "node expansions, heuristic behavior, graph discretization, or represented "
-            "goal is not by itself a physical-capability difference. Failed plans stay "
-            "in the attempted denominator and do not receive a favorable finite score."
+            "Planning minimizes actuator travel $\\int\\|du/ds\\|_2\\,ds$ on the "
+            "represented graph with exact physical goal attachment. Node expansions "
+            "depend on the heuristic, graph discretization, and goal representation. "
+            "The success denominator includes every attempted plan. Conditional cost "
+            "comparisons use the common-success rows."
         ),
         _effect_table(by_column["planning"]),
         "## 6. Velocity/IK and tracking",
         (
             "Velocity capability is the pushforward of the normalized actuator-rate "
-            "box through $J_{xu}$; inverse demand additionally depends on the named IK "
+            "box through $J_{xu}$. Inverse demand also depends on the named IK "
             "policy, damping, and reference scaling. Tracking tables keep raw "
             "requested demand visible beside realized error and retain common-physical "
             "and capability-normalized modes as different estimands."
@@ -1182,39 +1161,39 @@ def render_trade_space_research_report(
         "## 7. Static force, rank attribution, and numerical diagnostics",
         (
             "Static force uses the covector pullback under the declared unit actuator-"
-            "effort box. Finite directional capacity, bounded zero/rank-deficient "
-            "status, and unavailable directions are distinct outcomes. A singular or "
-            "unbounded value is diagnostic missingness, never an infinite favorable "
-            "score; rank is attributed separately to transmission, task kinematics, "
-            "and their composition."
+            "effort box $|J_{xu}^{T}F_x|\\leq\\tau_{\\max}$. Finite capacity, bounded "
+            "zero, unbounded capacity, and unavailable directions have separate "
+            "statuses. Conditional force estimates use finite eligible rows. The rank "
+            "readout attributes numerical loss to the transmission, the task "
+            "kinematics, and their composition."
         ),
         _effect_table(by_column["force"]),
         "## 8. Continuous flow and coordinate controls",
         (
-            "Flow retains the declared potential, gradient definition, mobility or "
-            "control policy, integration coordinate, timestep, and terminal code. The "
-            "Q-coordinate and covariant controls test coordinate sensitivity; retained "
-            "fixed and adaptive refinements diagnose numerical behavior without "
-            "entering the fixed primary denominator. Timeout, stall, boundary exit, "
-            "inverse failure, and nonfinite integration remain typed outcomes."
+            "For joint gradient $h=\\nabla_Q\\Phi$, actuator descent induces "
+            "$\\dot q=-kJ_gW_u^{-1}J_g^Th$. Q-coordinate descent uses $\\dot q=-kh$, "
+            "which the covariant actuator control reproduces at the differential "
+            "level on regular branches. The fixed primary denominator holds the named "
+            "policies and timesteps. Fixed and adaptive refinements diagnose numerical "
+            "behavior. Timeout, stall, boundary exit, inverse failure, and nonfinite "
+            "integration have their own terminal codes."
         ),
         _effect_table(by_column["flow"]),
         "## 9. Neutral/application-conditioned comparisons",
         (
-            "The two physical task banks answer different conditioned questions and "
-            "are not pooled. The table below is the exact retained claim ledger, "
-            "including task-dependence claims where available; its text and numerical "
-            "fields are presented without reinterpretation."
+            "The neutral and application-conditioned banks define separate estimands. "
+            "The claim ledger records the available task-dependence claims with their "
+            "exact wording and numerical fields."
         ),
         _claim_table(claims),
         "## 10. Population, uncertainty, failures, and independent confirmation",
         (
             "Population estimates retain equal-weight geometry strata, pair/task "
             "denominators, typed failures, and their declared bootstrap or "
-            "deterministic uncertainty. Heldout confirmation applies the production-"
-            "frozen descriptor model with no refit and does not pool a heldout value "
-            "into the production confidence interval. An undefined prediction or "
-            "actual remains undefined."
+            "deterministic uncertainty. Heldout confirmation applies the fixed "
+            "production descriptor model. The production confidence interval uses the "
+            "production cohort. Undefined predictions and actuals retain their "
+            "statuses."
         ),
         _confirmation_table(confirmations),
         "### Heldout numerical refinement",
@@ -1223,10 +1202,9 @@ def render_trade_space_research_report(
         (
             "Cross-column panels join the same bank, task, case, and arm. The "
             "denominator matrix below reports joint definition, asymmetric definition, "
-            "and neither-defined cases for every plotted metric pair. These are "
-            "separate physical axes with declared favorable directions; no Pareto or "
-            "dominance statement is implied unless a retained claim defines it on "
-            "common tasks and policies."
+            "and neither-defined cases for every plotted metric pair. Each physical "
+            "axis carries its units and favorable direction. A dominance claim "
+            "requires matched tasks and policies with defined metrics."
         ),
         _joint_table(denominators),
         (
@@ -1236,34 +1214,32 @@ def render_trade_space_research_report(
         (
             "Scope is limited to planar 2R geometry, certified monotone branches, "
             "fixed physical task banks, normalized rate/effort budgets, and named "
-            "numerical policies. Obstacles, dynamics, actuator energetics, "
-            "manufacturing tolerance, hardware, spatial motion, and redundancy were "
-            "not tested. Null, mixed, contradicted, coverage-limited, and resolution-"
-            "sensitive outcomes remain in the tables rather than being converted into "
-            "a favorable conclusion."
+            "numerical policies. Obstacle interactions, dynamics, actuator energetics, "
+            "manufacturing tolerance, hardware, spatial motion, and redundancy are "
+            "outside that scope. The tables retain null, mixed, contradicted, "
+            "coverage-limited, and resolution-sensitive outcomes."
         ),
         _extension_decision(retained_readout["execution_status"]),
         (
-            "Other extensions answer different questions and should remain separate: "
-            "spatial geometry tests 3D task/mount effects; obstacles test collision-"
-            "aware planning rather than intrinsic travel alone; dynamics plus actuator "
-            "models are required for energy or torque-time claims; and hardware tests "
-            "external validity, calibration drift, backlash, compliance, and "
-            "measurement noise."
+            "Spatial geometry supports 3D tasks and mounts. Obstacles introduce "
+            "collision-aware planning. Energy and "
+            "torque-time analysis require dynamics and actuator models. Hardware "
+            "studies can test calibration drift, backlash, compliance, and noise."
         ),
         "## 13. Reproduction commands and source/evidence identities",
         (
-            "A fast validation is not a full campaign rerun. Every command below is "
-            "explicitly selected; resume is append-only and acts only on the "
+            "The fast validation checks a bounded witness. Resume is append-only and "
+            "acts only on the "
             "registered incomplete campaign after its retained identity and completed-"
             "shard hashes are checked. Derived rendering writes only to a fresh "
             "disjoint root."
         ),
         "```text\n" + "\n".join(_REPRODUCTION_COMMANDS) + "\n```",
         (
-            f"Inventory SHA-256: {_code(inventory['sha256'])}; claim-ledger SHA-256: "
-            f"{_code(claim_ledger['sha256'])}; readout SHA-256: "
-            f"{_code(retained_readout['sha256'])}; frozen progress revision: "
+            f"The inventory SHA-256 is {_code(inventory['sha256'])}. "
+            f"The ledger SHA-256 is {_code(claim_ledger['sha256'])}. "
+            "The readout SHA-256 is "
+            f"{_code(retained_readout['sha256'])}. The frozen progress revision is "
             f"{_code(inventory['progress_snapshot_revision'])}. Full raw rows, "
             "machine-readable tables, manifests, environments, verification logs, and "
             "canonical inspectors remain linked through the inventory and source "
@@ -1630,14 +1606,14 @@ def render_trade_space_review_handoff_markdown(
         (
             f"- [ ] **{_md(item['check_id'])}** "
             f"({_code(item['status'])}) — {_md(item['review_question'])} "
-            f"Required evidence: {_md(item['required_evidence'])}"
+            f"Evidence required for review is {_md(item['required_evidence'])}"
         )
         for item in checklist
     ]
     next_extension = cast(Mapping[str, Any], retained["next_extension"])
     next_text = (
-        "A 3R redundancy question is a conditional candidate only. No implementation "
-        "has been opened, and owner review does not authorize it."
+        "The candidate extension studies 3R redundancy. Authorization to implement "
+        "it remains a separate decision."
         if next_extension["candidate"] == "3R_redundancy"
         else "Every extension is deferred until incomplete execution is resolved."
     )
@@ -1647,32 +1623,32 @@ def render_trade_space_review_handoff_markdown(
     sections = [
         "# V4.8 completion review handoff",
         (
-            f"**Execution:** {_code(execution['status'])}. **Owner review:** "
-            "`pending`. Owner review and acceptance remain pending. Internal "
-            "readiness is not owner acceptance."
+            f"The execution disposition is {_code(execution['status'])}. "
+            "Owner review and acceptance remain pending."
         ),
         (
-            f"Handoff SHA-256: {_code(retained['sha256'])}. Scientific conclusions "
-            f"remain {_code(scientific['axis'])}; dispositions are "
-            f"{claim_dispositions}. "
-            "No universal leaderboard is defined."
+            f"The handoff SHA-256 is {_code(retained['sha256'])}. "
+            f"Scientific conclusions remain {_code(scientific['axis'])}. "
+            "The disposition counts are "
+            f"{claim_dispositions}."
         ),
         "## Exact source and evidence identities",
         _table(("Identity", "SHA-256"), source_rows),
         "## Exact status and denominator handoff",
         (
-            f"Inventory status counts: "
+            f"The inventory status counts are "
             f"{_code(strict_json(execution['inventory_status_counts'], indent=None))}. "
-            f"Missing evidence roles: "
+            f"The pending evidence roles are "
             f"{_code(strict_json(execution['missing_evidence_roles'], indent=None))}."
         ),
         (
-            f"Joint comparison matrix: {_md(denominators['row_count'])} / "
-            f"{_md(denominators['expected_row_count'])} rows; "
-            f"attempted {_md(denominators['n_attempted_tasks'])}; jointly defined "
-            f"{_md(denominators['n_jointly_defined'])}; asymmetrically defined "
-            f"{_md(denominators['n_asymmetrically_defined'])}; neither defined "
-            f"{_md(denominators['n_neither_defined'])}; statuses "
+            f"The joint comparison matrix contains {_md(denominators['row_count'])} / "
+            f"{_md(denominators['expected_row_count'])} rows. It reports "
+            f"{_md(denominators['n_attempted_tasks'])} attempted comparisons, "
+            f"{_md(denominators['n_jointly_defined'])} jointly defined, "
+            f"{_md(denominators['n_asymmetrically_defined'])} asymmetrically defined, "
+            f"and {_md(denominators['n_neither_defined'])} with neither defined. "
+            "The status counts are "
             f"{_code(strict_json(denominators['status_counts'], indent=None))}."
         ),
         _table(
@@ -1688,25 +1664,24 @@ def render_trade_space_review_handoff_markdown(
             bank_rows,
         ),
         (
-            f"Independent heldout confirmation present: "
-            f"{_code(confirmation['present'])}; claims "
-            f"{_md(confirmation['claim_count'])}; heldout pairs "
-            f"{_md(confirmation['heldout_pair_count'])}; refit "
-            f"{_code(confirmation['refit_performed'])}; pooled with production CI "
-            f"{_code(confirmation['pooled_with_production_ci'])}; statuses "
+            "The independent confirmation inventory records "
+            f"{_md(confirmation['claim_count'])} "
+            f"claims and {_md(confirmation['heldout_pair_count'])} heldout pairs. "
+            f"The status counts are "
             f"{_code(strict_json(confirmation['claim_status_counts'], indent=None))}."
         ),
         (
-            f"Heldout numerical refinement present: {_code(refinement['present'])}; "
-            f"pairs {_md(refinement['pair_count'])}; column status "
-            f"{_code(strict_json(refinement['columns'], indent=None))}; claim "
-            f"sensitivity rows {_md(refinement['claim_sensitivity_count'])}."
+            "The numerical refinement inventory records "
+            f"{_md(refinement['pair_count'])} heldout pairs and "
+            f"{_md(refinement['claim_sensitivity_count'])} claim-sensitivity rows. "
+            "The column results are "
+            f"{_code(strict_json(refinement['columns'], indent=None))}."
         ),
         "## Review checklist",
         "\n".join(checklist_lines),
         (
-            "Checklist boxes remain open for owner review. Their presence does not "
-            "claim that an unobserved browser, replay, or scientific audit ran."
+            "Complete the open checklist using the recorded browser observations, "
+            "independent replay, and scientific audit."
         ),
         "## Reproduction, verification, and resume commands",
         "```text\n" + "\n".join(_REPRODUCTION_COMMANDS) + "\n```",

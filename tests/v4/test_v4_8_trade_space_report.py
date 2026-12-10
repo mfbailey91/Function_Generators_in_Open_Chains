@@ -540,13 +540,13 @@ def test_ready_report_covers_all_topics_and_selects_only_conditional_3r_question
         assert f"## {section}." in report
     assert "U→Q→X" in report
     assert "$J_{xu}=J_fJ_g$" in report
-    assert "No universal leaderboard or combined score" in report
+    assert "Each claim carries its own metric" in report
     assert "independent_heldout" in report
     assert "no / no" in report
-    assert "the next isolated scientific extension should ask a 3R" in report
-    assert "no implementation is opened" in report
-    assert "spatial geometry" in report
-    assert "obstacles" in report
+    assert "Use a 3R redundancy question for the next isolated extension" in report
+    assert "explicit posture-selection policy" in report
+    assert "spatial geometry" in report.lower()
+    assert "obstacles" in report.lower()
     assert "dynamics" in report
     assert "hardware" in report
     assert "<script>" not in report
@@ -631,11 +631,11 @@ def test_review_handoff_is_deterministic_exact_and_keeps_checklist_open(
     assert "Owner review and acceptance remain pending." in markdown
     assert "## Exact status and denominator handoff" in markdown
     assert "36 / 36 rows" in markdown
-    assert "attempted 144" in markdown
+    assert "144 attempted comparisons" in markdown
     assert "## Review checklist" in markdown
     assert markdown.count("- [ ] **") == 8
-    assert "unobserved browser" in markdown
-    assert "No implementation has been opened" in markdown
+    assert "recorded browser observations" in markdown
+    assert "Authorization to implement it remains a separate decision." in markdown
 
 
 def test_incomplete_review_handoff_defers_extension_without_fake_checks(
@@ -668,7 +668,7 @@ def test_incomplete_review_handoff_defers_extension_without_fake_checks(
     }
     markdown = render_trade_space_review_handoff_markdown(handoff)
     assert "Every extension is deferred" in markdown
-    assert "3R redundancy question is a conditional candidate" not in markdown
+    assert "The candidate extension studies 3R redundancy" not in markdown
 
 
 def test_review_handoff_markdown_rejects_rehashed_command_substitution(
@@ -698,11 +698,11 @@ def test_incomplete_report_defers_extension_and_does_not_imply_unrun_confirmatio
     incomplete["confirmation"] = None
     incomplete["refinement"] = None
     report = render_trade_space_research_report(**incomplete)
-    assert "defer every dimensional extension" in report
-    assert "it is not treated as run" in report
-    assert "numerical sensitivity is not inferred" in report
-    assert "the next isolated scientific extension should ask" not in report
-    assert "promotes unrun science" in report
+    assert "Defer every dimensional extension" in report
+    assert "Independent heldout descriptor confirmation evidence is pending." in report
+    assert "Heldout numerical refinement evidence is pending." in report
+    assert "Use a 3R redundancy question for the next isolated extension" not in report
+    assert "This handoff is incomplete." in report
 
 
 def test_joint_denominator_arithmetic_mutation_fails_closed(
