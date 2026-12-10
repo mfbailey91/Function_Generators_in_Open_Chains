@@ -4,7 +4,7 @@
   "mission_state": "in_progress",
   "current_stage": "V4.5",
   "owner_review": "pending",
-  "last_source_commit": "ed365b06c3df89f6d3572dffdf48ff41cdf82df6",
+  "last_source_commit": "b3de001fb615ee2e1d6ea7ea046b612a2383ec02",
   "stages": {
     "V4.4": {
       "state": "internally_complete",
@@ -69,10 +69,22 @@
         "V4-500",
         "V4-501",
         "V4-502",
-        "V4-503"
+        "V4-503",
+        "V4-504"
       ],
-      "evidence": [],
-      "gate_records": [],
+      "evidence": [
+        {
+          "root": "results/v4_review/v4_5_potential_flow_smoke",
+          "files_digest": "df5644dc692717116db82bd5b7ed22b21ba71588d818dc8d7879305e53bcc027"
+        }
+      ],
+      "gate_records": [
+        {
+          "command": "/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_5_potential_flow.py --scope smoke --verify",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_5_potential_flow_smoke.json"
+        }
+      ],
       "blockers": []
     },
     "V4.6": {
@@ -97,6 +109,6 @@
       "blockers": []
     }
   },
-  "next_action": "Collect the exact smoke replay status and finish the fixed-start calibration diagnosis. Prepare the independently replayed stopping-event witness for the study, retaining any unresolved divergence. Commit the original smoke and its receipt only after a passing full replay. Generate the study from clean source after its preflight.",
-  "last_checkpoint": "2026-12-09 18:00 PST: the read-only study calibration found same-success stopping-time discrepancies in the original classifier. Independently replayed pre-event trajectories support an explicit event-sensitive witness for the observed examples, with unchanged tolerances. The exact-status smoke verifier and repository regression are running. The original smoke is unchanged and the study root remains absent."
+  "next_action": "Finish the read-only fixed-start calibration diagnosis and confirm all 306 triplets. Generate the registered V4.5 study from clean committed source after confirming the exact calibration outcome and preserved locks. Independently verify the full study and inspect its canonical report.",
+  "last_checkpoint": "2026-12-09 18:08 PST: the exact-status stride-one verifier exited 0 on the original smoke. It replayed 5,832 fields, 648 trajectories, 810,952 steps, and four case views. The smoke evidence and receipt are ready to retain. The study stopping-event source is committed and the read-only fixed-start calibration check continues."
 }

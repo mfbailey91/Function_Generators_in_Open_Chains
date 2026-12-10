@@ -920,3 +920,26 @@ do not put a package's own eventual commit hash into its self-hashed files.
   and removed the fixture's Fourbar timeouts from the display. The
   canonical source path was visible. This observed source fixture leaves
   the actual V4.8 campaign UI gate pending.
+
+## V4.5 smoke independently verified — 2026-12-09 18:08 PST
+
+- `/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_5_potential_flow.py --scope smoke --verify`
+  exited 0 at 18:08:24 PST on verifier source
+  `ed365b06c3df89f6d3572dffdf48ff41cdf82df6`. The read-only audit used
+  live geometry at stride one. It reproduced 5,832 fields, 648
+  primary attempts, 811,600 states, 810,952 steps, and four case views.
+- Generation source `0fcff0d787e821c29353f4f89528a79730f1ee0f`
+  produced the unchanged 47-file inventory with digest
+  `df5644dc692717116db82bd5b7ed22b21ba71588d818dc8d7879305e53bcc027`.
+  The independent receipt is `verification/v4_5_potential_flow_smoke.json`.
+  The separate earlier timed wrapper printed the same verified payload
+  and had the documented sandbox clock-query exit status. The retained
+  receipt uses the direct verifier's observed exit 0.
+- The smoke reports 326 successes and 322 timeouts. All 216 Q-baseline
+  and covariant-control pairs matched terminal status, and 126 both
+  succeeded. Of 216 Fourbar versus span-matched gearbox pairs, 94 had
+  common success. These denominators apply to the four-case smoke.
+- Pushed study-only stopping-event source
+  `b3de001fb615ee2e1d6ea7ea046b612a2383ec02`. On an authentic retained
+  triplet the production and independent witness agreed byte for byte
+  from 8,995 raw records. The fixed-start diagnostic remains in progress.
