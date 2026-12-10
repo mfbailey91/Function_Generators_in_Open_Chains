@@ -1145,3 +1145,22 @@ stopped-endpoint discrepancies and stopping times.
   Keep stdout, stderr, and exact status under `/tmp/v48_v46_calibration_freeze.*`.
   Independently replay the retained calibration decision before committing the
   resolved evaluation settings or starting any comparative V4.6 package.
+
+## V4.6 planning calibration verified — 2026-12-09 21:31 PST
+
+- The registered three-worker calibration started at 21:04:32 PST from
+  `b9117a31ef54aa107ca4bbf62d31898c717e9a72` and exited 0 at 21:31:35.
+  The read-only `--verify` exited 0 at 21:31:42 and reproduced its stdout
+  exactly. The exact runtime outputs are `/tmp/v48_v46_calibration_freeze.*`
+  and `/tmp/v48_v46_calibration_verify.*`.
+- The four prescribed grid and quadrature settings each retained 72
+  arm/task envelopes. All 72 succeeded at each setting. Grid comparisons
+  had 45 of 72 and 18 of 72 cost changes above the inherited 1% threshold,
+  with no feasibility changes. The 32-versus-64 edge-sampling comparison
+  at 129×129 met tolerance across all 72 envelopes. The frozen settings
+  select 129×129 and 32 edge samples and retain `resolution_limited` for
+  grid resolution. Planning claims apply to the represented graph.
+- The raw calibration SHA-256 is `09f4765cebbccfabb4354eead9192fcca369d79b5a281a515fd211a1e3b589f5`.
+  The resolved evaluation digest is `981b97614f5b174df48e4149536272eaf46c854aba1cdb1ea3db70e1036eecb6`.
+  The V4.5 flow timestep is 0.01 and the installed native OMPL capability
+  requires the declared supplementary demonstration.

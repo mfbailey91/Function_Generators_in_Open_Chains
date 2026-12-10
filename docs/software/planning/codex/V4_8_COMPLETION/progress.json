@@ -121,7 +121,8 @@
       "completed_work_packages": [
         "V4-600",
         "V4-601",
-        "V4-602"
+        "V4-602",
+        "V4-603"
       ],
       "evidence": [],
       "gate_records": [
@@ -137,6 +138,11 @@
         },
         {
           "command": "venv/v48-py311/bin/python scripts/author_v4_6_integrated_tasks.py --verify",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "venv/v48-py311/bin/python scripts/freeze_v4_6_integrated_evaluation.py --verify",
           "exit_code": 0,
           "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
         }
@@ -158,6 +164,6 @@
       "blockers": []
     }
   },
-  "next_action": "Run registered V4.6 planning calibration on this committed task bank with freeze_v4_6_integrated_evaluation.py --freeze --workers 3. Verify and commit its raw calibration and resolved settings before generating the integrated smoke.",
-  "last_checkpoint": "2026-12-09 21:03 PST: V4.5 study is published at eae2ea7d. The V4.6 mission source passed its scoped gate and independently verified the frozen 64-neutral and 64-application physical tasks."
+  "next_action": "Commit and validate the bounded independent integrated verifier, then run the registered V4.6 smoke from the committed bank, configuration, and calibration. Preserve its full native and OMPL inventories.",
+  "last_checkpoint": "2026-12-09 21:31 PST: The registered V4.6 calibration finished and replayed successfully. Its frozen settings select a 129×129 grid, 32 samples per planning edge, and a resolution_limited grid disposition."
 }
