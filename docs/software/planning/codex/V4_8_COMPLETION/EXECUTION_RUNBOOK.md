@@ -262,8 +262,10 @@ resume. For chunks with at least 256 samples, the writer packs time bitplanes
 of sixth-order modular differences into XZ. Short chunks use the byte-shuffled
 XZ layout. Repeated columns share storage only when their binary64 bytes match.
 The reader also supports the earlier zlib encoding. The pilot uses the 16
-frozen pairs and a separate intentional interrupt/resume replay. The resource projection reserves an independent
-verification pass. The 128 production pairs freeze the primary analysis,
+frozen pairs and a separate intentional interrupt/resume replay. The resource
+projection reserves an independent verification pass. The campaign journals
+and settles observed process CPU on cooperative stops. A process loss before
+settlement reports `unknown_cpu_usage` and preserves the remaining-cell ledger. The 128 production pairs freeze the primary analysis,
 claim identities, and descriptor models before the 32 heldout pairs run.
 The fixed eight-pair refinement subset measures numerical sensitivity.
 

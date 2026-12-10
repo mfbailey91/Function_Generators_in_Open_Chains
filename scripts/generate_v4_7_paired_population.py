@@ -15,6 +15,7 @@ from inequality_mechanisms.audits.v4_7_population_campaign import (
 )
 from inequality_mechanisms.audits.v4_artifact_guard import CANONICAL_REPO_ROOT
 from inequality_mechanisms.experiments.v4.population_campaign import (
+    UnknownPopulationCpuUsage,
     run_population_campaign,
 )
 from inequality_mechanisms.experiments.v4.population_campaign_runtime import (
@@ -57,9 +58,27 @@ def main() -> int:
 
     signal.signal(signal.SIGINT, request_checkpoint)
     signal.signal(signal.SIGTERM, request_checkpoint)
-    total = run_population_campaign(
-        campaign, on_progress=progress, stop_requested=lambda: stopping
-    )
+    try:
+        total = run_population_campaign(
+            campaign, on_progress=progress, stop_requested=lambda: stopping
+        )
+    except UnknownPopulationCpuUsage as exc:
+        print(
+            strict_json(
+                {
+                    "status": "incomplete_execution",
+                    "reason": "unknown_cpu_usage",
+                    "detail": str(exc),
+                    "run_id": exc.run_id,
+                    "last_known_cpu_seconds": exc.last_known_cpu_seconds,
+                    "last_known_remaining_cpu_seconds": (
+                        exc.last_known_remaining_cpu_seconds
+                    ),
+                }
+            ),
+            flush=True,
+        )
+        return 2
     print(strict_json(total), flush=True)
     return 0 if total["status"] == "complete" else 2
 

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import fcntl
 import os
+import stat
 import time
+import uuid
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
@@ -88,6 +91,125 @@ def _tree_inventory(root: Path, *, hash_contents: bool) -> list[dict[str, Any]]:
     return files
 
 
+class UnknownPopulationCpuUsage(PopulationCampaignError):
+    """A terminated run has CPU after its last durable checkpoint."""
+
+    def __init__(
+        self,
+        run_id: str,
+        *,
+        last_known_cpu_seconds: float,
+        last_known_remaining_cpu_seconds: float,
+        detail: str,
+    ) -> None:
+        super().__init__(detail)
+        self.run_id = run_id
+        self.last_known_cpu_seconds = last_known_cpu_seconds
+        self.last_known_remaining_cpu_seconds = last_known_remaining_cpu_seconds
+
+
+def _valid_resource_run_id(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) == 32
+        and all(character in "0123456789abcdef" for character in value)
+    )
+
+
+def _acquire_resource_lock(path: Path) -> int:
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise PopulationCampaignError("resource log must be a regular file")
+    try:
+        descriptor = os.open(
+            path, os.O_CREAT | os.O_RDWR | os.O_APPEND | os.O_NOFOLLOW, 0o644
+        )
+    except OSError as exc:
+        raise PopulationCampaignError(
+            "resource log could not be opened safely"
+        ) from exc
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise PopulationCampaignError("resource log must be a regular file")
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as exc:
+        os.close(descriptor)
+        raise PopulationCampaignError(
+            "another population resource run is already active"
+        ) from exc
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return descriptor
+
+
+def _read_resource_history(
+    campaign: PopulationCampaign, data: bytes
+) -> tuple[float, float]:
+    if len(data) > _RESOURCE_LOG_LIMIT:
+        raise PopulationCampaignError("resource log exceeds its limit")
+    prior_cpu = float(campaign.geometry_cpu_seconds)
+    prior_wall = 0.0
+    active_run: str | None = None
+    torn = bool(data) and not data.endswith(b"\n")
+    complete = data if not torn else data[: data.rfind(b"\n") + 1]
+    for line in complete.splitlines():
+        event = read_json_text(line.decode())
+        if (
+            event["source_revision"] != campaign.source_revision
+            or event["campaign_id"] != CAMPAIGN_ID
+            or event["total_cpu_seconds"] < prior_cpu
+            or event["total_wall_seconds"] < prior_wall
+        ):
+            raise PopulationCampaignError("resource log identity or usage changed")
+        state = event.get("run_state")
+        run_id = event.get("run_id")
+        if state is None and run_id is None:
+            if active_run is not None:
+                raise PopulationCampaignError(
+                    "legacy resource event entered an active run"
+                )
+        elif state == "started":
+            if (
+                active_run is not None
+                or not _valid_resource_run_id(run_id)
+                or event.get("run_base_cpu_seconds") != prior_cpu
+                or event.get("run_authorized_cpu_seconds")
+                != max(
+                    0.0,
+                    float(campaign.design["max_cpu_seconds"]) - prior_cpu,
+                )
+            ):
+                raise PopulationCampaignError("resource run start identity changed")
+            active_run = run_id
+        elif state in {"active", "completion_boundary", "settled"}:
+            if run_id != active_run or not _valid_resource_run_id(run_id):
+                raise PopulationCampaignError(
+                    "resource event is outside its active run"
+                )
+            if state == "settled":
+                active_run = None
+        else:
+            raise PopulationCampaignError("resource run state changed")
+        prior_cpu = float(event["total_cpu_seconds"])
+        prior_wall = float(event["total_wall_seconds"])
+    if torn or active_run is not None:
+        remaining = max(
+            0.0,
+            float(campaign.design["max_cpu_seconds"]) - prior_cpu,
+        )
+        raise UnknownPopulationCpuUsage(
+            active_run or "torn_resource_log",
+            last_known_cpu_seconds=prior_cpu,
+            last_known_remaining_cpu_seconds=remaining,
+            detail=(
+                "resource log has a nonempty torn tail"
+                if torn
+                else "prior process ended without a durable CPU settlement"
+            ),
+        )
+    return prior_cpu, prior_wall
+
+
 class _Budget:
     def __init__(
         self, campaign: PopulationCampaign, *, stop_requested: Callable[[], bool]
@@ -95,32 +217,32 @@ class _Budget:
         self.campaign = campaign
         self.path = campaign.root / _RESOURCE_LOG
         self.operator_stop = stop_requested
-        self.prior_cpu = campaign.geometry_cpu_seconds
-        self.prior_wall = 0.0
         self._start_cpu = time.process_time()
         self._start_wall = time.monotonic()
-        if self.path.exists() or self.path.is_symlink():
-            if self.path.is_symlink() or not self.path.is_file():
-                raise PopulationCampaignError("resource log must be a regular file")
-            with self.path.open("rb") as stream:
+        self._resource_lock_descriptor: int | None = _acquire_resource_lock(self.path)
+        try:
+            descriptor = self._resource_lock_descriptor
+            if descriptor is None:
+                raise AssertionError("resource lock descriptor was not retained")
+            with os.fdopen(os.dup(descriptor), "rb") as stream:
                 data = stream.read(_RESOURCE_LOG_LIMIT + 1)
-            if len(data) > _RESOURCE_LOG_LIMIT or not data.endswith(b"\n"):
-                raise PopulationCampaignError(
-                    "resource log exceeds its limit or is torn"
-                )
-            for line in data.splitlines():
-                event = read_json_text(line.decode())
-                if (
-                    event["source_revision"] != campaign.source_revision
-                    or event["campaign_id"] != CAMPAIGN_ID
-                    or event["total_cpu_seconds"] < self.prior_cpu
-                    or event["total_wall_seconds"] < self.prior_wall
-                ):
-                    raise PopulationCampaignError(
-                        "resource log identity or usage changed"
-                    )
-                self.prior_cpu = float(event["total_cpu_seconds"])
-                self.prior_wall = float(event["total_wall_seconds"])
+            self.prior_cpu, self.prior_wall = _read_resource_history(campaign, data)
+            self.run_id = uuid.uuid4().hex
+            self._settled = False
+            self._append(
+                "run_started",
+                run_state="started",
+                extra={
+                    "run_base_cpu_seconds": self.prior_cpu,
+                    "run_authorized_cpu_seconds": max(
+                        0.0,
+                        float(campaign.design["max_cpu_seconds"]) - self.prior_cpu,
+                    ),
+                },
+            )
+        except BaseException:
+            self._release_resource_lock()
+            raise
 
     @property
     def cpu_seconds(self) -> float:
@@ -138,20 +260,37 @@ class _Budget:
             self.campaign.design["max_cpu_seconds"]
         )
 
-    def checkpoint(self, event: str, snapshot: Mapping[str, Any] | None = None) -> None:
+    def _append(
+        self,
+        event: str,
+        *,
+        run_state: str,
+        snapshot: Mapping[str, Any] | None = None,
+        extra: Mapping[str, Any] | None = None,
+    ) -> None:
+        manifest = self.campaign.root / "manifest.json"
+        if manifest.exists() or manifest.is_symlink():
+            raise PopulationCampaignError(
+                "completed campaign resource evidence is immutable"
+            )
         report = {
             "schema_version": "v4.7.population_resource_checkpoint.v1",
             "campaign_id": CAMPAIGN_ID,
             "source_revision": self.campaign.source_revision,
+            "run_id": self.run_id,
+            "run_state": run_state,
             "event": event,
             "total_cpu_seconds": self.cpu_seconds,
             "total_wall_seconds": self.prior_wall + time.monotonic() - self._start_wall,
             "phase": None if snapshot is None else dict(snapshot),
         }
+        if extra is not None:
+            report.update(extra)
         record = (strict_json(report, indent=None) + "\n").encode()
-        flags = os.O_CREAT | os.O_APPEND | os.O_WRONLY | os.O_NOFOLLOW
-        descriptor = os.open(self.path, flags, 0o644)
-        with os.fdopen(descriptor, "ab") as stream:
+        descriptor = self._resource_lock_descriptor
+        if descriptor is None:
+            raise PopulationCampaignError("resource log is not locked")
+        with os.fdopen(os.dup(descriptor), "ab") as stream:
             if os.fstat(stream.fileno()).st_size + len(record) > _RESOURCE_LOG_LIMIT:
                 raise PopulationCampaignError(
                     "population resource log exceeded its cap"
@@ -159,6 +298,40 @@ class _Budget:
             stream.write(record)
             stream.flush()
             os.fsync(stream.fileno())
+
+    def _release_resource_lock(self) -> None:
+        descriptor = self._resource_lock_descriptor
+        if descriptor is None:
+            return
+        self._resource_lock_descriptor = None
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+        finally:
+            os.close(descriptor)
+
+    def checkpoint(self, event: str, snapshot: Mapping[str, Any] | None = None) -> None:
+        if self._settled:
+            raise PopulationCampaignError("settled resource run cannot checkpoint")
+        self._append(event, run_state="active", snapshot=snapshot)
+
+    def completion_boundary(self) -> None:
+        if self._settled:
+            raise PopulationCampaignError("settled resource run cannot complete")
+        self._append("run_completion_boundary", run_state="completion_boundary")
+
+    def settle(self, event: str) -> None:
+        if self._settled:
+            return
+        self._append(event, run_state="settled")
+        self._settled = True
+        self._release_resource_lock()
+
+    def finish_completed(self) -> None:
+        manifest = self.campaign.root / "manifest.json"
+        if manifest.is_symlink() or not manifest.is_file():
+            raise PopulationCampaignError("completed resource run lacks its manifest")
+        self._settled = True
+        self._release_resource_lock()
 
 
 class IncompletePopulationCampaign(RuntimeError):
@@ -577,6 +750,26 @@ def _publish_population_views(
         raise InterruptedError("stopped after publishing population views")
 
 
+def _finish_population_campaign(
+    campaign: PopulationCampaign, budget: _Budget
+) -> dict[str, Any]:
+    try:
+        budget.completion_boundary()
+        result = _finalize_campaign(campaign, budget)
+    except BaseException:
+        manifest = campaign.root / "manifest.json"
+        if not manifest.exists() and not manifest.is_symlink():
+            budget.settle("run_settled_finalize_exception")
+        else:
+            budget._release_resource_lock()
+        raise
+    if result["status"] == "complete":
+        budget.finish_completed()
+    else:
+        budget.settle("run_settled_finalize_incomplete")
+    return result
+
+
 def run_population_campaign(
     campaign: PopulationCampaign,
     *,
@@ -585,6 +778,17 @@ def run_population_campaign(
 ) -> dict[str, Any]:
     """Advance only after exact calibration, resource, and production-freeze gates."""
     budget = _Budget(campaign, stop_requested=stop_requested)
+    try:
+        return _run_population_campaign(campaign, budget, on_progress)
+    finally:
+        budget._release_resource_lock()
+
+
+def _run_population_campaign(
+    campaign: PopulationCampaign,
+    budget: _Budget,
+    on_progress: Callable[[Mapping[str, Any]], None],
+) -> dict[str, Any]:
     try:
         choice, completed = _calibrate(campaign, budget, on_progress)
         if choice["status"] != "selected":
@@ -768,9 +972,14 @@ def run_population_campaign(
             raise InterruptedError("stopped before final campaign inventory")
     except IncompletePopulationCampaign as exc:
         budget.checkpoint("campaign_incomplete")
+        budget.settle("run_settled_incomplete")
         return {"status": "incomplete_execution", **exc.detail}
     except InterruptedError:
         budget.checkpoint("campaign_interrupted")
+        budget.settle("run_settled_interrupted")
         return {"status": "incomplete_execution", "reason": "operator_or_resource_stop"}
+    except BaseException:
+        budget.settle("run_settled_exception")
+        raise
 
-    return _finalize_campaign(campaign, budget)
+    return _finish_population_campaign(campaign, budget)
