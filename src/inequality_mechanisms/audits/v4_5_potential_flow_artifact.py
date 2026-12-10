@@ -14,7 +14,9 @@ import os
 import subprocess
 from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field, replace
+from multiprocessing import get_context
 from pathlib import Path
 from typing import Any, TypeVar
 
@@ -89,6 +91,7 @@ MAX_POTENTIAL_FLOW_JSONL_RECORD_BYTES = 1_000_000
 MAX_POTENTIAL_FLOW_METADATA_BYTES = MAX_PRODUCTION_METADATA_BYTES
 MAX_POTENTIAL_FLOW_SHARD_BYTES = MAX_PRODUCTION_SHARD_BYTES
 MAX_POTENTIAL_FLOW_PACKAGE_ENTRIES = MAX_PRODUCTION_PACKAGE_ENTRIES
+MAX_POTENTIAL_FLOW_REPLAY_WORKERS = 8
 
 _FINAL_SHARD_ID = "final::manifest"
 _REFINEMENT_SHARD_ID = "metadata::refinement"
@@ -4275,15 +4278,92 @@ def _verify_views(
     return results
 
 
+@dataclass(frozen=True, slots=True)
+class _TrajectoryShardReplay:
+    path: Path
+    expected_specs: Sequence[FlowRunSpec]
+    max_records: int
+    label: str
+    deep: bool
+    deep_stride: int
+
+
+# This cache lives only for the lifetime of each spawned replay worker.
+_WORKER_ARMS: dict[str, Mapping[str, Any]] = {}
+
+
+def _replay_trajectory_shard(
+    task: _TrajectoryShardReplay,
+    *,
+    serial_arms: dict[str, Mapping[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    arms = _WORKER_ARMS if serial_arms is None else serial_arms
+    groups = _group_attempts(_iter_gzip(task.path, max_records=task.max_records))
+    summaries = []
+    for records, spec in _zip_exact(groups, task.expected_specs, label=task.label):
+        robot = None
+        if task.deep:
+            if spec.case_id not in arms:
+                arms.update(resolve_potential_flow_arms((spec.case_id,)))
+            robot = arms[spec.case_id][spec.mechanism_id].robot
+        summaries.append(
+            verify_potential_flow_trajectory_records(
+                records,
+                expected_spec=spec,
+                live_robot=robot,
+                deep_stride=task.deep_stride,
+            )
+        )
+    return summaries
+
+
+def _replay_trajectory_shards(
+    tasks: Iterable[_TrajectoryShardReplay],
+    pool: ProcessPoolExecutor | None,
+    serial_arms: dict[str, Mapping[str, Any]],
+) -> Iterator[dict[str, Any]]:
+    results = (
+        (_replay_trajectory_shard(task, serial_arms=serial_arms) for task in tasks)
+        if pool is None
+        else pool.map(_replay_trajectory_shard, tasks)
+    )
+    # map returns shard results in inventory order regardless of finish order.
+    for summaries in results:
+        yield from summaries
+
+
 def verify_v4_5_potential_flow_artifact(
     root: Path | str,
     *,
     deep: bool = True,
     deep_stride: int = 1,
+    workers: int = 1,
 ) -> dict[str, Any]:
     """Verify one finalized V4.5 package from immutable raw records."""
     if deep_stride < 1:
         raise ValueError("deep_stride must be positive")
+    if (
+        type(workers) is not int
+        or not 1 <= workers <= MAX_POTENTIAL_FLOW_REPLAY_WORKERS
+    ):
+        raise ValueError(
+            f"workers must be between 1 and {MAX_POTENTIAL_FLOW_REPLAY_WORKERS}"
+        )
+    if workers == 1:
+        return _verify_artifact(root, deep=deep, deep_stride=deep_stride, pool=None)
+    with ProcessPoolExecutor(
+        max_workers=workers, mp_context=get_context("spawn")
+    ) as pool:
+        return _verify_artifact(root, deep=deep, deep_stride=deep_stride, pool=pool)
+
+
+def _verify_artifact(
+    root: Path | str,
+    *,
+    deep: bool,
+    deep_stride: int,
+    pool: ProcessPoolExecutor | None,
+) -> dict[str, Any]:
     package = Path(root).expanduser().resolve(strict=True)
     if not package.is_dir() or package.is_symlink():
         raise V4_5PotentialFlowArtifactError(
@@ -4410,50 +4490,32 @@ def verify_v4_5_potential_flow_artifact(
         config=config,
         contract=contract,
     )
-    live_arms = resolve_potential_flow_arms(cases) if deep else {}
+    serial_arms = resolve_potential_flow_arms(cases) if deep and pool is None else {}
     summaries: list[dict[str, Any]] = []
     fixed_run_ids: set[str] = set()
     partitions = ("primary",) if scope == "smoke" else ("calibration", "primary")
     mechanisms = tuple(str(item) for item in config["common"]["mechanisms"])
-    for partition in partitions:
-        for case_id in cases:
-            for mechanism_id in mechanisms:
-                expected_specs = expected_runs[(partition, case_id, mechanism_id)]
-                shard_id = f"{partition}::{case_id}::{mechanism_id}"
-                groups = _group_attempts(
-                    _iter_gzip(
-                        package / shards[shard_id],
-                        max_records=_trajectory_record_ceiling(
-                            config,
-                            scope=scope,
-                            partition=partition,
-                        ),
-                    )
-                )
-                robot = live_arms[case_id][mechanism_id].robot if deep else None
-                observed = 0
-                trajectory_pairs = _zip_exact(
-                    groups,
-                    expected_specs,
-                    label="trajectory shard attempt",
-                )
-                for records, fixed_run_spec in trajectory_pairs:
-                    summary = verify_potential_flow_trajectory_records(
-                        records,
-                        expected_spec=fixed_run_spec,
-                        live_robot=robot,
-                        deep_stride=deep_stride,
-                    )
-                    run_id = str(summary["run_id"])
-                    if run_id in fixed_run_ids:
-                        raise V4_5PotentialFlowArtifactError("duplicate run ID")
-                    fixed_run_ids.add(run_id)
-                    summaries.append(summary)
-                    observed += 1
-                if observed != len(expected_specs):
-                    raise V4_5PotentialFlowArtifactError(
-                        "trajectory shard attempt count changed"
-                    )
+    fixed_replays = (
+        _TrajectoryShardReplay(
+            path=package / shards[f"{partition}::{case_id}::{mechanism_id}"],
+            expected_specs=expected_runs[(partition, case_id, mechanism_id)],
+            max_records=_trajectory_record_ceiling(
+                config, scope=scope, partition=partition
+            ),
+            label="trajectory shard attempt",
+            deep=deep,
+            deep_stride=deep_stride,
+        )
+        for partition in partitions
+        for case_id in cases
+        for mechanism_id in mechanisms
+    )
+    for summary in _replay_trajectory_shards(fixed_replays, pool, serial_arms):
+        run_id = str(summary["run_id"])
+        if run_id in fixed_run_ids:
+            raise V4_5PotentialFlowArtifactError("duplicate run ID")
+        fixed_run_ids.add(run_id)
+        summaries.append(summary)
     expected_primary, expected_refinement = _verify_matrix_counts(
         config=config,
         scope=scope,
@@ -4563,44 +4625,23 @@ def verify_v4_5_potential_flow_artifact(
                     successor_spec
                 )
         adaptive_ids: set[str] = set()
-        for shard_id in sorted(adaptive_specs_by_shard):
-            expected_specs = adaptive_specs_by_shard[shard_id]
-            groups = _group_attempts(
-                _iter_gzip(
-                    package / shards[shard_id],
-                    max_records=_adaptive_record_ceiling(expected_specs),
-                )
-            )
-            observed = 0
-            adaptive_pairs = _zip_exact(
-                groups,
-                expected_specs,
+        adaptive_replays = (
+            _TrajectoryShardReplay(
+                path=package / shards[shard_id],
+                expected_specs=expected_specs,
+                max_records=_adaptive_record_ceiling(expected_specs),
                 label="adaptive shard attempt",
+                deep=deep,
+                deep_stride=deep_stride,
             )
-            for records, adaptive_spec in adaptive_pairs:
-                robot = (
-                    live_arms[adaptive_spec.case_id][adaptive_spec.mechanism_id].robot
-                    if deep
-                    else None
-                )
-                summary = verify_potential_flow_trajectory_records(
-                    records,
-                    expected_spec=adaptive_spec,
-                    live_robot=robot,
-                    deep_stride=deep_stride,
-                )
-                run_id = str(summary["run_id"])
-                if run_id in adaptive_ids or run_id in fixed_run_ids:
-                    raise V4_5PotentialFlowArtifactError(
-                        "adaptive run ID is duplicated"
-                    )
-                adaptive_ids.add(run_id)
-                adaptive_summaries.append(summary)
-                observed += 1
-            if observed != len(expected_specs):
-                raise V4_5PotentialFlowArtifactError(
-                    "adaptive shard attempt count changed"
-                )
+            for shard_id, expected_specs in sorted(adaptive_specs_by_shard.items())
+        )
+        for summary in _replay_trajectory_shards(adaptive_replays, pool, serial_arms):
+            run_id = str(summary["run_id"])
+            if run_id in adaptive_ids or run_id in fixed_run_ids:
+                raise V4_5PotentialFlowArtifactError("adaptive run ID is duplicated")
+            adaptive_ids.add(run_id)
+            adaptive_summaries.append(summary)
         retained_adaptive_report = list(
             _iter_gzip(
                 package / shards[_ADAPTIVE_REFINEMENT_SHARD_ID],

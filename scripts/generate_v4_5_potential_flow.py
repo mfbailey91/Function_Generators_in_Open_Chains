@@ -20,7 +20,7 @@ from inequality_mechanisms.experiments.v4.potential_flow_contract import (
 )
 
 
-def _verify(scope: str) -> dict[str, Any]:
+def _verify(scope: str, *, workers: int = 1) -> dict[str, Any]:
     try:
         module = importlib.import_module(
             "inequality_mechanisms.audits.v4_5_potential_flow_artifact"
@@ -32,7 +32,9 @@ def _verify(scope: str) -> dict[str, Any]:
     relative = (
         POTENTIAL_FLOW_SMOKE_ROOT if scope == "smoke" else POTENTIAL_FLOW_STUDY_ROOT
     )
-    result = module.verify_v4_5_potential_flow_artifact(REPO_ROOT / relative)
+    result = module.verify_v4_5_potential_flow_artifact(
+        REPO_ROOT / relative, workers=workers
+    )
     if not isinstance(result, dict):
         raise TypeError("independent potential-flow verifier returned a non-object")
     return cast(dict[str, Any], result)
@@ -62,11 +64,21 @@ def main() -> None:
         action="store_true",
         help="Read-only independent verification; never generates or resumes",
     )
+    parser.add_argument(
+        "--verify-workers",
+        type=int,
+        default=None,
+        help="Use 1–8 independent trajectory replay workers with --verify",
+    )
     args = parser.parse_args()
+    if args.verify_workers is not None and not args.verify:
+        parser.error("--verify-workers requires --verify")
+    if args.verify_workers is not None and not 1 <= args.verify_workers <= 8:
+        parser.error("--verify-workers must be between 1 and 8")
     if args.resume and args.verify:
         parser.error("--resume and --verify are mutually exclusive")
     result = (
-        _verify(args.scope)
+        _verify(args.scope, workers=args.verify_workers or 1)
         if args.verify
         else generate_potential_flow_package(
             scope=args.scope,

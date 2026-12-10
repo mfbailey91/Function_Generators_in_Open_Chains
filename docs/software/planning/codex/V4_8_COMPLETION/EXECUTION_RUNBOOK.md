@@ -174,6 +174,9 @@ before its successor shards run. Preserve both retained control and
 event-sensitive outcomes. Resume verifies source/configuration/bank identity
 and completed shard hashes before appending missing work. The read-only
 verification mode calls the independent artifact audit.
+Use `--verify-workers 6` with `--verify` to replay independent trajectory
+shards concurrently. Both modes check live geometry at stride one and
+combine summaries in the same inventory order before the downstream audits.
 
 For a fixed calibration triplet that succeeds at different times, the
 terminal samples can lie on different sides of the stopping-time grid.

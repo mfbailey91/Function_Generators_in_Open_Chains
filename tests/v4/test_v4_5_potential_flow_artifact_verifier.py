@@ -6,7 +6,9 @@ import copy
 import gzip
 import json
 import tracemalloc
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
+from multiprocessing import get_context
 from pathlib import Path
 from typing import Any
 
@@ -795,6 +797,28 @@ def test_byte_exact_views_rebuild_plot_order_from_raw_shards(
     )
     assert counts[case_id]["n_fields"] == len(fields)
     assert counts[case_id]["n_runs"] == len(runs)
+
+
+def test_spawned_replay_preserves_order_and_rejects_missing_attempt(
+    tmp_path: Path,
+) -> None:
+    tasks = []
+    for policy in ("q_euclidean", "u_covariant_q_control"):
+        spec, records = _result_records(policy_id=policy)
+        path = tmp_path / f"{policy}.jsonl.gz"
+        with gzip.open(path, "wt", encoding="utf-8") as stream:
+            for record in records:
+                print(json.dumps(record), file=stream)
+        tasks.append(
+            audit._TrajectoryShardReplay(path, (spec,), len(records), policy, False, 1)
+        )
+    serial = list(audit._replay_trajectory_shards(tasks, None, {}))
+    with ProcessPoolExecutor(max_workers=2, mp_context=get_context("spawn")) as pool:
+        assert list(audit._replay_trajectory_shards(tasks, pool, {})) == serial
+        with gzip.open(tasks[1].path, "wb"):
+            pass
+        with pytest.raises(audit.V4_5PotentialFlowArtifactError, match="count changed"):
+            list(audit._replay_trajectory_shards(tasks, pool, {}))
 
 
 def test_package_entry_point_fails_closed_on_partial_manifest(tmp_path: Path) -> None:
