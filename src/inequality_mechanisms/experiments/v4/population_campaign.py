@@ -487,6 +487,96 @@ def _refinement_report(
     }
 
 
+def _finalize_campaign(
+    campaign: PopulationCampaign,
+    budget: _Budget,
+) -> dict[str, Any]:
+    """Publish the final manifest only while cooperative execution remains active."""
+
+    def stopped() -> dict[str, str] | None:
+        if not budget.should_stop():
+            return None
+        budget.checkpoint("campaign_interrupted")
+        return {
+            "status": "incomplete_execution",
+            "reason": "operator_or_resource_stop",
+        }
+
+    interrupted = stopped()
+    if interrupted is not None:
+        return interrupted
+    files = _tree_inventory(campaign.root, hash_contents=True)
+    interrupted = stopped()
+    if interrupted is not None:
+        return interrupted
+    manifest = {
+        "schema_version": "v4.7.population_campaign_manifest.v1",
+        "package_status": "complete",
+        "source_revision": campaign.source_revision,
+        "design_digest": campaign.design_digest,
+        "geometry_bank_digest": campaign.geometry["sha256"],
+        "task_bank_digest": campaign.tasks["sha256"],
+        "n_files": len(files),
+        "files": files,
+        "files_digest": inventory_digest(files),
+        "total_cpu_seconds": budget.cpu_seconds,
+        "artifact_bytes": sum(row["byte_count"] for row in files),
+    }
+    manifest_payload = (strict_json(manifest) + "\n").encode()
+    if manifest["total_cpu_seconds"] >= float(
+        campaign.design["max_cpu_seconds"]
+    ) or manifest["artifact_bytes"] + len(manifest_payload) > int(
+        campaign.design["max_artifact_bytes"]
+    ):
+        budget.checkpoint("campaign_finalize_resources_exhausted")
+        return {
+            "status": "incomplete_execution",
+            "reason": "resource_budget_exhausted_before_finalize",
+        }
+    interrupted = stopped()
+    if interrupted is not None:
+        return interrupted
+    publish_population_bytes(campaign.root / "manifest.json", manifest_payload)
+    return {
+        "status": "complete",
+        "n_files": len(files),
+        "files_digest": manifest["files_digest"],
+    }
+
+
+def _publish_population_views(
+    campaign: PopulationCampaign,
+    budget: _Budget,
+    estimates: Mapping[str, Any],
+    confirmation: Mapping[str, Any],
+    refined: Mapping[str, Any],
+) -> None:
+    if budget.should_stop():
+        raise InterruptedError("stopped before rendering population views")
+    views = {
+        "index.html": render_population_readout(
+            estimates, confirmation, refined
+        ).encode(),
+        "population_effects.png": plot_population_effects(estimates, confirmation),
+        "population_descriptors.png": plot_population_descriptors(
+            estimates, campaign.geometry["pairs"]
+        ),
+    }
+    if budget.should_stop():
+        raise InterruptedError("stopped while rendering population views")
+    for name, rendered in views.items():
+        if budget.should_stop():
+            raise InterruptedError("stopped while publishing population views")
+        path = campaign.root / name
+        if path.is_file() and not path.is_symlink():
+            if path.stat().st_size != len(rendered) or path.read_bytes() != rendered:
+                raise PopulationCampaignError("retained population view changed")
+        else:
+            publish_population_bytes(path, rendered)
+    if budget.should_stop():
+        raise InterruptedError("stopped after publishing population views")
+
+
 def run_population_campaign(
     campaign: PopulationCampaign,
     *,
@@ -672,26 +762,10 @@ def run_population_campaign(
                 production_estimands=estimates["estimands"],
             ),
         )
-        views = {
-            "index.html": render_population_readout(
-                estimates, confirmation, refined
-            ).encode(),
-            "population_effects.png": plot_population_effects(estimates, confirmation),
-            "population_descriptors.png": plot_population_descriptors(
-                estimates, campaign.geometry["pairs"]
-            ),
-        }
-        for name, rendered in views.items():
-            path = campaign.root / name
-            if path.is_file() and not path.is_symlink():
-                if (
-                    path.stat().st_size != len(rendered)
-                    or path.read_bytes() != rendered
-                ):
-                    raise PopulationCampaignError("retained population view changed")
-            else:
-                publish_population_bytes(path, rendered)
+        _publish_population_views(campaign, budget, estimates, confirmation, refined)
         budget.checkpoint("production_and_confirmation_analysis_complete")
+        if budget.should_stop():
+            raise InterruptedError("stopped before final campaign inventory")
     except IncompletePopulationCampaign as exc:
         budget.checkpoint("campaign_incomplete")
         return {"status": "incomplete_execution", **exc.detail}
@@ -699,34 +773,4 @@ def run_population_campaign(
         budget.checkpoint("campaign_interrupted")
         return {"status": "incomplete_execution", "reason": "operator_or_resource_stop"}
 
-    files = _tree_inventory(campaign.root, hash_contents=True)
-    manifest = {
-        "schema_version": "v4.7.population_campaign_manifest.v1",
-        "package_status": "complete",
-        "source_revision": campaign.source_revision,
-        "design_digest": campaign.design_digest,
-        "geometry_bank_digest": campaign.geometry["sha256"],
-        "task_bank_digest": campaign.tasks["sha256"],
-        "n_files": len(files),
-        "files": files,
-        "files_digest": inventory_digest(files),
-        "total_cpu_seconds": budget.cpu_seconds,
-        "artifact_bytes": sum(row["byte_count"] for row in files),
-    }
-    manifest_payload = (strict_json(manifest) + "\n").encode()
-    if manifest["total_cpu_seconds"] >= float(
-        campaign.design["max_cpu_seconds"]
-    ) or manifest["artifact_bytes"] + len(manifest_payload) > int(
-        campaign.design["max_artifact_bytes"]
-    ):
-        budget.checkpoint("campaign_finalize_resources_exhausted")
-        return {
-            "status": "incomplete_execution",
-            "reason": "resource_budget_exhausted_before_finalize",
-        }
-    publish_population_bytes(campaign.root / "manifest.json", manifest_payload)
-    return {
-        "status": "complete",
-        "n_files": len(files),
-        "files_digest": manifest["files_digest"],
-    }
+    return _finalize_campaign(campaign, budget)

@@ -283,7 +283,7 @@ def project_population_budget(
     total_bytes = completed_artifact_bytes + remaining_bytes
     rss = max_workers * peak_work_unit_rss_bytes
     limits = {
-        "cpu_seconds": total_cpu <= CPU_BUDGET_SECONDS,
+        "cpu_seconds": total_cpu < CPU_BUDGET_SECONDS,
         "artifact_bytes": total_bytes <= ARTIFACT_BUDGET_BYTES,
         "peak_rss": rss <= MAX_RAM_FRACTION * available_ram_bytes,
     }
