@@ -2,12 +2,12 @@
   "schema_version": 1,
   "mission_id": "v4_8_completion_2026_12_08",
   "mission_state": "in_progress",
-  "current_stage": "V4.4",
+  "current_stage": "V4.5",
   "owner_review": "pending",
   "last_source_commit": "0f664de9c666ff2f44d280cd47c0e444e828ac7a",
   "stages": {
     "V4.4": {
-      "state": "in_progress",
+      "state": "internally_complete",
       "completed_work_packages": [
         "V4-400",
         "V4-401",
@@ -17,7 +17,8 @@
         "V4-405",
         "V4-406",
         "V4-407",
-        "V4-408"
+        "V4-408",
+        "V4-409"
       ],
       "evidence": [
         {
@@ -33,11 +34,37 @@
           "files_digest": "b9ca85174109e5d9777e1356f8b138c3d4d255dc30fa0d7886dd7449a8487ec9"
         }
       ],
-      "gate_records": [],
+      "gate_records": [
+        {
+          "command": "venv/v48-py311/bin/python scripts/check_v4_4_quality.py",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "venv/v48-py311/bin/python scripts/generate_v4_4_velocity_atlas_corrective.py --verify",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "venv/v48-py311/bin/python scripts/generate_v4_4_velocity_tracking.py --scope smoke --verify",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_4_velocity_tracking.py --scope study --verify",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_4_tracking_study.json"
+        },
+        {
+          "command": "/usr/bin/caffeinate -i venv/v48-py311/bin/python -m pytest -q",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        }
+      ],
       "blockers": []
     },
     "V4.5": {
-      "state": "not_started",
+      "state": "in_progress",
       "completed_work_packages": [],
       "evidence": [],
       "gate_records": [],
@@ -65,6 +92,6 @@
       "blockers": []
     }
   },
-  "next_action": "Commit and publish the original verified V4.4 tracking study. Check the committed evidence, close V4-409, and integrate the three V4.5 source commits before smoke generation.",
-  "last_checkpoint": "2026-12-09 16:49 PST: the repaired full replay independently verified all 17 cases, 40,800 runs, 3,794,474 timestep records, and 2,040 refinement triplets at geometry stride one (exit 0). The verified files digest is b9ca85174109e5d9777e1356f8b138c3d4d255dc30fa0d7886dd7449a8487ec9. The full repository regression passed 1,855 tests. The V4.4 evidence commit and closeout come next."
+  "next_action": "Integrate the three V4.5 source commits recorded in RUN_LOG.md, run the scoped quality and focused source gates, and generate and independently verify the V4.5 smoke.",
+  "last_checkpoint": "2026-12-09 16:50 PST: V4.4 is internally complete. The verified full tracking evidence was committed at 4c2209257379ff93c137489a8171aa2b283dfef7. All 65 committed files and all 16 protected Git locks passed a separate committed-state audit. V4.5 is in progress with smoke generation pending. Owner review remains pending."
 }

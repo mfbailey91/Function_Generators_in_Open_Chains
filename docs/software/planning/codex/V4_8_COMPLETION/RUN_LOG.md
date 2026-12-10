@@ -680,3 +680,19 @@ do not put a package's own eventual commit hash into its self-hashed files.
   `1de65d4829199c2226bf4c80b93795fb8e89b3d9`. The V4.7 suite passed 42
   tests with scoped Ruff and strict mypy over 19 source files. These
   source checks establish no population or confirmation evidence.
+
+## V4.4 internal closeout and V4.5 activation — 2026-12-09 16:50 PST
+
+- The full tracking evidence and verification receipt were committed at
+  `4c2209257379ff93c137489a8171aa2b283dfef7`. An independent Git-object
+  readback matched all 65 package paths, every inventoried byte count and
+  SHA-256, and the recorded digest. All 16 mission Git locks, including
+  the 14 protected historical roots, passed.
+- V4.4 quality passed again on the same repaired source after the
+  full replay (37 formatted files, 16 strict mypy modules). The
+  repository regression had already passed all 1,855 tests on that
+  source revision. The separate corrective atlas, tracking smoke, and
+  full tracking study are verified. V4.4 is internally complete.
+- V4.5 begins with committed source integration and the registered flow
+  smoke. The next evidence root is
+  `results/v4_review/v4_5_potential_flow_smoke`.
