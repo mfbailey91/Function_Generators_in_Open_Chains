@@ -298,7 +298,6 @@ def _run(repo, raw):
     diagnostic = os.fstat(sys.stdout.fileno())
     if not stat.S_ISREG(diagnostic.st_mode) or diagnostic.st_size:
         raise ValueError("redirect stdout to one new regular diagnostic log")
-    resource.setrlimit(resource.RLIMIT_CPU, (PARENT_CPU_LIMIT, PARENT_CPU_LIMIT))
     resource.setrlimit(resource.RLIMIT_FSIZE, (OUTPUT_LIMIT, OUTPUT_LIMIT))
     source = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=repo, text=True
@@ -352,6 +351,7 @@ def _run(repo, raw):
             os._exit(0)
 
     os.close(write_fd)
+    resource.setrlimit(resource.RLIMIT_CPU, (PARENT_CPU_LIMIT, PARENT_CPU_LIMIT))
     active = None
     interrupted = False
 
@@ -387,10 +387,11 @@ def _run(repo, raw):
             }
         )
     child_usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+    exit_code = os.waitstatus_to_exitcode(status)
     publish(
         {
             "event": "profile_settled",
-            "exit_code": os.waitstatus_to_exitcode(status),
+            "exit_code": exit_code,
             "worker_cpu_seconds": worker_cpu,
             "child_cpu_seconds": child_usage.ru_utime + child_usage.ru_stime,
             "supervisor_cpu_seconds": time.process_time(),
@@ -400,6 +401,7 @@ def _run(repo, raw):
             "worker_temporary_disk_bytes": 0,
         }
     )
+    return 0 if exit_code == 0 or active is not None and exit_code < 0 else 1
 
 
 if __name__ == "__main__":
@@ -414,4 +416,4 @@ if __name__ == "__main__":
         _, selection, _ = _selection(repo, raw)
         print(json.dumps(selection, indent=2, sort_keys=True, allow_nan=False))
     else:
-        _run(repo, raw)
+        raise SystemExit(_run(repo, raw))
