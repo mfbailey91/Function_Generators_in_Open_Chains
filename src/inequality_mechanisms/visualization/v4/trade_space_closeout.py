@@ -205,6 +205,29 @@ _INTEGRATED_METRIC_CONTRACT = {
     "flow_convergence_time": ("policy_second", "lower"),
     "flow_actuator_travel": ("rad", "lower"),
 }
+# Presentation-only spellings keep the exact metric IDs and unit contracts in the
+# catalog while making the two-dimensional figures readable at review scale.
+_INTEGRATED_METRIC_DISPLAY = {
+    "actuator_travel": ("Actuator travel", "rad"),
+    "tracking_requested_peak": (
+        "Peak requested rate utilization",
+        "fraction of unit-rate box",
+    ),
+    "tracking_cartesian_rms": (
+        "Cartesian tracking RMS error",
+        "link-length unit",
+    ),
+    "directional_force_capacity": (
+        "Directional force capacity",
+        "unit actuator effort / link length",
+    ),
+    "directional_ray_speed": (
+        "Directional ray speed",
+        "link length / policy second",
+    ),
+    "flow_convergence_time": ("Flow convergence time", "policy second"),
+    "flow_actuator_travel": ("Flow actuator travel", "rad"),
+}
 _ARM_STYLE = {
     "fourbar": ("#2563eb", "o"),
     "span_matched_gearbox": ("#dc2626", "s"),
@@ -1701,6 +1724,14 @@ def _integrated_numeric_records(
     return records
 
 
+def _integrated_axis_label(metric_id: str, *, vertical: bool) -> str:
+    label, displayed_unit = _INTEGRATED_METRIC_DISPLAY[metric_id]
+    _, favorable_direction = _INTEGRATED_METRIC_CONTRACT[metric_id]
+    if not vertical:
+        return f"{label} [{displayed_unit}; {favorable_direction} is favorable]"
+    return f"{label}\n[{displayed_unit}]\n[{favorable_direction} is favorable]"
+
+
 def plot_integrated_trade_space_comparisons(
     rows: Sequence[Mapping[str, Any]], output_dir: Path
 ) -> dict[str, Any]:
@@ -1726,6 +1757,13 @@ def plot_integrated_trade_space_comparisons(
             TRADE_SPACE_AXES.items(), start=1
         ):
             fig, axes = plt.subplots(1, 2, figsize=(12.5, 5.2), squeeze=False)
+            fig.subplots_adjust(
+                left=0.11,
+                right=0.98,
+                bottom=0.32,
+                top=0.80,
+                wspace=0.32,
+            )
             panels: list[dict[str, Any]] = []
             for panel_index, bank in enumerate(("neutral", "application")):
                 ax = axes[0][panel_index]
@@ -1779,10 +1817,12 @@ def plot_integrated_trade_space_comparisons(
                     )
                     ax.set_xlim(0.0, 1.0)
                     ax.set_ylim(0.0, 1.0)
-                x_unit, x_direction = _INTEGRATED_METRIC_CONTRACT[x_metric]
-                y_unit, y_direction = _INTEGRATED_METRIC_CONTRACT[y_metric]
-                ax.set_xlabel(f"{x_metric} [{x_unit}; {x_direction} is favorable]")
-                ax.set_ylabel(f"{y_metric} [{y_unit}; {y_direction} is favorable]")
+                ax.set_xlabel(
+                    _integrated_axis_label(x_metric, vertical=False), labelpad=8
+                )
+                ax.set_ylabel(
+                    _integrated_axis_label(y_metric, vertical=True), labelpad=9
+                )
                 ax.set_title(f"{bank} bank", loc="left")
                 ax.grid(color="#d7dee7", linewidth=0.55)
                 ax.legend(fontsize=7, loc="best")
@@ -1812,6 +1852,7 @@ def plot_integrated_trade_space_comparisons(
             fig.suptitle(
                 f"{comparison_id}: common-physical arm/task rows; no combined score",
                 fontsize=11,
+                y=0.96,
             )
             relpath = f"integrated_trade_space/{index:02d}_{comparison_id}.svg"
             _save_figure(fig, output_dir / relpath)

@@ -801,13 +801,47 @@ def test_representative_examples_must_resolve_exact_source_and_scientific_ids() 
 
 
 def test_integrated_six_axis_figures_keep_full_banks_arms_and_typed_gaps(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rows = _integrated_rows()
+    saved_layouts: list[str] = []
+    save_figure = view._save_figure
+
+    def save_without_label_collision(fig: Any, path: Path) -> None:
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+        title = next(
+            text for text in fig.texts if "no combined score" in text.get_text()
+        )
+        title_box = title.get_window_extent(renderer)
+        x_label_boxes = []
+        for ax in fig.axes:
+            y_label_box = ax.yaxis.label.get_window_extent(renderer)
+            x_label_box = ax.xaxis.label.get_window_extent(renderer)
+            panel_title_box = ax.title.get_window_extent(renderer)
+            denominator_box = next(
+                text.get_window_extent(renderer)
+                for text in ax.texts
+                if "jointly defined" in text.get_text()
+            )
+            assert title_box.y0 - y_label_box.y1 >= 12.0
+            assert title_box.y0 - panel_title_box.y1 >= 12.0
+            assert x_label_box.y0 - denominator_box.y1 >= 4.0
+            assert ax.get_ylabel().count("\n") == 2
+            assert "\n" not in ax.get_xlabel()
+            assert "_" not in ax.get_xlabel()
+            assert "_" not in ax.get_ylabel()
+            x_label_boxes.append(x_label_box)
+        assert not x_label_boxes[0].overlaps(x_label_boxes[1])
+        saved_layouts.append(path.name)
+        save_figure(fig, path)
+
+    monkeypatch.setattr(view, "_save_figure", save_without_label_collision)
     catalog = view.plot_integrated_trade_space_comparisons(rows, tmp_path)
     assert catalog["schema_version"] == view.INTEGRATED_COMPARISON_CATALOG_SCHEMA
     assert catalog["no_universal_score"] is True
     assert len(catalog["figures"]) == 6
+    assert len(saved_layouts) == 6
     assert len(catalog["records"]) == len(rows) * 6
     assert len(catalog["denominators"]) == 2 * 3 * 6
     for figure in catalog["figures"]:
@@ -831,6 +865,10 @@ def test_integrated_six_axis_figures_keep_full_banks_arms_and_typed_gaps(
     )
     assert all(record["raw_shard"] for record in catalog["records"])
     assert all(len(record["source_row_sha256"]) == 64 for record in catalog["records"])
+    assert catalog["metric_contract"]["directional_force_capacity"] == {
+        "unit": "unit_actuator_effort_per_link_length",
+        "favorable_direction": "higher",
+    }
     neutral = catalog["figures"][0]["panels"][0]
     application = catalog["figures"][0]["panels"][1]
     assert neutral["x_bounds"][1] < application["x_bounds"][0]
@@ -857,6 +895,9 @@ def test_integrated_six_axis_figures_keep_full_banks_arms_and_typed_gaps(
     )
     assert "identity_on_shared_q" in svg
     assert "jointly defined" in svg
+    assert "Directional force capacity" in svg
+    assert "unit actuator effort / link length" in svg
+    assert "directional_force_capacity [unit_actuator" not in svg
 
 
 def test_canonical_comparison_builder_rows_render_with_physical_provenance(
