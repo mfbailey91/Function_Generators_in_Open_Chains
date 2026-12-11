@@ -12,6 +12,7 @@ from inequality_mechanisms.analysis.v4.integrated_application import (
 from inequality_mechanisms.experiments.v4.intrinsic_static_wrench_config import (
     FROZEN_MECHANISM_IDS,
 )
+from inequality_mechanisms.metrics.velocity import _unit_direction
 
 _PRIMARY_POLICIES = {
     "planning": "dijkstra",
@@ -66,14 +67,60 @@ def _metric(
     }
 
 
-def _witness(velocity: Mapping[str, Any], force: Mapping[str, Any]) -> dict[str, Any]:
+def _direction2(value: Any, *, label: str) -> tuple[float, float]:
+    if (
+        not isinstance(value, Sequence)
+        or isinstance(value, (str, bytes))
+        or len(value) != 2
+        or any(
+            isinstance(component, bool)
+            or type(component) not in (int, float)
+            or not math.isfinite(component)
+            for component in value
+        )
+    ):
+        raise TradeSpaceComparisonError(f"{label} is not a finite planar direction")
+    return float(value[0]), float(value[1])
+
+
+def _witness(
+    velocity: Mapping[str, Any],
+    force: Mapping[str, Any],
+    *,
+    task_direction: Any,
+) -> dict[str, Any]:
     for identity in ("u", "q", "x", "j_g", "j_f", "j_xu"):
         if velocity[identity] != force[identity]:
             raise TradeSpaceComparisonError(
                 f"velocity and force witness {identity} changed"
             )
-    if velocity["directions"]["task"] != force["direction"]:
-        raise TradeSpaceComparisonError("velocity and force task directions differ")
+    declared = _direction2(task_direction, label="declared task direction")
+    if force.get("direction") != list(declared):
+        raise TradeSpaceComparisonError(
+            "force direction differs from the declared task direction"
+        )
+    try:
+        normalized = _unit_direction(declared, "task")
+    except (TypeError, ValueError) as exc:
+        raise TradeSpaceComparisonError(
+            "declared task direction cannot be normalized"
+        ) from exc
+    if normalized is None:
+        raise TradeSpaceComparisonError("declared task direction is zero")
+    expected = float(normalized[0]), float(normalized[1])
+    directions = velocity.get("directions")
+    if not isinstance(directions, Mapping):
+        raise TradeSpaceComparisonError("velocity task directions are missing")
+    actual = _direction2(
+        directions.get("task"),
+        label="velocity task direction",
+    )
+    # The retained producer uses ``metrics.velocity._unit_direction``. Permit
+    # only the inherited portable roundoff envelope from the V4.6 join.
+    if math.dist(actual, expected) > 1e-12:
+        raise TradeSpaceComparisonError(
+            "velocity direction differs from normalized task direction"
+        )
     return {
         "u": velocity["u"],
         "q": velocity["q"],
@@ -116,7 +163,9 @@ def build_integrated_trade_space_rows(
         tracking = track["result"]["tracking"]
         velocity = track["result"]["terminal_velocity"]["capability"]
         force_result = force["result"]
-        witness = _witness(velocity, force_result)
+        witness = _witness(
+            velocity, force_result, task_direction=task_row.get("direction")
+        )
         capacity = force_result["directional_capacity"]
         flow_result = flow["result"]
         track_code = str(track["status"])

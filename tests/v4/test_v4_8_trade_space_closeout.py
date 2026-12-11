@@ -856,6 +856,7 @@ def test_canonical_comparison_builder_rows_render_with_physical_provenance(
                 "bank_id": bank,
                 "task_id": f"{bank}_000",
                 "weight": 1.0 / 64.0,
+                "direction": [0.0, 1.0],
             },
             bank_digest="3" * 64,
             config_digest="4" * 64,
