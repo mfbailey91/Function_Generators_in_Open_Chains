@@ -69,3 +69,12 @@ python "$review_docs/read_population_profile.py" \
 Replay of the diagnostic itself is a new campaign-budget expenditure. The
 existing journals are sufficient to reproduce the recorded accounting without
 another diagnostic run.
+
+The full regression exposed a producer precision limit on a newly generated
+V4.4 atlas. The targeted diagnostic below identifies the same row in the two
+frozen atlas packages and computes the corrected rates in memory. It preserves
+the archived unresolved results.
+
+```sh
+python "$review_docs/reproduce_atlas_requested_solve.py" "$PWD"
+```

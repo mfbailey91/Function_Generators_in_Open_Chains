@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from enum import Enum, StrEnum
+from fractions import Fraction
 from typing import Any
 
 import numpy as np
@@ -42,6 +43,7 @@ DEFAULT_RATE_LIMITS = (1.0, 1.0)
 NEAR_SINGULAR_CONDITION = 1e6
 RANGE_DIRECTION_TOLERANCE = float(64.0 * np.finfo(np.float64).eps)
 RATE_UTILIZATION_TOLERANCE = float(32.0 * np.finfo(np.float64).eps)
+_SOLVE_BACKWARD_TOLERANCE = float(64.0 * np.finfo(np.float64).eps)
 
 
 class VelocityStateStatus(StrEnum):
@@ -422,6 +424,61 @@ class DifferentialIKResult:
         return _strict_copy(record)  # type: ignore[no-any-return]
 
 
+def _solve_full_rank_planar(
+    jacobian: NDArray[np.float64], target: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    """Keep the fast solve when each equation has small backward error."""
+    try:
+        rates = np.asarray(np.linalg.solve(jacobian, target), dtype=np.float64)
+    except np.linalg.LinAlgError:
+        pass
+    else:
+        products = jacobian * rates
+        scale = np.sum(np.abs(products), axis=1) + np.abs(target)
+        residual = np.abs(np.sum(products, axis=1) - target)
+        tiny = np.finfo(np.float64).tiny
+        exact_zero = (jacobian == 0.0) | (rates == 0.0)
+        reliable_products = (np.abs(products) >= tiny) | exact_zero
+        if (
+            np.all(np.isfinite(scale))
+            and np.all(reliable_products)
+            and np.all(residual <= (_SOLVE_BACKWARD_TOLERANCE / 8.0) * scale)
+        ):
+            return rates
+
+    # Pivoted elimination can lose relative accuracy in a small component of
+    # an otherwise regular solve. Compute the two exact quotients from the
+    # original binary64 data, then round each requested rate only once.
+    a, b, c, d = (Fraction(float(value)) for value in jacobian.flat)
+    x, y = (Fraction(float(value)) for value in target)
+    determinant = a * d - b * c
+    if determinant == 0:
+        raise VelocityNumericalError(
+            "full-rank velocity report has a singular stored Jacobian"
+        )
+    try:
+        rates = np.asarray(
+            (
+                float((d * x - b * y) / determinant),
+                float((a * y - c * x) / determinant),
+            ),
+            dtype=np.float64,
+        )
+    except OverflowError as error:
+        raise VelocityNumericalError(
+            "requested actuator rates are not finite"
+        ) from error
+
+    u, v = (Fraction(float(value)) for value in rates)
+    for left, right, requested in ((a * u, b * v, x), (c * u, d * v, y)):
+        scale = abs(left) + abs(right) + abs(requested)
+        if abs(left + right - requested) > Fraction(_SOLVE_BACKWARD_TOLERANCE) * scale:
+            raise VelocityNumericalError(
+                "requested actuator rates cannot represent a backward-stable solution"
+            )
+    return rates
+
+
 def _inverse_rates(
     jacobian: NDArray[np.float64],
     target: NDArray[np.float64],
@@ -442,14 +499,14 @@ def _inverse_rates(
                 tolerance=report.tolerance,
             )
         return (
-            np.asarray(np.linalg.solve(jacobian, target), dtype=np.float64),
+            _solve_full_rank_planar(jacobian, target),
             jacobian.copy(),
             "exact",
             "raw_full_rank_exact_solve",
         )
     if policy == DifferentialIKPolicy.MINIMUM_NORM:
         if report.rank == 2:
-            rates = np.linalg.solve(jacobian, target)
+            rates = _solve_full_rank_planar(jacobian, target)
             model = jacobian.copy()
         else:
             left, singulars, right_t = _inherited_svd(jacobian, report.rank)

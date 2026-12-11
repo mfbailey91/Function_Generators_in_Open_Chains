@@ -248,6 +248,43 @@ def test_weighted_rank_one_minimum_norm_matches_constrained_analytic_solution() 
     assert result.provenance["actuator_weight_source"] == "snapshot"
 
 
+@pytest.mark.parametrize("policy", ["exact", "minimum_norm"])
+def test_full_rank_request_with_small_component_has_certifiable_backward_error(
+    policy: str,
+) -> None:
+    from fractions import Fraction
+
+    # This stored matrix from the one-case atlas exposes cancellation in the
+    # small requested rate on some binary64 LAPACK implementations.
+    jacobian = [
+        [5182299905907917 / 18014398509481984, 7993033782268561 / 36028797018963968],
+        [
+            8274454803959611 / 72057594037927936,
+            -2607906233373795 / 36893488147419103232,
+        ],
+    ]
+    result = differential_ik_from_snapshot(
+        _snapshot(jacobian), [1.0, 0.0], policy=policy
+    )
+    rates = tuple(Fraction(value) for value in result.requested_rates)
+    for row, rhs in zip(jacobian, (1, 0), strict=True):
+        left, right = (
+            Fraction(entry) * rate for entry, rate in zip(row, rates, strict=True)
+        )
+        assert abs(left + right - rhs) <= 64 * Fraction(np.finfo(np.float64).eps) * (
+            abs(left) + abs(right) + abs(rhs)
+        )
+    assert result.solver_status == "exact"
+
+
+@pytest.mark.parametrize("policy", ["exact", "minimum_norm"])
+def test_full_rank_request_reports_unrepresentable_small_rate(policy: str) -> None:
+    with pytest.raises(VelocityNumericalError, match="backward-stable"):
+        differential_ik_from_snapshot(
+            _snapshot(1e80 * np.eye(2)), [np.nextafter(0.0, 1.0), 0.0], policy=policy
+        )
+
+
 def test_full_rank_weight_does_not_change_unique_exact_inverse() -> None:
     snapshot = _snapshot([[2.0, 0.3], [0.2, 0.5]])
     target = [0.4, -0.5]
