@@ -11,3 +11,9 @@ rank and task contracts, and the original calibration allowance. The retained
 sample measures the impact of the corrected checks within its declared
 selection frame. V4.7 population calibration and the V4.8 scientific closeout
 are incomplete.
+
+[Fix disposition](FIX_DISPOSITION.md) · [Verification](verification_summary.json) ·
+[Reproduction instructions](REPRODUCE.md) · [Continuation projection](continuation_projection.json)
+
+[Corrected Markdown report](../../../../../results/v4_review/v4_8_review_corrections/RESEARCH_REPORT.md) ·
+[Corrected HTML readout](../../../../../results/v4_review/v4_8_review_corrections/index.html)
