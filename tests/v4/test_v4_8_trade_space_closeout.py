@@ -936,3 +936,61 @@ def test_integrated_trade_space_rejects_unit_arm_mode_and_catalog_mutations(
     catalog["records"][0]["x"]["status"] = "fabricated"
     with pytest.raises(view.TradeSpaceCloseoutError, match="digest changed"):
         view.render_integrated_trade_space_comparisons_html(catalog)
+
+
+def test_integrated_physical_witness_keeps_valid_v46_roundtrip_differences() -> None:
+    rows = _integrated_rows()
+    retained = copy.deepcopy(rows)
+    fourbar = next(
+        row
+        for row in retained
+        if row["bank_id"] == "neutral"
+        and row["task_id"] == "neutral_000"
+        and row["arm_id"] == "fourbar"
+    )
+    # Authentic retained V4.6 maxima at the first failing task were 4.69e-11
+    # in Q and 9.90e-11 in X: nonzero, but well inside the accepted 1e-9
+    # physical-witness round-trip tolerance.
+    fourbar["witness"]["q"][0] += 4.688655824911161e-11
+    fourbar["witness"]["x"][1] += 9.895819765869077e-11
+    validated = view._validated_integrated_rows(retained)
+    observed = next(
+        row
+        for row in validated
+        if row["bank_id"] == "neutral"
+        and row["task_id"] == "neutral_000"
+        and row["arm_id"] == "fourbar"
+    )
+    assert observed["witness"] == fourbar["witness"]
+
+    cross_task = copy.deepcopy(rows)
+    target = next(
+        row
+        for row in cross_task
+        if row["bank_id"] == "neutral"
+        and row["task_id"] == "neutral_000"
+        and row["arm_id"] == "fourbar"
+    )
+    foreign = next(
+        row
+        for row in cross_task
+        if row["bank_id"] == "neutral"
+        and row["task_id"] == "neutral_001"
+        and row["arm_id"] == "fourbar"
+    )
+    target["witness"]["q"] = copy.deepcopy(foreign["witness"]["q"])
+    target["witness"]["x"] = copy.deepcopy(foreign["witness"]["x"])
+    with pytest.raises(view.TradeSpaceCloseoutError, match="physical witness [qx]"):
+        view._validated_integrated_rows(cross_task)
+
+    swapped = copy.deepcopy(rows)
+    swapped[0]["witness"]["q"].reverse()
+    with pytest.raises(view.TradeSpaceCloseoutError, match="physical witness q"):
+        view._validated_integrated_rows(swapped)
+
+    wrong_direction = copy.deepcopy(rows)
+    wrong_direction[0]["witness"]["direction"] = [1.0, 0.0]
+    with pytest.raises(
+        view.TradeSpaceCloseoutError, match="physical witness direction"
+    ):
+        view._validated_integrated_rows(wrong_direction)

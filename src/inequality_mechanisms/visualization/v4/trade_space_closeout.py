@@ -176,6 +176,7 @@ _INTEGRATED_VELOCITY_STATUSES = frozenset(
     status.value for status in VelocityStateStatus
 )
 _INTEGRATED_FORCE_STATUSES = frozenset(status.value for status in WrenchStateStatus)
+_INTEGRATED_PHYSICAL_WITNESS_ATOL = 1e-9
 _INTEGRATED_METRIC_FIELDS = {
     "value",
     "unit",
@@ -1426,6 +1427,19 @@ def _validated_integrated_physical_status(value: Any) -> dict[str, str]:
     return {"velocity": velocity, "force": force}
 
 
+def _integrated_point(value: Any, *, label: str) -> tuple[float, float]:
+    if (
+        not isinstance(value, Sequence)
+        or isinstance(value, (str, bytes))
+        or len(value) != 2
+    ):
+        raise TradeSpaceCloseoutError(f"{label} must be a planar point")
+    return (
+        _finite(value[0], label=f"{label}[0]"),
+        _finite(value[1], label=f"{label}[1]"),
+    )
+
+
 def _validated_integrated_rows(
     rows: Sequence[Mapping[str, Any]],
 ) -> tuple[dict[str, Any], ...]:
@@ -1567,16 +1581,48 @@ def _validated_integrated_rows(
             raise TradeSpaceCloseoutError(
                 "integrated trade-space arms changed task weight or reference"
             )
-        for physical_field in ("q", "x", "direction"):
+        # V4.6 independently binds every arm to the same frozen task endpoint
+        # within 1e-9. Certified U->Q round trips can retain smaller, valid
+        # arm-specific Q/X differences, so compare them to the identity arm at
+        # that accepted physical tolerance without rewriting either record.
+        physical_anchor = next(
+            row for row in task_rows if row["arm_id"] == "identity_on_shared_q"
+        )
+        for physical_field in ("q", "x"):
+            anchor = _integrated_point(
+                physical_anchor["witness"].get(physical_field),
+                label=f"integrated physical witness {physical_field}",
+            )
             if any(
-                row["witness"].get(physical_field)
-                != task_rows[0]["witness"].get(physical_field)
-                for row in task_rows[1:]
+                math.dist(
+                    _integrated_point(
+                        row["witness"].get(physical_field),
+                        label=f"integrated physical witness {physical_field}",
+                    ),
+                    anchor,
+                )
+                > _INTEGRATED_PHYSICAL_WITNESS_ATOL
+                for row in task_rows
             ):
                 raise TradeSpaceCloseoutError(
                     "integrated trade-space arms changed physical witness "
                     f"{physical_field}"
                 )
+        direction = _integrated_point(
+            physical_anchor["witness"].get("direction"),
+            label="integrated physical witness direction",
+        )
+        if any(
+            _integrated_point(
+                row["witness"].get("direction"),
+                label="integrated physical witness direction",
+            )
+            != direction
+            for row in task_rows
+        ):
+            raise TradeSpaceCloseoutError(
+                "integrated trade-space arms changed physical witness direction"
+            )
     output.sort(
         key=lambda row: (
             row["bank_id"],
