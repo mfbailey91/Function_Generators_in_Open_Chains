@@ -272,6 +272,11 @@
           "command": "Observed browser review of the partial packet",
           "exit_code": 0,
           "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_8_review_checks/browser_final.json"
+        },
+        {
+          "command": "Read every committed review Git blob and verify all 16 historical locks",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_8_review_checks/committed_evidence_readback.json"
         }
       ],
       "blockers": [
@@ -281,5 +286,5 @@
     }
   },
   "next_action": "Review the deterministic and calibration evidence in V4_8_COMPLETION_REVIEW.md and the partial packet. V4.7 fine calibration, pilot and replay, production, heldout confirmation, and refinement remain open under the inherited envelope. Canonical V4.8 readiness depends on those gates. Owner review is pending.",
-  "last_checkpoint": "Verified the V4.8 partial review from source 8bab6b2f5c0a543550dae9c1de5f8e999d466e0f across 6,528 joined arm/task rows, 27 deterministic claims, and 405 files. Bounded replay, actual browser review and 2,262 committed-source tests passed."
+  "last_checkpoint": "Verified the V4.8 partial review from source 8bab6b2f5c0a543550dae9c1de5f8e999d466e0f across 6,528 joined arm/task rows, 27 deterministic claims, and 405 files. Bounded replay, actual browser review and 2,262 committed-source tests passed. Evidence commit 5190e1270f1d730f8a1a61c69918167fb8ace4e2 passed exact readback of both review packages and all 16 historical Git locks."
 }

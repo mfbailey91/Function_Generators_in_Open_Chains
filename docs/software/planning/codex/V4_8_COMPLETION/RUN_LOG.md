@@ -1691,3 +1691,11 @@ all 221 tests in 350.71 seconds. Exact host-local outputs are
 - Matplotlib's generated SVG path whitespace is part of the verified
   files. The authored files passed Git whitespace checks and the
   packet retains the complete SVG bytes.
+- Evidence commit `5190e1270f1d730f8a1a61c69918167fb8ace4e2` passed an
+  independent Git-object readback of 406 partial packet files and
+  five bounded-validation files, including both manifests. All
+  bytes matched the freshly verified packages. The committed-state
+  check authenticated all 16 frozen baseline locks and confirmed
+  that source, scripts, tests, and configs match the tested source.
+  The completion package checker reports `incomplete_execution`.
+  Human review is pending and the branch remains separate from main.
