@@ -24,6 +24,7 @@ from typing import Any, Final
 SCHEMA_ID: Final = "v4.2c.ompl_worker_request.v1"
 PROBLEM_SOURCE_SMOKE: Final = "smoke_sampling_2r"
 PROBLEM_SOURCE_V4_2B: Final = "v4_2b_span_controlled_corrective"
+PROBLEM_SOURCE_V4_6: Final = "v4_6_integrated_application_exact_output"
 REQUIRED_PLANNER_IDS: Final[tuple[str, ...]] = (
     "ompl_prm",
     "ompl_rrt_connect",
@@ -466,6 +467,20 @@ def execute_request(request: Mapping[str, Any]) -> dict[str, Any]:
                 "unavailable_reason": str(exc),
                 "result": None,
             }
+    elif source == PROBLEM_SOURCE_V4_6:
+        from inequality_mechanisms.experiments.v4.integrated_ompl import (
+            build_integrated_ompl_problem,
+        )
+
+        try:
+            problem, goal_generator = build_integrated_ompl_problem(request), None
+        except ValueError as exc:
+            return {
+                **base,
+                "status": STATUS_REJECTED,
+                "unavailable_reason": str(exc),
+                "result": None,
+            }
     else:
         return {
             **base,
@@ -486,7 +501,7 @@ def execute_request(request: Mapping[str, Any]) -> dict[str, Any]:
         params.pop("checkpoints_s", None)
     elif planner_id in CHECKPOINT_PLANNER_IDS and checkpoints is not None:
         params["checkpoints_s"] = checkpoints
-    if planner_id == "ompl_prm":
+    if planner_id == "ompl_prm" and source != PROBLEM_SOURCE_V4_6:
         result = _solve_ompl_prm_sequential(
             problem=problem,
             generator=goal_generator,

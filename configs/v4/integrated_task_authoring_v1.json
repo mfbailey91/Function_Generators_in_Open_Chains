@@ -1,0 +1,25 @@
+{
+  "schema_version": "v4.6.integrated_task_authoring.v1",
+  "shape": "closed_axis_aligned_mounted_q_box",
+  "inset_fraction_each_side": 0.1,
+  "link_lengths": [1.0, 1.0],
+  "rng": "numpy.random.Generator(PCG64)",
+  "minimum_q_displacement_rad": 0.05,
+  "proposal_cap_per_bank": 100000,
+  "goal_kind": "exact_output",
+  "neutral": {
+    "n_tasks": 64,
+    "seed": 46601,
+    "sampling_measure": "uniform_common_q_product",
+    "directions": "eight_compass_directions_from_positive_x",
+    "tracking_paths": ["axis_x", "axis_y", "diagonal", "circle_ccw"]
+  },
+  "application": {
+    "n_tasks": 64,
+    "seed": 46602,
+    "sampling_measure": "uniform_common_q_start_and_goal_subrectangle",
+    "goal_axis_fraction": [0.6, 0.9],
+    "direction": [0.0, 1.0],
+    "tracking_path": "axis_y"
+  }
+}

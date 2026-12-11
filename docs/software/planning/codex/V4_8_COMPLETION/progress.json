@@ -1,0 +1,290 @@
+{
+  "schema_version": 1,
+  "mission_id": "v4_8_completion_2026_12_08",
+  "mission_state": "incomplete_execution",
+  "current_stage": "V4.8",
+  "owner_review": "pending",
+  "last_source_commit": "8bab6b2f5c0a543550dae9c1de5f8e999d466e0f",
+  "stages": {
+    "V4.4": {
+      "state": "internally_complete",
+      "completed_work_packages": [
+        "V4-400",
+        "V4-401",
+        "V4-402",
+        "V4-403",
+        "V4-404",
+        "V4-405",
+        "V4-406",
+        "V4-407",
+        "V4-408",
+        "V4-409"
+      ],
+      "evidence": [
+        {
+          "root": "results/v4_review/v4_4_velocity_atlas_corrective",
+          "files_digest": "308a8537810c606783ae1a82916ef80f8237f2e00b5ae2ed1aeb99ab51b9757f"
+        },
+        {
+          "root": "results/v4_review/v4_4_velocity_tracking_smoke",
+          "files_digest": "452b7fc0f6c609d720683ee30dd13f1051d4cbd94980eb32353cc254e54905f2"
+        },
+        {
+          "root": "results/v4_review/v4_4_velocity_tracking_study",
+          "files_digest": "b9ca85174109e5d9777e1356f8b138c3d4d255dc30fa0d7886dd7449a8487ec9"
+        }
+      ],
+      "gate_records": [
+        {
+          "command": "venv/v48-py311/bin/python scripts/check_v4_4_quality.py",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "venv/v48-py311/bin/python scripts/generate_v4_4_velocity_atlas_corrective.py --verify",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "venv/v48-py311/bin/python scripts/generate_v4_4_velocity_tracking.py --scope smoke --verify",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_4_velocity_tracking.py --scope study --verify",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_4_tracking_study.json"
+        },
+        {
+          "command": "/usr/bin/caffeinate -i venv/v48-py311/bin/python -m pytest -q",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        }
+      ],
+      "blockers": []
+    },
+    "V4.5": {
+      "state": "internally_complete",
+      "completed_work_packages": [
+        "V4-500",
+        "V4-501",
+        "V4-502",
+        "V4-503",
+        "V4-504",
+        "V4-505",
+        "V4-506",
+        "V4-507",
+        "V4-508",
+        "V4-509"
+      ],
+      "evidence": [
+        {
+          "root": "results/v4_review/v4_5_potential_flow_smoke",
+          "files_digest": "df5644dc692717116db82bd5b7ed22b21ba71588d818dc8d7879305e53bcc027"
+        },
+        {
+          "root": "results/v4_review/v4_5_potential_flow",
+          "files_digest": "a7c322d4fdfc679260b9b788192851bea34a41be010c0a0b1c3891c0f6b436e9"
+        }
+      ],
+      "gate_records": [
+        {
+          "command": "/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_5_potential_flow.py --scope smoke --verify",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_5_potential_flow_smoke.json"
+        },
+        {
+          "command": "venv/v48-py311/bin/python scripts/check_v4_5_quality.py",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_5_potential_flow.py --scope study --verify --verify-workers 6",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_5_potential_flow.json"
+        },
+        {
+          "command": "Observed browser review of the registered V4.5 case views and inspector",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "/usr/bin/caffeinate -i venv/v48-py311/bin/python -m pytest -q -o cache_dir=/tmp/v48_pytest_v45_final_regression",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        }
+      ],
+      "blockers": []
+    },
+    "V4.6": {
+      "state": "internally_complete",
+      "completed_work_packages": [
+        "V4-600",
+        "V4-601",
+        "V4-602",
+        "V4-603",
+        "V4-604",
+        "V4-605",
+        "V4-606",
+        "V4-607",
+        "V4-608",
+        "V4-609"
+      ],
+      "evidence": [
+        {
+          "root": "results/v4_review/v4_6_integrated_application_smoke",
+          "files_digest": "fdfdcf400a6773415272ff991219af63013841ecec5dd71e393ee5a7e1edae88"
+        },
+        {
+          "root": "results/v4_review/v4_6_integrated_application_study",
+          "files_digest": "7c61afc4a604fd3653e6cc414b524a059ce439caff1539eba72abc796458c179"
+        }
+      ],
+      "gate_records": [
+        {
+          "command": "venv/v48-py311/bin/python scripts/check_v4_6_quality.py",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "/usr/bin/caffeinate -i venv/v48-py311/bin/python -m pytest -q tests/v4/test_v4_6_*.py",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "venv/v48-py311/bin/python scripts/author_v4_6_integrated_tasks.py --verify",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "venv/v48-py311/bin/python scripts/freeze_v4_6_integrated_evaluation.py --verify",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_6_integrated_application.py --scope smoke --verify",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_6_integrated_application_smoke.json"
+        },
+        {
+          "command": "Observed browser review of the registered V4.6 smoke index and inspector",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "/usr/bin/caffeinate -i venv/v48-py311/bin/python scripts/generate_v4_6_integrated_application.py --scope study --verify --verify-workers 6",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_6_integrated_application_study.json"
+        },
+        {
+          "command": "Observed browser review of the registered V4.6 study index and linked views",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "Finalized V4.6 smoke and study resume rejection and matching before/after hashes",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "Whole-repository regression on the exact V4.6 study generation revision",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "Exact retained V4.6 study Git object inventory readback",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        }
+      ],
+      "blockers": []
+    },
+    "V4.7": {
+      "state": "incomplete_execution",
+      "completed_work_packages": [
+        "V4-700",
+        "V4-701"
+      ],
+      "evidence": [],
+      "gate_records": [
+        {
+          "command": "venv/v48-py311/bin/python scripts/check_v4_7_quality.py",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "venv/v48-py311/bin/python -m pytest -q tests/v4/test_v4_7_*.py",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "Resolved design, historical and task-bank locks before V4.7 comparative outcomes",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "venv/v48-py311/bin/python scripts/author_v4_7_population_geometry.py --freeze",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "venv/v48-py311/bin/python scripts/author_v4_7_population_geometry.py --verify",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        },
+        {
+          "command": "venv/v48-py311/bin/python scripts/author_v4_7_population_geometry.py --replay",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
+        }
+      ],
+      "blockers": [
+        "Planning and flow require 15,360 fine-rung cells. The frozen resource projection including verification is 120,794.605474 CPU seconds against the 86,400-second ceiling. Fine calibration was not executed.",
+        "The preliminary pilot plus mandatory replay projection exceeds both the CPU and storage ceilings. Pilot, production, heldout confirmation, and heldout refinement were not run."
+      ]
+    },
+    "V4.8": {
+      "state": "incomplete_execution",
+      "completed_work_packages": [],
+      "evidence": [],
+      "gate_records": [
+        {
+          "command": "python scripts/check_v4_8_quality.py",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_8_review_checks/quality.log"
+        },
+        {
+          "command": "All collected pytest node IDs across six disjoint file shards",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_8_review_checks/full_regression.json"
+        },
+        {
+          "command": "python scripts/reproduce_v4_8.py verify-validation --root <disjoint validation>",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_8_incomplete_review.json"
+        },
+        {
+          "command": "python scripts/generate_v4_8_trade_space_closeout.py --verify-partial --output <disjoint packet>",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_8_incomplete_review.json"
+        },
+        {
+          "command": "Observed browser review of the partial packet",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_8_review_checks/browser_final.json"
+        },
+        {
+          "command": "Read every committed review Git blob and verify all 16 historical locks",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_8_review_checks/committed_evidence_readback.json"
+        }
+      ],
+      "blockers": [
+        "The V4.7 fine rung exceeds the inherited CPU projection ceiling. Production and independent heldout confirmation remain unexecuted.",
+        "The staged V4.8 partial review covers authenticated deterministic evidence. Canonical scientific closeout depends on completed V4.7 evidence."
+      ]
+    }
+  },
+  "next_action": "Review the deterministic and calibration evidence in V4_8_COMPLETION_REVIEW.md and the partial packet. V4.7 fine calibration, pilot and replay, production, heldout confirmation, and refinement remain open under the inherited envelope. Canonical V4.8 readiness depends on those gates. Owner review is pending.",
+  "last_checkpoint": "Verified the V4.8 partial review from source 8bab6b2f5c0a543550dae9c1de5f8e999d466e0f across 6,528 joined arm/task rows, 27 deterministic claims, and 405 files. Bounded replay, actual browser review and 2,262 committed-source tests passed. Evidence commit 5190e1270f1d730f8a1a61c69918167fb8ace4e2 passed exact readback of both review packages and all 16 historical Git locks. Draft PR 32 is open at https://github.com/mfbailey91/Function_Generators_in_Open_Chains/pull/32."
+}

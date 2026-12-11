@@ -22,8 +22,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import struct
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any
 
 import numpy as np
@@ -750,6 +752,50 @@ class OperatingBranch:
             solved input is outside the branch input range, or the
             post-solve residual exceeds ``residual_tol``.
         """
+        return self._inverse(q)
+
+    def _inverse_midpoint(self) -> NDArray[np.float64]:
+        return 0.5 * (
+            np.asarray(self._certificate.input_lower, dtype=np.float64)
+            + np.asarray(self._certificate.input_upper, dtype=np.float64)
+        )
+
+    def _solve_inverse_axis(
+        self, axis: int, value: float, midpoint: NDArray[np.float64]
+    ) -> float:
+        forward = _axis_forward_fn(
+            self._mechanism,
+            self._output_space,
+            axis,
+            midpoint,
+            error_cls=BranchInverseError,
+        )
+        return self._axis_inverses[axis].solve(value, forward)
+
+    def cached_inverse(self) -> Callable[[ArrayLike], NDArray[np.floating]]:
+        """Return a bounded exact inverse lookup tied to this branch instance."""
+        midpoint = self._inverse_midpoint()
+
+        @lru_cache(maxsize=32_768)
+        def solve(axis: int, word: bytes) -> float:
+            return self._solve_inverse_axis(
+                axis, struct.unpack("<d", word)[0], midpoint
+            )
+
+        def solve_axis(axis: int, value: float) -> float:
+            return solve(axis, struct.pack("<d", value))
+
+        def inverse(q: ArrayLike) -> NDArray[np.floating]:
+            return self._inverse(q, solve_axis=solve_axis)
+
+        return inverse
+
+    def _inverse(
+        self,
+        q: ArrayLike,
+        *,
+        solve_axis: Callable[[int, float], float] | None = None,
+    ) -> NDArray[np.floating]:
         q_vec = _as_vector(q, name="q", dim=self._mechanism.output_dim)
         canon = self._output_space.canonicalize(q_vec)
         lo_q = np.asarray(self._certificate.output_lower, dtype=np.float64)
@@ -762,20 +808,20 @@ class OperatingBranch:
                 f"branch output range [{lo_q.tolist()}, {hi_q.tolist()}]"
             )
 
-        base = 0.5 * (
-            np.asarray(self._certificate.input_lower, dtype=np.float64)
-            + np.asarray(self._certificate.input_upper, dtype=np.float64)
-        )
-        u = np.empty(self._mechanism.input_dim, dtype=np.float64)
-        for i, strat in enumerate(self._axis_inverses):
-            fwd_i = _axis_forward_fn(
-                self._mechanism,
-                self._output_space,
-                i,
-                base,
-                error_cls=BranchInverseError,
+        if solve_axis is None:
+            midpoint = self._inverse_midpoint()
+            u = np.asarray(
+                [
+                    self._solve_inverse_axis(i, float(value), midpoint)
+                    for i, value in enumerate(canon)
+                ],
+                dtype=np.float64,
             )
-            u[i] = strat.solve(float(canon[i]), fwd_i)
+        else:
+            u = np.asarray(
+                [solve_axis(i, float(value)) for i, value in enumerate(canon)],
+                dtype=np.float64,
+            )
         if not np.all(np.isfinite(u)):
             raise BranchInverseError(
                 f"non-finite inverse solution for q={q_vec.tolist()}"

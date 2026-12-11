@@ -1,0 +1,194 @@
+{
+  "directions": [
+    "positive_x",
+    "positive_y",
+    "radial",
+    "tangential"
+  ],
+  "figures": [
+    "scalar",
+    "identity_scalar",
+    "status",
+    "positive_x",
+    "positive_y",
+    "radial",
+    "tangential",
+    "positive_x_diagnostic",
+    "positive_y_diagnostic",
+    "radial_diagnostic",
+    "tangential_diagnostic",
+    "polygons",
+    "true_scale_detail",
+    "delta",
+    "ratio"
+  ],
+  "ik_policies": [
+    "exact",
+    "minimum_norm",
+    "damped_least_squares"
+  ],
+  "inspector": {
+    "canonical_source": "cases/<case_id>/velocity_samples.jsonl.gz",
+    "capability_fields": [
+      "status",
+      "rank",
+      "isotropic_speed",
+      "directions",
+      "direction_status",
+      "directional_support",
+      "directional_ray_speed",
+      "rate_limits",
+      "velocity_corners"
+    ],
+    "deprecated_fields": [],
+    "ik_result_fields": [
+      "solver_status",
+      "physical_status",
+      "command_status",
+      "requested_rates",
+      "commanded_rates",
+      "requested_achieved_velocity",
+      "achieved_velocity",
+      "requested_residual",
+      "requested_residual_norm",
+      "residual",
+      "residual_norm",
+      "applied_scale",
+      "utilization_requested",
+      "utilization_commanded",
+      "requested_peak_utilization",
+      "commanded_peak_utilization",
+      "requested_feasible",
+      "commanded_feasible",
+      "damping"
+    ],
+    "omission_policy": "Source snapshots, Jacobian provenance, and redundant solver metadata remain in canonical rows; all three-arm directional capability and all declared direction/policy/rate-policy IK results are present here.",
+    "projection_profile": "full_three_arm_directional_ik_sharded.v1",
+    "root_fields": [
+      "case_id",
+      "mechanism_ids",
+      "directions",
+      "ik_policies",
+      "rate_policies",
+      "units"
+    ],
+    "row_fields": [
+      "q_sample_id",
+      "grid_index",
+      "mechanism_id",
+      "primary_eligible",
+      "capability",
+      "ik_requests"
+    ],
+    "schema_version": "v4.4.velocity_atlas.inspector_shard.v1",
+    "transport": {
+      "expected_ik_requests_per_shard": 7128,
+      "expected_physical_samples_per_shard": 99,
+      "expected_rows_per_shard": 297,
+      "expected_shards_per_case": 11,
+      "external_transport": "deterministic_gzip_json",
+      "grid_i_block_width": 3,
+      "grid_shape": [
+        33,
+        33
+      ],
+      "html_transport": "catalog_links_to_bounded_inline_shard_pages",
+      "index_schema_version": "v4.4.velocity_atlas.inspector_index.v1",
+      "max_package_file_bytes": 90000000,
+      "max_shard_bytes": 20000000,
+      "page_schema_version": "v4.4.velocity_atlas.inspector_shard.v1",
+      "projection_profile": "full_three_arm_directional_ik_sharded.v1",
+      "shard_axis": "grid_i_block",
+      "shards": [
+        {
+          "data_path": "inspector/shards/i_00_02.json.gz",
+          "grid_i_end": 2,
+          "grid_i_start": 0,
+          "html_path": "inspector/shards/i_00_02.html",
+          "shard_id": "i_00_02"
+        },
+        {
+          "data_path": "inspector/shards/i_03_05.json.gz",
+          "grid_i_end": 5,
+          "grid_i_start": 3,
+          "html_path": "inspector/shards/i_03_05.html",
+          "shard_id": "i_03_05"
+        },
+        {
+          "data_path": "inspector/shards/i_06_08.json.gz",
+          "grid_i_end": 8,
+          "grid_i_start": 6,
+          "html_path": "inspector/shards/i_06_08.html",
+          "shard_id": "i_06_08"
+        },
+        {
+          "data_path": "inspector/shards/i_09_11.json.gz",
+          "grid_i_end": 11,
+          "grid_i_start": 9,
+          "html_path": "inspector/shards/i_09_11.html",
+          "shard_id": "i_09_11"
+        },
+        {
+          "data_path": "inspector/shards/i_12_14.json.gz",
+          "grid_i_end": 14,
+          "grid_i_start": 12,
+          "html_path": "inspector/shards/i_12_14.html",
+          "shard_id": "i_12_14"
+        },
+        {
+          "data_path": "inspector/shards/i_15_17.json.gz",
+          "grid_i_end": 17,
+          "grid_i_start": 15,
+          "html_path": "inspector/shards/i_15_17.html",
+          "shard_id": "i_15_17"
+        },
+        {
+          "data_path": "inspector/shards/i_18_20.json.gz",
+          "grid_i_end": 20,
+          "grid_i_start": 18,
+          "html_path": "inspector/shards/i_18_20.html",
+          "shard_id": "i_18_20"
+        },
+        {
+          "data_path": "inspector/shards/i_21_23.json.gz",
+          "grid_i_end": 23,
+          "grid_i_start": 21,
+          "html_path": "inspector/shards/i_21_23.html",
+          "shard_id": "i_21_23"
+        },
+        {
+          "data_path": "inspector/shards/i_24_26.json.gz",
+          "grid_i_end": 26,
+          "grid_i_start": 24,
+          "html_path": "inspector/shards/i_24_26.html",
+          "shard_id": "i_24_26"
+        },
+        {
+          "data_path": "inspector/shards/i_27_29.json.gz",
+          "grid_i_end": 29,
+          "grid_i_start": 27,
+          "html_path": "inspector/shards/i_27_29.html",
+          "shard_id": "i_27_29"
+        },
+        {
+          "data_path": "inspector/shards/i_30_32.json.gz",
+          "grid_i_end": 32,
+          "grid_i_start": 30,
+          "html_path": "inspector/shards/i_30_32.html",
+          "shard_id": "i_30_32"
+        }
+      ]
+    }
+  },
+  "primary_eligibility": "capability.status == regular",
+  "rate_policies": [
+    "report_only",
+    "uniform_scale"
+  ],
+  "schemas": {
+    "config": "v4.4.intrinsic_velocity.atlas.config.v1",
+    "manifest": "v4.4.intrinsic_velocity.atlas.manifest.v1",
+    "package": "v4.4.intrinsic_velocity.atlas.package.v1",
+    "row": "v4.4.intrinsic_velocity.row.v1"
+  }
+}

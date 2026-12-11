@@ -1,0 +1,189 @@
+{
+  "schema_version": "v4.7.calibration_prefix_science_and_budget_readback.v1",
+  "scope": "two_sealed_calibration_rungs_and_prospective_resource_checks",
+  "design_digest": "406e8f439fe015a1d0def148805dcce12b9a09c08e0422af4310a62ebb93998a",
+  "generation_revision": "3b18e0fdc45f5adc4a7209e38513c32c9633ff2b",
+  "verifier_source_revision": "a358f2adcf818e2c3e872af9d1632178c96aa909",
+  "receipt_sha256": "e02973f09ac22c386bd71694247eed673c251c653d167d59ecb1279ef6fb1158",
+  "comparison_sha256": "0aaaf961698acd59f8bc84a39564b7bd1b18a3c88f976b8d9e2a8fa96c9b3744",
+  "deep_replays": 312,
+  "adjacent_comparison": {
+    "planning": {
+      "column": "planning",
+      "counts": {
+        "numerical_resolution_changed": 1464,
+        "within_tolerance": 4680
+      },
+      "fraction_of_regular_common_success_within_tolerance": 0.76171875,
+      "maxima": {
+        "absolute_actuator_cost_change": 0.09790706142072703,
+        "relative_actuator_cost_change": 0.12148031287190206
+      },
+      "n_attempted": 6144,
+      "n_regular_common_success": 6144,
+      "n_within_tolerance": 4680,
+      "passes": false,
+      "schema_version": "v4.7.population_calibration_comparison.v1"
+    },
+    "tracking": {
+      "column": "tracking",
+      "counts": {
+        "stable_failure": 173,
+        "within_tolerance": 2899
+      },
+      "fraction_of_regular_common_success_within_tolerance": 1.0,
+      "maxima": {
+        "normalized_endpoint_change": 0.0001072754646252504,
+        "normalized_rms_change": 4.566532494048678e-05
+      },
+      "n_attempted": 3072,
+      "n_regular_common_success": 2899,
+      "n_within_tolerance": 2899,
+      "passes": true,
+      "schema_version": "v4.7.population_calibration_comparison.v1"
+    },
+    "flow": {
+      "column": "flow",
+      "counts": {
+        "stable_failure": 8915,
+        "unexplained_regular_status_flip": 1,
+        "within_tolerance": 300
+      },
+      "fraction_of_regular_common_success_within_tolerance": 1.0,
+      "maxima": {
+        "normalized_endpoint_change": 7.759591890038592e-05,
+        "normalized_rms_change": 0.0005268461631470767
+      },
+      "n_attempted": 9216,
+      "n_regular_common_success": 300,
+      "n_within_tolerance": 300,
+      "passes": false,
+      "schema_version": "v4.7.population_calibration_comparison.v1"
+    }
+  },
+  "required_fine_columns": [
+    "planning",
+    "flow"
+  ],
+  "verified_retained_artifact_bytes": 4401645393,
+  "settled_cpu_seconds": 50428.82048,
+  "adjacent_replay_child_cpu_seconds": 6178.8651279999995,
+  "total_cpu_seconds_after_replay": 56607.685608,
+  "remaining_cpu_seconds": 29792.314392,
+  "remaining_artifact_bytes": 4188289199,
+  "pre_fine_projection": {
+    "pilot_and_replay": {
+      "schema_version": "v4.7.population_resource_projection.v1",
+      "n_cells_remaining": 86016,
+      "projected_total_cpu_seconds": 311655.8459040074,
+      "projected_total_artifact_bytes": 15625594051,
+      "projected_worker_rss_bytes": 502120448,
+      "limits_satisfied": {
+        "cpu_seconds": false,
+        "artifact_bytes": false,
+        "peak_rss": true
+      },
+      "resource_projection_status": "exceeds_envelope",
+      "remaining_cells_by_column": {
+        "planning": 24576,
+        "tracking": 12288,
+        "force": 12288,
+        "flow": 36864
+      },
+      "cpu_seconds_per_cell": {
+        "planning": 1.9256796201174022,
+        "tracking": 0.3639639915365625,
+        "force": 0.0005661158853782303,
+        "flow": 5.680940134548646
+      },
+      "artifact_bytes_per_cell": {
+        "planning": 26562.54839409722,
+        "tracking": 41796.709852430555,
+        "force": 11963.565522693452,
+        "flow": 268840.6359592014
+      },
+      "profile_method": "maximum_phase_mean_by_column_and_verification_pass"
+    },
+    "remaining_full": {
+      "schema_version": "v4.7.population_resource_projection.v1",
+      "n_cells_remaining": 534528,
+      "projected_total_cpu_seconds": 1683095.990272046,
+      "projected_total_artifact_bytes": 74514572427,
+      "projected_worker_rss_bytes": 502120448,
+      "limits_satisfied": {
+        "cpu_seconds": false,
+        "artifact_bytes": false,
+        "peak_rss": true
+      },
+      "resource_projection_status": "exceeds_envelope",
+      "remaining_cells_by_column": {
+        "planning": 153600,
+        "tracking": 76800,
+        "force": 73728,
+        "flow": 230400
+      },
+      "cpu_seconds_per_cell": {
+        "planning": 1.9256796201174022,
+        "tracking": 0.3639639915365625,
+        "force": 0.0005661158853782303,
+        "flow": 5.680940134548646
+      },
+      "artifact_bytes_per_cell": {
+        "planning": 26562.54839409722,
+        "tracking": 41796.709852430555,
+        "force": 11963.565522693452,
+        "flow": 268840.6359592014
+      },
+      "profile_method": "maximum_phase_mean_by_column_and_verification_pass"
+    }
+  },
+  "production_or_confirmation_executed": false,
+  "fine_cells_by_column": {
+    "planning": 6144,
+    "tracking": 0,
+    "force": 0,
+    "flow": 9216
+  },
+  "n_unexecuted_fine_cells": 15360,
+  "fine_projection_from_measured_rungs": {
+    "schema_version": "v4.7.population_resource_projection.v1",
+    "n_cells_remaining": 15360,
+    "projected_total_cpu_seconds": 120794.60547400164,
+    "projected_total_artifact_bytes": 7042480992,
+    "projected_worker_rss_bytes": 502120448,
+    "limits_satisfied": {
+      "cpu_seconds": false,
+      "artifact_bytes": true,
+      "peak_rss": true
+    },
+    "resource_projection_status": "exceeds_envelope",
+    "remaining_cells_by_column": {
+      "planning": 6144,
+      "tracking": 0,
+      "force": 0,
+      "flow": 9216
+    },
+    "cpu_seconds_per_cell": {
+      "planning": 1.9256796201174022,
+      "tracking": 0.3639639915365625,
+      "force": 0.0005661158853782303,
+      "flow": 5.680940134548646
+    },
+    "artifact_bytes_per_cell": {
+      "planning": 26562.54839409722,
+      "tracking": 41796.709852430555,
+      "force": 11963.565522693452,
+      "flow": 268840.6359592014
+    },
+    "profile_method": "maximum_phase_mean_by_column_and_verification_pass"
+  },
+  "unexecuted_fine_cell_ids_sha256": "ec2ba8089016e5e312b199bfc4f7470dbad0ebe61c63deda993e7750809c2284",
+  "unexecuted_fine_cell_inventory_file_sha256": "960e2bca55eec1b25eb9998fd7dad7c5db5cd5f4c0671f639e9e0b3476db8be8",
+  "frozen_cohorts": {
+    "calibration": 8,
+    "pilot": 16,
+    "production": 128,
+    "heldout": 32,
+    "unused": 72
+  }
+}

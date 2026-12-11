@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -60,13 +61,23 @@ def test_validate_rejects_open_write_flag() -> None:
         contract.validate_tracking_contract(payload)
 
 
-def test_no_tracking_generator_entrypoint_and_no_result_tree() -> None:
-    contract.assert_no_tracking_generator_entrypoint()
-    reserved = contract.CANONICAL_REPO_ROOT / contract.RESERVED_OUTPUT_REL
-    assert not reserved.exists()
-    tracking_roots = list(
-        (contract.CANONICAL_REPO_ROOT / "results" / "v4_review").glob(
-            "v4_4_velocity_tracking*"
-        )
+def test_owner_authorized_tracking_entrypoint_is_exactly_bounded() -> None:
+    script = contract.CANONICAL_REPO_ROOT / "scripts/generate_v4_4_velocity_tracking.py"
+    assert script.is_file()
+    source = script.read_text(encoding="utf-8")
+    for required in ("--scope", "--config", "--resume", "--verify"):
+        assert required in source
+    for forbidden in ("--output", "--overwrite", "--allow-dirty", "--force"):
+        assert forbidden not in source
+
+    mission = json.loads(
+        (
+            contract.CANONICAL_REPO_ROOT
+            / "docs/software/planning/codex/V4_8_COMPLETION/mission.json"
+        ).read_text(encoding="utf-8")
     )
-    assert tracking_roots == []
+    registered = {root for stage in mission["stages"] for root in stage["result_roots"]}
+    assert {
+        "results/v4_review/v4_4_velocity_tracking_smoke",
+        "results/v4_review/v4_4_velocity_tracking_study",
+    } <= registered
