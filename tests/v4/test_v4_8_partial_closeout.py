@@ -298,6 +298,9 @@ def test_deterministic_report_rows_do_not_require_population_index(
                         "n_attempted_pairs": 17,
                         "n_defined_pairs": 16,
                         "n_joint_success": 16,
+                        "n_fourbar_only_success": 0,
+                        "n_gearbox_only_success": 0,
+                        "n_joint_failure": 1,
                     },
                     "uncertainty": {
                         "kind": "none",

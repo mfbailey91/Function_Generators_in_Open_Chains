@@ -1,0 +1,421 @@
+{
+  "changed_file_quality": [
+    {
+      "args": [
+        "ruff",
+        "check",
+        "docs/software/planning/codex/V4_8_REVIEW_FIXES/audit_retained_sample.py",
+        "docs/software/planning/codex/V4_8_REVIEW_FIXES/freeze_retained_sample.py",
+        "docs/software/planning/codex/V4_8_REVIEW_FIXES/profile_population.py",
+        "docs/software/planning/codex/V4_8_REVIEW_FIXES/read_population_profile.py",
+        "docs/software/planning/codex/V4_8_REVIEW_FIXES/reproduce_atlas_requested_solve.py",
+        "scripts/generate_v4_8_review_corrections.py",
+        "src/inequality_mechanisms/analysis/v4/trade_space_report.py",
+        "src/inequality_mechanisms/audits/v4_4_artifact.py",
+        "src/inequality_mechanisms/audits/v4_4_tracking_artifact.py",
+        "src/inequality_mechanisms/experiments/v4/integrated_motion.py",
+        "src/inequality_mechanisms/experiments/v4/population_campaign.py",
+        "src/inequality_mechanisms/experiments/v4/population_resource_projection.py",
+        "src/inequality_mechanisms/experiments/v4/trade_space_review_corrections.py",
+        "src/inequality_mechanisms/experiments/v4/trade_space_sources.py",
+        "src/inequality_mechanisms/metrics/velocity.py",
+        "tests/v4/test_v4_4_artifact_f44_01.py",
+        "tests/v4/test_v4_4_tracking_artifact_verifier.py",
+        "tests/v4/test_v4_4_tracking_retained_execution.py",
+        "tests/v4/test_v4_4_velocity.py",
+        "tests/v4/test_v4_7_population_resource_projection.py",
+        "tests/v4/test_v4_8_partial_closeout.py",
+        "tests/v4/test_v4_8_review_corrections.py"
+      ],
+      "exit_code": 0
+    },
+    {
+      "args": [
+        "ruff",
+        "format",
+        "--check",
+        "docs/software/planning/codex/V4_8_REVIEW_FIXES/audit_retained_sample.py",
+        "docs/software/planning/codex/V4_8_REVIEW_FIXES/freeze_retained_sample.py",
+        "docs/software/planning/codex/V4_8_REVIEW_FIXES/profile_population.py",
+        "docs/software/planning/codex/V4_8_REVIEW_FIXES/read_population_profile.py",
+        "docs/software/planning/codex/V4_8_REVIEW_FIXES/reproduce_atlas_requested_solve.py",
+        "scripts/generate_v4_8_review_corrections.py",
+        "src/inequality_mechanisms/analysis/v4/trade_space_report.py",
+        "src/inequality_mechanisms/audits/v4_4_artifact.py",
+        "src/inequality_mechanisms/audits/v4_4_tracking_artifact.py",
+        "src/inequality_mechanisms/experiments/v4/integrated_motion.py",
+        "src/inequality_mechanisms/experiments/v4/population_campaign.py",
+        "src/inequality_mechanisms/experiments/v4/population_resource_projection.py",
+        "src/inequality_mechanisms/experiments/v4/trade_space_review_corrections.py",
+        "src/inequality_mechanisms/experiments/v4/trade_space_sources.py",
+        "src/inequality_mechanisms/metrics/velocity.py",
+        "tests/v4/test_v4_4_artifact_f44_01.py",
+        "tests/v4/test_v4_4_tracking_artifact_verifier.py",
+        "tests/v4/test_v4_4_tracking_retained_execution.py",
+        "tests/v4/test_v4_4_velocity.py",
+        "tests/v4/test_v4_7_population_resource_projection.py",
+        "tests/v4/test_v4_8_partial_closeout.py",
+        "tests/v4/test_v4_8_review_corrections.py"
+      ],
+      "exit_code": 0
+    },
+    {
+      "args": [
+        "mypy",
+        "--strict",
+        "--follow-imports=silent",
+        "scripts/generate_v4_8_review_corrections.py",
+        "src/inequality_mechanisms/analysis/v4/trade_space_report.py",
+        "src/inequality_mechanisms/audits/v4_4_artifact.py",
+        "src/inequality_mechanisms/audits/v4_4_tracking_artifact.py",
+        "src/inequality_mechanisms/experiments/v4/integrated_motion.py",
+        "src/inequality_mechanisms/experiments/v4/population_campaign.py",
+        "src/inequality_mechanisms/experiments/v4/population_resource_projection.py",
+        "src/inequality_mechanisms/experiments/v4/trade_space_review_corrections.py",
+        "src/inequality_mechanisms/experiments/v4/trade_space_sources.py",
+        "src/inequality_mechanisms/metrics/velocity.py"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "commands": [
+    {
+      "artifact": "verification/baseline_numeric.json",
+      "command": "python v44_numeric_verifier_probes.py <reviewed checkout>",
+      "exit_code": 0,
+      "result": "all three invalid synthetic records accepted on reviewed baseline",
+      "source": "54df6d8e3a0eb5e60a1e42689fa0b98e9c26f2fc"
+    },
+    {
+      "artifact": "verification/baseline_projection.json",
+      "command": "PYTHONPATH=<reviewed checkout>/src python population_projection_resolution_probe.py",
+      "exit_code": 0,
+      "result": "identical synthetic middle and fine forecast",
+      "source": "54df6d8e3a0eb5e60a1e42689fa0b98e9c26f2fc"
+    },
+    {
+      "artifact": "verification/baseline_recompute.json",
+      "command": "python recompute_v48_evidence.py <reviewed checkout> --output /tmp/v48_rf_baseline_recompute.json",
+      "exit_code": 0,
+      "result": "405 packet files, 8 selected means, 39168 unique comparison rows",
+      "source": "54df6d8e3a0eb5e60a1e42689fa0b98e9c26f2fc"
+    },
+    {
+      "artifact": "verification/corrected_numeric.json",
+      "command": "python v44_numeric_verifier_probes.py <corrected checkout>",
+      "exit_code": 0,
+      "result": "three invalid controls rejected, both positive velocity controls passed",
+      "source": "2697a14df6e7b7679965892f463c7692a2c935a3"
+    },
+    {
+      "artifact": "retained_impact_audit.json",
+      "command": "python docs/software/planning/codex/V4_8_REVIEW_FIXES/audit_retained_sample.py <checkout>",
+      "exit_code": 0,
+      "source": "2697a14df6e7b7679965892f463c7692a2c935a3"
+    },
+    {
+      "command": "python docs/software/planning/codex/V4_8_REVIEW_FIXES/freeze_retained_sample.py <checkout>",
+      "exit_code": 0,
+      "result": "byte-equal refreeze",
+      "source": "709f968c"
+    },
+    {
+      "artifact": "verification/atlas_requested_solve_followup.json",
+      "command": "python docs/software/planning/codex/V4_8_REVIEW_FIXES/reproduce_atlas_requested_solve.py \"$PWD\"",
+      "exit_code": 0,
+      "result": "two exact historical results unresolved and rounded producer recomputation certified in memory",
+      "source": "b43e1b36ac5391beb371c54c6516e33d1bed50f7"
+    },
+    {
+      "artifact": "verification/derived_generation.json",
+      "command": "python scripts/generate_v4_8_review_corrections.py --generate",
+      "exit_code": 0,
+      "source": "29866f9e9dc31b41e6772a6a8cb5735a831597b6"
+    },
+    {
+      "artifact": "verification/committed_report_readback.json",
+      "command": "python scripts/generate_v4_8_review_corrections.py --verify",
+      "exit_code": 0,
+      "source": "b43e1b36ac5391beb371c54c6516e33d1bed50f7"
+    },
+    {
+      "artifact": "verification/rendered_readback.json",
+      "command": "python check_rendered_correction.py results/v4_review/v4_8_review_corrections FIX_ACCEPTANCE_MATRIX.json",
+      "exit_code": 0,
+      "result": "independent HTML parse and bytes readback",
+      "source": "29866f9e9dc31b41e6772a6a8cb5735a831597b6"
+    },
+    {
+      "command": "python scripts/generate_v4_8_review_corrections.py --generate",
+      "exit_code": 1,
+      "result": "expected occupied-root rejection; committed result bytes unchanged",
+      "source": "b43e1b36ac5391beb371c54c6516e33d1bed50f7"
+    },
+    {
+      "artifact": "verification/diagnostic_profile_startup.jsonl",
+      "command": "python docs/software/planning/codex/V4_8_REVIEW_FIXES/profile_population.py profile <clean checkout> <retained raw calibration path>",
+      "exit_code": 0,
+      "result": "watchdog startup failed before cell zero; charged process and child CPU",
+      "source": "2697a14df6e7b7679965892f463c7692a2c935a3",
+      "worker_exit_code": 1
+    },
+    {
+      "artifact": "verification/diagnostic_profile.jsonl",
+      "command": "python docs/software/planning/codex/V4_8_REVIEW_FIXES/profile_population.py profile <clean checkout> <retained raw calibration path>",
+      "exit_code": 0,
+      "source": "67b786266078ec3d5e798eb0513d0477cdcf0cb6",
+      "worker_exit_code": -24
+    },
+    {
+      "artifact": "resource_profile.json",
+      "command": "python docs/software/planning/codex/V4_8_REVIEW_FIXES/read_population_profile.py <startup journal> <diagnostic journal>",
+      "exit_code": 0,
+      "source": "b43e1b36ac5391beb371c54c6516e33d1bed50f7"
+    },
+    {
+      "command": "git diff --exit-code 54df6d8e3a0eb5e60a1e42689fa0b98e9c26f2fc HEAD -- configs results ':!results/v4_review/v4_8_review_corrections'",
+      "exit_code": 0,
+      "result": "all historical result and config trees unchanged",
+      "source": "b43e1b36ac5391beb371c54c6516e33d1bed50f7"
+    },
+    {
+      "command": "python scripts/check_v4_4_quality.py",
+      "exit_code": 1,
+      "reason": "Ruff format flagged two expressions",
+      "source": "29866f9e",
+      "wall_seconds": 0.075249542016536
+    },
+    {
+      "command": "python scripts/check_v4_7_quality.py",
+      "exit_code": 0,
+      "wall_seconds": 0.46114491595653817
+    },
+    {
+      "command": "python scripts/check_v4_8_quality.py",
+      "exit_code": 0,
+      "wall_seconds": 0.2778778749634512
+    },
+    {
+      "command": "python scripts/check_v4_8_completion_package.py",
+      "exit_code": 0,
+      "wall_seconds": 1.13796454196563
+    },
+    {
+      "command": "python scripts/check_v4_4_quality.py",
+      "exit_code": 0,
+      "result": "strict library source check and separate strict mypy for the velocity module passed",
+      "source": "b43e1b36ac5391beb371c54c6516e33d1bed50f7"
+    },
+    {
+      "command": "python scripts/check_v4_4_quality.py",
+      "exit_code": 0,
+      "result": "Ruff lint and format, and strict mypy passed",
+      "source": "23cd1e8f"
+    }
+  ],
+  "derived_report_evidence_commit": "20a74e67c357d3f311b16c84acf235c0cd89bc3a",
+  "derived_report_git_tree": "5a2a484ca7a98766250557755d36f4672ad7c4d0",
+  "derived_report_source": "29866f9e9dc31b41e6772a6a8cb5735a831597b6",
+  "environment": {
+    "overrides": {
+      "OMP_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1",
+      "PYTHONDONTWRITEBYTECODE": "1",
+      "PYTHONPATH": "src",
+      "VECLIB_MAXIMUM_THREADS": "1",
+      "tool_caches": "isolated /tmp directories"
+    },
+    "packages": {
+      "matplotlib": "3.11.1",
+      "mypy": "2.4.1",
+      "numpy": "2.4.6",
+      "ompl": "2.0.1",
+      "pytest": "9.1.1",
+      "ruff": "0.17.6",
+      "scipy": "1.17.1"
+    },
+    "platform": "macOS-15.7.9-arm64-arm-64bit",
+    "python": "3.11.15"
+  },
+  "final_checked_candidate": "b43e1b36ac5391beb371c54c6516e33d1bed50f7",
+  "focused_pass_counts": {
+    "atlas_velocity_and_tracking_after_producer_repair": 145,
+    "corrective_atlas_writer_after_producer_repair": 9,
+    "final_F5_report_and_partial_closeout": 28,
+    "population_projection_and_campaign": 72,
+    "tracking": 57,
+    "velocity_and_atlas": 100
+  },
+  "full_regression": {
+    "collection_arguments": [
+      "-m",
+      "pytest",
+      "--collect-only",
+      "-q",
+      "-p",
+      "no:cacheprovider"
+    ],
+    "exact_unique_file_partition": true,
+    "file_partition": "verification/regression_file_partition.json",
+    "per_shard_arguments": [
+      "-m",
+      "pytest",
+      "-q",
+      "-p",
+      "no:cacheprovider",
+      "--junitxml=<shard XML>",
+      "--basetemp=<isolated shard tmp>",
+      "<files>"
+    ],
+    "same_source_at_return": true,
+    "shards": [
+      {
+        "collected_test_ids": 8,
+        "errors": 0,
+        "exit_code": 0,
+        "failures": 0,
+        "n_test_files": 1,
+        "seconds": 114.37356825004099,
+        "shard": "shard-1",
+        "skipped": 0,
+        "tests": 8
+      },
+      {
+        "collected_test_ids": 461,
+        "errors": 0,
+        "exit_code": 0,
+        "failures": 0,
+        "n_test_files": 47,
+        "seconds": 509.35846625000704,
+        "shard": "shard-2",
+        "skipped": 0,
+        "tests": 461
+      },
+      {
+        "collected_test_ids": 461,
+        "errors": 0,
+        "exit_code": 0,
+        "failures": 0,
+        "n_test_files": 47,
+        "seconds": 437.22019874997204,
+        "shard": "shard-3",
+        "skipped": 0,
+        "tests": 461
+      },
+      {
+        "collected_test_ids": 461,
+        "errors": 0,
+        "exit_code": 0,
+        "failures": 0,
+        "n_test_files": 48,
+        "seconds": 301.09831216704333,
+        "shard": "shard-4",
+        "skipped": 0,
+        "tests": 461
+      },
+      {
+        "collected_test_ids": 461,
+        "errors": 0,
+        "exit_code": 0,
+        "failures": 0,
+        "n_test_files": 48,
+        "seconds": 602.4776639579795,
+        "shard": "shard-5",
+        "skipped": 0,
+        "tests": 461
+      },
+      {
+        "collected_test_ids": 461,
+        "errors": 0,
+        "exit_code": 0,
+        "failures": 0,
+        "n_test_files": 48,
+        "seconds": 365.46595991699724,
+        "shard": "shard-6",
+        "skipped": 0,
+        "tests": 461
+      }
+    ],
+    "skipped_tests": [],
+    "source_revision": "b43e1b36ac5391beb371c54c6516e33d1bed50f7",
+    "status": "passed",
+    "tests_collected": 2313,
+    "wall_seconds": 605.9894448749837,
+    "warnings": {
+      "shard-1.log": [
+        "OMPL nanobind reference-leak warning at interpreter teardown"
+      ],
+      "shard-2.log": [
+        "OMPL nanobind reference-leak warning at interpreter teardown"
+      ],
+      "shard-3.log": [
+        "OMPL nanobind reference-leak warning at interpreter teardown"
+      ],
+      "shard-4.log": [
+        "OMPL nanobind reference-leak warning at interpreter teardown",
+        "pytest emitted a warning summary; see the recorded shard log"
+      ],
+      "shard-5.log": [
+        "OMPL nanobind reference-leak warning at interpreter teardown"
+      ]
+    }
+  },
+  "human_review": "pending",
+  "last_algorithm_source": "b43e1b36ac5391beb371c54c6516e33d1bed50f7",
+  "reviewed_commit": "54df6d8e3a0eb5e60a1e42689fa0b98e9c26f2fc",
+  "schema_version": "v4.8.review_fix_verification_summary.v1",
+  "scope": "The regression, frozen subset, diagnostic prefix, and derived report are verification of the correction. The fine calibration, production, held-out confirmation, and full physical replay were not executed.",
+  "status": "passed",
+  "superseded_regressions": [
+    {
+      "exit_code": 143,
+      "reason": "Stopped before fixing the V4.4 formatter discrepancy and reran from the committed candidate",
+      "source": "29866f9e9dc31b41e6772a6a8cb5735a831597b6"
+    },
+    {
+      "completed_shards": [
+        {
+          "collected_test_ids": 8,
+          "errors": 0,
+          "exit_code": 0,
+          "failures": 0,
+          "n_test_files": 1,
+          "seconds": 112.5148452919675,
+          "shard": "shard-1",
+          "skipped": 0,
+          "tests": 8
+        },
+        {
+          "collected_test_ids": 460,
+          "errors": 0,
+          "exit_code": 1,
+          "failures": 2,
+          "n_test_files": 47,
+          "seconds": 311.3333603750216,
+          "shard": "shard-3",
+          "skipped": 0,
+          "tests": 460
+        },
+        {
+          "collected_test_ids": 460,
+          "errors": 0,
+          "exit_code": 1,
+          "failures": 1,
+          "n_test_files": 48,
+          "seconds": 335.3285063750227,
+          "shard": "shard-5",
+          "skipped": 0,
+          "tests": 460
+        }
+      ],
+      "exit_code": 143,
+      "observed_failure_tests": [
+        "tests/v4/test_v4_4_atlas.py::test_one_case_package_verifies_and_has_paired_views",
+        "tests/v4/test_v4_4_atlas.py::test_verifier_rejects_silent_drop_and_schema_tamper",
+        "tests/v4/test_v4_4_corrective_atlas_writer.py::test_one_case_corrective_package_generates_and_independently_verifies"
+      ],
+      "reason": "Stopped the remaining shards after three atlas integration failures exposed unstable componentwise producer rates",
+      "source": "20a74e67c357d3f311b16c84acf235c0cd89bc3a"
+    }
+  ]
+}

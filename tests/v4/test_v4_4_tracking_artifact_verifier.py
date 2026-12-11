@@ -7,6 +7,7 @@ import gzip
 import json
 from dataclasses import dataclass, replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -14,7 +15,10 @@ import pytest
 from numpy.typing import ArrayLike
 
 from inequality_mechanisms.audits import v4_4_tracking_artifact as audit
-from inequality_mechanisms.audits.v4_4_artifact import V4_4ArtifactError
+from inequality_mechanisms.audits.v4_4_artifact import (
+    V4_4ArtifactError,
+    V4_4VerificationUnresolved,
+)
 from inequality_mechanisms.audits.v4_production_guard import (
     RESUME_LEDGER_NAME,
     RESUME_SCHEMA,
@@ -122,6 +126,66 @@ def test_live_rank_replay_rejects_decision_and_tolerance_mutations(
     mutator(record["steps"][0]["rank_reports"][report_name])
     with pytest.raises(V4_4ArtifactError, match=match):
         _verify(authentic_result, record, deep=True)
+
+
+@pytest.mark.parametrize("scale", [1e-12, 1.0, 1e12])
+def test_tracking_rank_diagnostics_use_the_retained_jacobian(scale: float) -> None:
+    matrix = scale * np.diag([1.0, 1e-12])
+    original = rank_report(matrix).to_dict()
+    report = copy.deepcopy(original)
+    step = {"rank_reports": {"u_to_x": report}}
+    assert audit._rank_from_step(step, "u_to_x", matrix) == 2
+    assert audit._physical_status(2, report) == "near_singular"
+
+    report["singular_values"][-1] *= 0.001
+    report["condition_number"] *= 1000.0
+    assert audit._physical_status(2, report) == "near_singular"
+    audit._assert_live_rank_replay(report, rank_report(matrix), name="u_to_x")
+    with pytest.raises(V4_4ArtifactError, match="singular values mismatch"):
+        audit._rank_from_step(step, "u_to_x", matrix)
+
+    report["singular_values"] = original["singular_values"].copy()
+    with pytest.raises(V4_4ArtifactError, match="condition number mismatch"):
+        audit._rank_from_step(step, "u_to_x", matrix)
+
+    report["singular_values"][-1] += 2.0 * np.finfo(np.float64).eps * scale
+    report["condition_number"] = (
+        report["singular_values"][0] / report["singular_values"][-1]
+    )
+    assert audit._rank_from_step(step, "u_to_x", matrix) == 2
+
+
+@pytest.mark.parametrize(
+    ("diagonal", "rank", "status"),
+    [
+        ([0.0, 0.0], 0, "bounded_zero_rank"),
+        ([1.0, 0.0], 1, "bounded_rank_deficient"),
+        ([1.0, 2.0 * np.finfo(np.float64).eps], 1, "bounded_rank_deficient"),
+        ([1.0, 1e-6], 2, "near_singular"),
+        ([1.0, 2e-6], 2, "regular"),
+    ],
+)
+def test_tracking_diagnostics_preserve_inherited_rank_and_status(
+    diagonal: list[float], rank: int, status: str
+) -> None:
+    matrix = np.diag(diagonal)
+    report = rank_report(matrix).to_dict()
+    step = {"rank_reports": {"u_to_x": report}}
+    assert audit._rank_from_step(step, "u_to_x", matrix) == rank
+    assert audit._physical_status(rank, report) == status
+    if rank < 2:
+        report["condition_number"] = 1.0
+        with pytest.raises(V4_4ArtifactError, match="condition availability mismatch"):
+            audit._rank_from_step(step, "u_to_x", matrix)
+
+
+def test_tracking_condition_is_unresolved_at_the_svd_roundoff_floor() -> None:
+    matrix = np.diag([1.0, 2e-15])
+    report = rank_report(matrix).to_dict()
+    assert report["rank"] == 2
+    assert audit._physical_status(2, report) == "near_singular"
+    with pytest.raises(V4_4VerificationUnresolved, match="condition number unresolved"):
+        audit._rank_from_step({"rank_reports": {"u_to_x": report}}, "u_to_x", matrix)
 
 
 def test_live_rank_replay_tolerates_diagnostics_but_not_physical_class() -> None:
@@ -342,6 +406,37 @@ def _snapshot(u: ArrayLike, jacobian: ArrayLike) -> KinematicGeometrySnapshot:
         metric_status=METRIC_STATUS_AVAILABLE,
         provenance={"fixture": "rank_loss"},
     )
+
+
+def test_live_rank_replay_accounts_for_measured_jacobian_discrepancy() -> None:
+    u = (0.0, 0.0)
+    retained = _snapshot(u, np.diag([1.0, 1e-12]))
+    live = _snapshot(u, np.diag([1.0, 1.1e-12]))
+    step = {
+        "u": u,
+        "q": retained.q,
+        "x": retained.x,
+        "j_g": retained.j_u_to_q,
+        "j_f": retained.j_q_to_x,
+        "j_xu": retained.j_u_to_x,
+        "rank_reports": {
+            "u_to_q": retained.rank_u_to_q.to_dict(),
+            "q_to_x": retained.rank_q_to_x.to_dict(),
+            "u_to_x": retained.rank_u_to_x.to_dict(),
+        },
+    }
+    audit._verify_live_snapshot(SimpleNamespace(snapshot_at=lambda _u: live), step)
+    with pytest.raises(V4_4ArtifactError, match="live tracking q_to_x singular values"):
+        audit._verify_live_snapshot(
+            SimpleNamespace(
+                snapshot_at=lambda _u: replace(
+                    live,
+                    j_q_to_x=retained.j_q_to_x,
+                    j_u_to_x=retained.j_u_to_x,
+                )
+            ),
+            step,
+        )
 
 
 @dataclass(frozen=True)
