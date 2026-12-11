@@ -581,13 +581,14 @@ def _script_json(value: Mapping[str, Any]) -> str:
 
 _CSS = """\
 :root{color-scheme:light dark;font:15px/1.45 system-ui,sans-serif}
+*,*::before,*::after{box-sizing:border-box}
 body{max-width:1160px;margin:0 auto;padding:1.25rem;color:#17202a;background:#fff}
 h1,h2{line-height:1.2}.status{padding:.7rem;border-left:5px solid #2563eb;background:#eff6ff}
 form{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.8rem;align-items:end;margin:1rem 0}
-label{font-weight:650}select,button{display:block;width:100%;font:inherit;margin-top:.25rem;padding:.45rem}
+main,section,form>*{min-width:0}label{font-weight:650}select,button{display:block;width:100%;max-width:100%;font:inherit;margin-top:.25rem;padding:.45rem}
 button,.button{background:#1d4ed8;color:#fff;border:0;border-radius:.25rem;padding:.55rem .8rem;text-decoration:none;cursor:pointer}
-table{border-collapse:collapse;width:100%;font-size:.88rem}th,td{border:1px solid #cbd5e1;padding:.45rem;text-align:left;vertical-align:top}th{background:#e2e8f0}
-code,pre{overflow-wrap:anywhere}pre{white-space:pre-wrap;background:#f8fafc;border:1px solid #cbd5e1;padding:.75rem;max-height:32rem;overflow:auto}
+table{border-collapse:collapse;width:100%;max-width:100%;table-layout:fixed;font-size:.88rem}th,td{border:1px solid #cbd5e1;padding:.45rem;text-align:left;vertical-align:top;overflow-wrap:anywhere;word-break:break-word}th{background:#e2e8f0}
+code,pre{overflow-wrap:anywhere;word-break:break-word}pre{white-space:pre-wrap;background:#f8fafc;border:1px solid #cbd5e1;padding:.75rem;max-width:100%;max-height:32rem;overflow:auto}
 .muted{color:#475569}.error{color:#991b1b;background:#fef2f2;padding:.75rem}.links{display:flex;gap:1rem;flex-wrap:wrap}
 @media(prefers-color-scheme:dark){body{color:#e2e8f0;background:#0f172a}.status,th,pre{background:#1e293b}.muted{color:#cbd5e1}}
 """
@@ -629,11 +630,13 @@ _JS = r"""'use strict';
     const output=document.getElementById('selection-output');const raw=document.getElementById('selection-json');
     if(!form||!task||!arm||!output||!raw){fail('Inspector controls are incomplete.');return;}
     refill(task,data.task_ids,'');refill(arm,data.mechanism_ids,'');
+    function clearSelection(message){output.replaceChildren();raw.textContent='';fail(message);}
     function render(){
       const selectionId=[data.bank_id,data.case_id,task.value,arm.value].join('::');
       const selected=data.selections.find(row=>row.selection_id===selectionId);
-      if(!selected){fail('Stored selection '+selectionId+' is absent.');return;}
-      state.className='status';state.textContent='Loaded '+selectionId+'.';location.hash=encodeURIComponent(selectionId);
+      if(!selected){clearSelection('Stored selection '+selectionId+' is absent.');return;}
+      state.className='status';state.textContent='Loaded '+selectionId+'.';
+      const renderedHash='#'+encodeURIComponent(selectionId);if(location.hash!==renderedHash)location.hash=renderedHash;
       output.replaceChildren();
       const title=document.createElement('h2');title.textContent=selected.selection_id;output.append(title);
       const ids=document.createElement('p');ids.textContent='Loaded record IDs: '+selected.loaded_record_ids.join(', ');output.append(ids);
@@ -645,8 +648,20 @@ _JS = r"""'use strict';
       const digests=document.createElement('p');digests.textContent='Source row SHA-256: '+selected.source_row_sha256+'; physical witness SHA-256: '+selected.physical_witness_sha256+'.';output.append(digests);
       raw.textContent=JSON.stringify(selected,null,2);
     }
-    const requested=decodeURIComponent(location.hash.slice(1));const initial=data.selections.find(row=>row.selection_id===requested)||data.selections[0];
-    task.value=initial.task_id;arm.value=initial.arm_id;task.addEventListener('change',render);arm.addEventListener('change',render);form.addEventListener('submit',event=>{event.preventDefault();render();});window.addEventListener('hashchange',()=>{const id=decodeURIComponent(location.hash.slice(1));const selected=data.selections.find(row=>row.selection_id===id);if(selected){task.value=selected.task_id;arm.value=selected.arm_id;render();}});render();
+    function applyFragment(){
+      if(!location.hash){
+        const initial=data.selections.find(row=>row.selection_id===data.default_selection_id);
+        if(!initial){clearSelection('This retained block has no valid default selection.');return;}
+        task.value=initial.task_id;arm.value=initial.arm_id;render();return;
+      }
+      let requested;
+      try{requested=decodeURIComponent(location.hash.slice(1));}
+      catch(error){clearSelection('This inspector link is malformed. Choose a valid task and mechanism, then load it.');return;}
+      const selected=data.selections.find(row=>row.selection_id===requested);
+      if(!selected){clearSelection('This inspector link does not match a stored selection in this block. Choose a valid task and mechanism, then load it.');return;}
+      task.value=selected.task_id;arm.value=selected.arm_id;render();
+    }
+    task.addEventListener('change',render);arm.addEventListener('change',render);form.addEventListener('submit',event=>{event.preventDefault();render();});window.addEventListener('hashchange',applyFragment);applyFragment();
   }
   if(document.body.dataset.inspectorPage==='index')indexPage();else if(document.body.dataset.inspectorPage==='block')blockPage();else fail('Unknown inspector page.');
 })();

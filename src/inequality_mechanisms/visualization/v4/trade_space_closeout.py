@@ -1093,22 +1093,38 @@ def render_trade_space_closeout_html(
     escaped_leaderboard = _esc(readout["no_universal_leaderboard"])
     inventory_digest = _esc(readout["source_identity"]["evidence_inventory_sha256"])
     claim_digest = _esc(readout["source_identity"]["claim_ledger_sha256"])
+    inventory_scope = (
+        f"{inventory['n_missing_required_attempts']} missing required attempts."
+    )
+    if (
+        readout["execution_status"] == "incomplete_execution"
+        and "V4.7" not in inventory["stage_ids"]
+    ):
+        inventory_scope = (
+            f"{inventory['n_missing_required_attempts']} missing required attempts "
+            "among the displayed retained deterministic rows. V4.7 population and "
+            "confirmation evidence are absent from this partial review and are not "
+            "included in that count."
+        )
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>V4.8 cross-column trade-space closeout</title>
 <style>
+*,*::before,*::after{{box-sizing:border-box}}
 body{{font:15px/1.45 system-ui,sans-serif;color:#17202a;
 max-width:1500px;margin:0 auto;padding:1.5rem}}
 .status{{border-left:5px solid #b45309;background:#fff7ed;padding:.8rem 1rem}}
 .muted{{color:#53616f;font-size:.88em}}
-table{{border-collapse:collapse;width:100%;font-size:.88rem}}
+section{{min-width:0}}
+table{{border-collapse:collapse;width:100%;max-width:100%;table-layout:fixed;
+font-size:.88rem}}
 th,td{{border:1px solid #ccd4dc;padding:.45rem;
-vertical-align:top;text-align:left}}
+vertical-align:top;text-align:left;overflow-wrap:anywhere;word-break:break-word}}
 th{{background:#edf2f7}}
-code{{overflow-wrap:anywhere}}
+code{{white-space:normal;overflow-wrap:anywhere;word-break:break-word}}
 figure{{margin:1.5rem 0}}
-img{{max-width:100%;height:auto}}
+img{{display:block;max-width:100%;height:auto}}
 </style></head><body>
 <h1>V4.8 cross-column trade-space closeout</h1>
 <p class="status"><strong>{escaped_status}.</strong> {_esc(warning)}</p>
@@ -1120,7 +1136,7 @@ img{{max-width:100%;height:auto}}
 <p>{inventory["n_rows"]} explicit rows; {inventory["n_required_rows"]} required;
 {inventory["n_claim_eligible_rows"]} claim eligible;
 {inventory["n_typed_gaps"]} typed gaps;
-{inventory["n_missing_required_attempts"]} missing required attempts.</p>
+{inventory_scope}</p>
 <table><thead><tr><th>Stage</th><th>Rows</th><th>Required</th>
 <th>Typed gaps</th><th>Missing attempts</th></tr></thead>
 <tbody>{"".join(stage_rows)}</tbody></table>
@@ -1959,6 +1975,37 @@ def render_integrated_trade_space_html(
     )
 
 
+def render_integrated_trade_space_comparisons_document(
+    catalog: Mapping[str, Any],
+    *,
+    numeric_export_path: str = "integrated_trade_space/comparisons.json",
+) -> str:
+    """Wrap the reusable comparison fragment as a portable UTF-8 document."""
+    content = render_integrated_trade_space_comparisons_html(
+        catalog, numeric_export_path=numeric_export_path
+    )
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V4.8 common-physical integrated trade-space comparisons</title>
+<style>
+*,*::before,*::after{{box-sizing:border-box}}
+body{{font:15px/1.45 system-ui,sans-serif;color:#17202a;
+max-width:1280px;margin:0 auto;padding:1.5rem}}
+section,figure{{min-width:0}}
+figure{{margin:1.5rem 0}}
+img{{display:block;max-width:100%;height:auto}}
+table{{border-collapse:collapse;width:100%;max-width:100%;table-layout:fixed;
+font-size:.88rem}}
+th,td{{border:1px solid #ccd4dc;padding:.45rem;vertical-align:top;
+text-align:left;overflow-wrap:anywhere;word-break:break-word}}
+th{{background:#edf2f7}}
+code{{white-space:normal;overflow-wrap:anywhere;word-break:break-word}}
+</style></head><body>
+{content}
+</body></html>"""
+
+
 __all__ = [
     "CLAIM_ELIGIBILITIES",
     "COLUMN_IDS",
@@ -1980,6 +2027,7 @@ __all__ = [
     "plot_integrated_trade_space_comparisons",
     "plot_trade_space_coverage",
     "plot_trade_space_effect_estimates",
+    "render_integrated_trade_space_comparisons_document",
     "render_integrated_trade_space_comparisons_html",
     "render_integrated_trade_space_html",
     "render_trade_space_closeout_html",

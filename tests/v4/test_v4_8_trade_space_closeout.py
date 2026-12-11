@@ -584,6 +584,9 @@ def test_static_html_escapes_content_and_displays_exact_provenance(
     assert "unsafe &lt;script&gt;fixture text&lt;/script&gt;" in rendered
     assert "unsafe <script>" not in rendered
     assert "Extreme examples are not typical-effect estimates" in rendered
+    assert "table-layout:fixed" in rendered
+    assert "overflow-wrap:anywhere;word-break:break-word" in rendered
+    assert "text-overflow" not in rendered
 
 
 def test_matplotlib_figures_keep_units_groups_counts_and_gaps(
@@ -699,6 +702,26 @@ def test_incomplete_execution_renders_but_cannot_be_promoted() -> None:
             source_identity=_identity(),
             execution_status="ready_for_review",
         )
+
+
+def test_partial_overview_scopes_zero_missing_to_retained_deterministic_rows() -> None:
+    rows = [row for row in _rows() if row["source_identity"]["stage_id"] != "V4.7"]
+    readout = view.build_trade_space_closeout_readout(
+        rows,
+        representative_examples=[],
+        source_identity=_identity(),
+        execution_status="incomplete_execution",
+    )
+    assert readout["inventory"]["n_missing_required_attempts"] == 0
+    rendered = view.render_trade_space_closeout_html(readout)
+    assert (
+        "0 missing required attempts among the displayed retained deterministic "
+        "rows" in rendered
+    )
+    assert (
+        "V4.7 population and confirmation evidence are absent from this partial "
+        "review and are not included in that count" in rendered
+    )
 
 
 def test_ready_review_does_not_require_an_impossible_undefined_extreme() -> None:
@@ -820,6 +843,15 @@ def test_integrated_six_axis_figures_keep_full_banks_arms_and_typed_gaps(
     assert "timeout" in rendered
     for comparison_id in view.TRADE_SPACE_AXES:
         assert comparison_id in rendered
+    document = view.render_integrated_trade_space_comparisons_document(catalog)
+    assert document.startswith('<!doctype html>\n<html lang="en">')
+    assert document.index('<meta charset="utf-8">') < document.index("<body>")
+    assert '<meta name="viewport"' in document
+    assert rendered in document
+    assert "table-layout:fixed" in document
+    assert "overflow-wrap:anywhere;word-break:break-word" in document
+    assert b"\xc2\xb7 catalog" in document.encode("utf-8")
+    assert "text-overflow" not in document
     svg = (tmp_path / catalog["figures"][0]["relative_path"]).read_text(
         encoding="utf-8"
     )

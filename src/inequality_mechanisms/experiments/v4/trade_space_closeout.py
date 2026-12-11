@@ -63,7 +63,7 @@ from inequality_mechanisms.visualization.v4.trade_space_closeout import (
     plot_integrated_trade_space_comparisons,
     plot_trade_space_coverage,
     plot_trade_space_effect_estimates,
-    render_integrated_trade_space_comparisons_html,
+    render_integrated_trade_space_comparisons_document,
     render_trade_space_closeout_html,
 )
 from inequality_mechanisms.visualization.v4.trade_space_inspector import (
@@ -484,7 +484,7 @@ def _render(
     )
     publish_population_bytes(
         output / "tradeoffs.html",
-        render_integrated_trade_space_comparisons_html(
+        render_integrated_trade_space_comparisons_document(
             cross, numeric_export_path=numeric_path
         ).encode(),
     )

@@ -5,6 +5,8 @@ from __future__ import annotations
 import copy
 import json
 import re
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -174,6 +176,7 @@ def test_block_inspector_exposes_exact_ids_statuses_and_portable_controls(
     documents = dict(inspector.iter_trade_space_inspector_documents(catalog))
     index_html = documents["inspector/index.html"]
     javascript = documents["inspector/assets/trade_space_inspector.js"]
+    stylesheet = documents["inspector/assets/trade_space_inspector.css"]
     assert 'data-inspector-page="index"' in index_html
     assert '<label>Physical task bank<select id="bank-select"' in index_html
     assert '<label>Mechanism<select id="arm-select"' in index_html
@@ -182,6 +185,9 @@ def test_block_inspector_exposes_exact_ids_statuses_and_portable_controls(
     assert "addEventListener('submit'" in javascript
     assert "Math." not in javascript
     assert ".reduce(" not in javascript
+    assert "table-layout:fixed" in stylesheet
+    assert "overflow-wrap:anywhere;word-break:break-word" in stylesheet
+    assert "text-overflow" not in stylesheet
 
     block_documents = {
         path: document
@@ -235,6 +241,109 @@ def test_block_inspector_exposes_exact_ids_statuses_and_portable_controls(
         or axis["y"]["display_value"] == "typed gap"
         for axis in selected["comparisons"]
     )
+
+
+def test_block_inspector_unknown_fragment_fails_closed_and_controls_recover(
+    retained_catalog: tuple[list[dict[str, Any]], dict[str, Any]], tmp_path: Path
+) -> None:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js required to execute offline inspector JavaScript")
+    _, catalog = retained_catalog
+    documents = dict(inspector.iter_trade_space_inspector_documents(catalog))
+    block_html = next(
+        document
+        for path, document in documents.items()
+        if path.startswith("inspector/blocks/")
+    )
+    payload = _embedded_payload(block_html)
+    javascript = documents["inspector/assets/trade_space_inspector.js"]
+    unknown_id = (
+        f"{payload['bank_id']}::{payload['case_id']}::"
+        f"{payload['task_ids'][0]}::unknown_mechanism"
+    )
+    script = tmp_path / "trade-space-inspector-fragment.js"
+    script.write_text(
+        "const PAYLOAD="
+        + json.dumps(payload)
+        + ";\nconst UNKNOWN_ID="
+        + json.dumps(unknown_id)
+        + ";\n"
+        + r"""
+const assert=require('node:assert/strict');
+class Element {
+  constructor(tag){this.tag=tag;this.children=[];this.events={};this.textContent='';this.value='';this.className='';}
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.children=[...nodes];}
+  addEventListener(name,handler){this.events[name]=handler;}
+}
+const ids=Object.fromEntries([
+  'trade-space-inspector-data','inspector-state','inspector-form',
+  'task-select','arm-select','selection-output','selection-json'
+].map(id=>[id,new Element(id)]));
+ids['trade-space-inspector-data'].textContent=JSON.stringify(PAYLOAD);
+const listeners={};
+let currentHash='#'+encodeURIComponent(UNKNOWN_ID);
+let hashWrites=0;
+const locationObject={};
+Object.defineProperty(locationObject,'hash',{
+  get(){return currentHash;},
+  set(value){hashWrites+=1;currentHash=value.startsWith('#')?value:'#'+value;}
+});
+global.location=locationObject;
+global.window={addEventListener:(name,handler)=>{listeners[name]=handler;}};
+global.document={
+  body:{dataset:{inspectorPage:'block'}},
+  getElementById:id=>ids[id],
+  createElement:tag=>new Element(tag)
+};
+"""
+        + javascript
+        + r"""
+const state=ids['inspector-state'];
+const form=ids['inspector-form'];
+const task=ids['task-select'];
+const arm=ids['arm-select'];
+const output=ids['selection-output'];
+const raw=ids['selection-json'];
+assert.equal(currentHash,'#'+encodeURIComponent(UNKNOWN_ID));
+assert.equal(hashWrites,0);
+assert.equal(state.className,'error');
+assert.match(state.textContent,/does not match a stored selection/);
+assert.equal(output.children.length,0);
+assert.equal(raw.textContent,'');
+assert.equal(task.children.length,PAYLOAD.task_ids.length);
+assert.equal(arm.children.length,PAYLOAD.mechanism_ids.length);
+const chosen=PAYLOAD.selections[PAYLOAD.selections.length-1];
+task.value=chosen.task_id;arm.value=chosen.arm_id;
+form.events.submit({preventDefault(){}});
+assert.equal(state.className,'status');
+assert.match(state.textContent,/^Loaded /);
+assert.ok(output.children.length>0);
+assert.match(raw.textContent,new RegExp(chosen.selection_id));
+assert.equal(currentHash,'#'+encodeURIComponent(chosen.selection_id));
+const writesAfterSelection=hashWrites;
+currentHash='#'+encodeURIComponent(UNKNOWN_ID);
+listeners.hashchange();
+assert.equal(hashWrites,writesAfterSelection);
+assert.equal(currentHash,'#'+encodeURIComponent(UNKNOWN_ID));
+assert.equal(state.className,'error');
+assert.equal(output.children.length,0);
+assert.equal(raw.textContent,'');
+currentHash='';
+listeners.hashchange();
+assert.equal(currentHash,'#'+encodeURIComponent(PAYLOAD.default_selection_id));
+assert.equal(state.className,'status');
+assert.ok(output.children.length>0);
+console.log('unknown inspector fragments fail closed and controls recover');
+""",
+        encoding="utf-8",
+    )
+    completed = subprocess.run(
+        [node, str(script)], capture_output=True, text=True, check=False
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert "unknown inspector fragments fail closed" in completed.stdout
 
 
 def test_inspector_fails_closed_on_unsafe_paths_and_rehashed_record_loss(
