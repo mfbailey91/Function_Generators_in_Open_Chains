@@ -1547,3 +1547,28 @@ all 221 tests in 350.71 seconds. Exact host-local outputs are
   35,971 CPU-second limit rounded down from the remaining budget and
   records real child CPU/RSS. This replay neither reopens the stopped
   writer nor changes any phase or journal file.
+
+## V4.7 calibration evidence custody and preliminary projection
+
+- The 28 exact raw files are preserved in local evidence commit
+  `91bcca7eb18b56a64862750d27ad5474f0e7cf93` and tree
+  `a2b7f0b2a77bb3ea027ac327c2228e030c0dc877`. All local Git blobs were
+  independently compared with the unchanged registered directory.
+  The lossless transport uses 105 parts, each at most 40 MiB, under
+  `results/v4_review/v4_7_calibration_prefix_transport`. The complete
+  transport ends at published commit
+  `dfef035afba997100247934c9e374294fd8369a8`. A streaming reconstruction
+  verified every raw file. A second check streamed all 105 Git blobs and
+  confirmed the transport size `4401684480` and SHA-256
+  `baef53866d00c6254ed87c5c866aadc261e931b9ae2dc59d7ea75ca13ccef29d`.
+- The readback from source `a358f2ad` authenticated the exact manifest
+  inventories and ran the original pre-pilot projection formula against
+  the two sealed rungs. Pilot plus interrupted replay projects
+  311,655.845904 CPU seconds and 15,625,594,051 retained bytes in total.
+  All remaining cohorts project 1,683,095.990272 CPU seconds and
+  74,514,572,427 bytes. The peak 502,120,448-byte RSS input fits.
+  CPU and storage exceed the accepted planning ceilings. This is a
+  prospective check before numerical selection. No later matrix ran.
+- The coarse/middle inventory, preliminary projection and published
+  transport checks are in `verification/v4_7_calibration_prefix/`.
+  The separate `--verify-calibration` replay remains active.
