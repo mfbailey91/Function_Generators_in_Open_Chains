@@ -1496,3 +1496,54 @@ all 221 tests in 350.71 seconds. Exact host-local outputs are
   the original geometry, leaving 85,252.526318 CPU seconds under the
   same 24-hour ceiling. Comparative calibration is re-executed under the
   new source identity. The earlier partial rows remain in their own tree.
+
+## V4.7 sealed coarse and middle calibration — 2026-12-11 01:46 PST
+
+- Corrective source `3b18e0fdc45f5adc4a7209e38513c32c9633ff2b` sealed
+  all eight pairs per rung at the original coarse and middle settings.
+  The read-only inventories authenticated all 21,504 coarse cells and
+  18,432 middle cells in frozen order, including all 16 archive hashes.
+  The coarse scientific digest is
+  `3698301539151c4a3f0a373d76e1313c703eadfb73ce5de0ac994ea7360ea12e`.
+  The middle scientific digest is
+  `388a65e2afb5d0f1369cb6abfbde31f6cc1104442283683014b70f220ea89c2e`.
+  The middle rung contains 6,144 planning successes, 2,899 tracking
+  completions and 173 tracking domain exits. Flow recorded 300
+  successes, 1,599 domain exits, 807 stalls, and 6,510 timeouts.
+  All counts are scoped to calibration. The adjacent numerical gate
+  and every subsequent cohort remain open.
+- The corrective writer exited 1 at 01:45:57 PST before writing the
+  comparison. The coarse phase manifest correctly recorded
+  `15566.159548000076` CPU seconds from chronological ledger additions
+  and `15566.159548000078` from the separate column-grouped additions.
+  The old reader required identical binary64 rounding across the two
+  addition orders. The discrepancy was `1.8189894035458565e-12` seconds.
+  The exact stderr SHA-256 is
+  `1f55399c62efea0f70e0892cc18c2dae37c9a550c3025b0abbf52a8e14475c49`.
+  The verifier watcher correctly skipped full verification after exit 1.
+- The stopped corrective root retains 28 files and 4,401,645,393 bytes.
+  Its resource journal SHA-256 is
+  `47954bf02d4900bdbd3c71d6a922cc42e7a26a9ac197d6a1fde91f497575d30f`.
+  It settled at `50428.820480` total CPU seconds including both original
+  attempts and geometry, leaving `35971.179520` under the same
+  86,400-second ceiling before replay. The local source contains 16
+  pair ZIPs above the ordinary GitHub blob limit. Their intact bytes are
+  held at the registered local root and will use hash-checked transport.
+- Read-only repair source `a358f2adcf818e2c3e872af9d1632178c96aa909`
+  binds the published chronological CPU value exactly to the retained
+  phase ledger, reproduces the writer's column summation order and
+  replays each attempt's CPU addition in the same order. The independent
+  measured resource ceilings, scientific thresholds, raw records, and
+  source-bound campaign identities were preserved. A deterministic
+  regression reproduced binary64 rounding in different orders and
+  rejected a forged one-ULP ledger with the correct archive events.
+  The repair passed all 134 scoped tests and the V4.7 quality gate.
+- Replay began at 01:50:53 PST in shell session 23073, on the committed
+  repair source. The command is
+  `venv/v48-py311/bin/python scripts/generate_v4_7_paired_population.py --verify-calibration`
+  with the existing single-thread environment. It reads both authenticated
+  phases and writes only external output at
+  `/tmp/v48_v47_corrective_adjacent_readback.*`. The wrapper enforces a
+  35,971 CPU-second limit rounded down from the remaining budget and
+  records real child CPU/RSS. This replay neither reopens the stopped
+  writer nor changes any phase or journal file.
