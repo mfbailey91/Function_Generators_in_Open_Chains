@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>V4.8 review coverage corrections</title>
+<style>
+body{font-family:system-ui,sans-serif;line-height:1.45;max-width:96rem;margin:auto;padding:1rem;color:#17202a}
+.status{border-left:.35rem solid #a65f00;background:#fff6e6;padding:.8rem 1rem}
+.table-wrap{max-width:100%;overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{border:1px solid #aeb6bf;padding:.45rem;text-align:left;
+overflow-wrap:anywhere;word-break:normal}
+th{background:#eef2f5}code{overflow-wrap:anywhere}a{color:#075fa6}
+</style>
+</head>
+<body>
+<h1>V4.8 review coverage corrections</h1>
+<p class="status"><strong>Scientific status: incomplete execution.</strong> This
+derived view corrects deterministic coverage presentation only. V4.7 population
+and confirmation evidence are absent; owner review remains pending.</p>
+<p>The table reports <strong>defined / attempted</strong>. The archived
+<code>eligible</code> field remains a compatibility field equal to the defined
+contrast count and is not used as the displayed denominator.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Column</th><th>Bank</th><th>Policy</th><th>Selected mean</th>
+<th>Unit</th><th>Intended</th><th>Defined / attempted</th><th>Missing</th>
+<th>Both</th><th>Four-bar only</th><th>Gearbox only</th><th>Neither</th>
+<th>Outcome meaning</th></tr></thead>
+<tbody><tr><td>planning</td><td>neutral</td><td>dijkstra</td><td>-0.23063104483966435</td><td>normalized_actuator_travel</td><td>1088</td><td>1088/1088</td><td>0</td><td>1088</td><td>0</td><td>0</td><td>0</td><td>Selected planning trial reaches the exact physical goal.</td></tr><tr><td>planning</td><td>application</td><td>dijkstra</td><td>-0.23155401533902234</td><td>normalized_actuator_travel</td><td>1088</td><td>1088/1088</td><td>0</td><td>1088</td><td>0</td><td>0</td><td>0</td><td>Selected planning trial reaches the exact physical goal.</td></tr><tr><td>tracking</td><td>neutral</td><td>dls_0_05_uniform_scale</td><td>-0.00027422689612547783</td><td>normalized_cartesian_rms_error</td><td>1088</td><td>961/1088</td><td>0</td><td>961</td><td>0</td><td>8</td><td>119</td><td>Selected tracking trial completes the full declared duration.</td></tr><tr><td>tracking</td><td>application</td><td>dls_0_05_uniform_scale</td><td>-0.00033448761814771515</td><td>normalized_cartesian_rms_error</td><td>1088</td><td>1088/1088</td><td>0</td><td>1088</td><td>0</td><td>0</td><td>0</td><td>Selected tracking trial completes the full declared duration.</td></tr><tr><td>force</td><td>neutral</td><td>unit_task_direction</td><td>-0.2853345578868515</td><td>log_capacity_ratio</td><td>1088</td><td>1088/1088</td><td>0</td><td>707</td><td>0</td><td>282</td><td>99</td><td>The unit physical task demand is feasible under the common unit effort box.</td></tr><tr><td>force</td><td>application</td><td>unit_task_direction</td><td>-0.2983325442465681</td><td>log_capacity_ratio</td><td>1088</td><td>1088/1088</td><td>0</td><td>321</td><td>0</td><td>676</td><td>91</td><td>The unit physical task demand is feasible under the common unit effort box.</td></tr><tr><td>flow</td><td>neutral</td><td>u_euclidean</td><td>-0.4584999999999999</td><td>normalized_policy_time</td><td>1088</td><td>1/1088</td><td>0</td><td>1</td><td>19</td><td>4</td><td>1064</td><td>Selected unscaled U-Euclidean flow reaches its goal within the fixed horizon.</td></tr><tr><td>flow</td><td>application</td><td>u_euclidean</td><td>-0.3431538461538462</td><td>normalized_policy_time</td><td>1088</td><td>13/1088</td><td>0</td><td>13</td><td>29</td><td>4</td><td>1042</td><td>Selected unscaled U-Euclidean flow reaches its goal within the fixed horizon.</td></tr></tbody></table></div>
+<h2>Interpretation</h2>
+<p>Force contrasts are defined by finite capacities in both arms; its four outcome
+categories instead describe unit-demand feasibility. Flow means are conditional on
+both arms converging under the unscaled U-Euclidean policy, in normalized policy
+time with fixed horizon 20; they are not percentage speedups.</p>
+<p><a href="effect_readout.json">Machine-readable corrected readout</a> ·
+<a href="RESEARCH_REPORT.md">Corrected research report</a> ·
+<a href="predecessor.json">Frozen predecessor identity</a></p>
+</body></html>
