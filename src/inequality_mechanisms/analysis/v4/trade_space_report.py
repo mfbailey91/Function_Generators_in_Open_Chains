@@ -167,6 +167,8 @@ _REPRODUCTION_COMMANDS = (
     "python scripts/reproduce_v4_8.py inspect-resume --campaign <explicit-selector>",
     "python scripts/reproduce_v4_8.py resume --campaign <same-explicit-selector>",
     "python scripts/generate_v4_8_trade_space_closeout.py --verify",
+    "python scripts/generate_v4_8_trade_space_closeout.py --verify-partial "
+    "--output /ABSOLUTE/PARTIAL",
     "python scripts/reproduce_v4_8.py render --output /ABSOLUTE/FRESH/DISJOINT/report",
 )
 _REVIEW_CHECKS = (
@@ -785,7 +787,9 @@ def _effect_table(rows: Sequence[Mapping[str, Any]]) -> str:
     )
 
 
-def _inventory_table(rows: Sequence[Mapping[str, Any]]) -> str:
+def _inventory_table(
+    rows: Sequence[Mapping[str, Any]], *, link_roots: bool = True
+) -> str:
     body = []
     for row in rows:
         root = str(row["registered_root"])
@@ -796,7 +800,7 @@ def _inventory_table(rows: Sequence[Mapping[str, Any]]) -> str:
                 _md(row["evidence_class"]),
                 _md(row["completion_status"]),
                 _md(row["claim_eligibility"]),
-                _report_link(root),
+                _report_link(root) if link_roots else _code(root),
                 _code(row["files_digest"] if row["files_digest"] else "none"),
             ]
         )
@@ -1129,7 +1133,7 @@ def render_trade_space_research_report(
             "beside unconditional attempts, failures, and missingness. The example "
             "catalog uses the declared deterministic selection rules."
         ),
-        _inventory_table(inventory_rows),
+        _inventory_table(inventory_rows, link_roots=ready),
         "## 4. Shared geometry and deterministic validation",
         (
             "Differentiation gives $J_g=\\partial g_m/\\partial u$, "

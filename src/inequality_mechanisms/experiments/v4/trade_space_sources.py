@@ -70,11 +70,13 @@ def _study(inventory: Mapping[str, Any], stage: str) -> Mapping[str, Any]:
 
 
 def trade_space_source_declarations(
-    repo: Path, inventory: Mapping[str, Any]
+    repo: Path,
+    inventory: Mapping[str, Any],
+    *,
+    include_population: bool = True,
 ) -> list[dict[str, Any]]:
     """Request every actual deterministic, production, and confirmation estimand."""
     integrated = _study(inventory, "V4.6")
-    population = _study(inventory, "V4.7")
     selected: list[dict[str, Any]] = []
     for bank in ("neutral", "application"):
         path = f"summaries/{bank}.json"
@@ -92,6 +94,9 @@ def trade_space_source_declarations(
                     },
                 }
             )
+    if not include_population:
+        return selected
+    population = _study(inventory, "V4.7")
     for cohort in ("production", "heldout"):
         path = f"{cohort}_analysis.json"
         report = _at(repo, population, path)["payload"]
@@ -369,7 +374,13 @@ def trade_space_report_rows(
         if claim["claim_family"].endswith("_effect")
         for source_id in claim["evidence"]
     }
-    population = _population_report_index(repo, inventory)
+    population: (
+        dict[
+            tuple[str, str, str, str],
+            tuple[Mapping[str, Any], Mapping[str, Any]],
+        ]
+        | None
+    ) = None
     rows = _context_rows(repo, inventory)
     for source in catalog["sources"]:
         if source["source_kind"] not in {
@@ -393,6 +404,8 @@ def trade_space_report_rows(
             n_pairs = defined
             exact = _ids()
         else:
+            if population is None:
+                population = _population_report_index(repo, inventory)
             report, status = population[cohort, bank, metric, policy]
             attempts = int(retained["n_attempted_tasks"])
             defined = int(retained["n_defined_tasks"])
@@ -410,7 +423,12 @@ def trade_space_report_rows(
                 row_id=source["source_id"],
                 evidence=evidence,
                 source={
-                    **source["source_identity"],
+                    **{
+                        "verifier_source_revision"
+                        if field == "verification_source_revision"
+                        else field: value
+                        for field, value in source["source_identity"].items()
+                    },
                     "claim_id": claim["claim_id"],
                     "claim_sha256": claim["claim_sha256"],
                 },

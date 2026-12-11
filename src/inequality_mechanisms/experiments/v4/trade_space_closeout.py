@@ -74,8 +74,26 @@ from inequality_mechanisms.visualization.v4.trade_space_inspector import (
 REGISTERED_CLOSEOUT_ROOT = "results/v4_review/v4_8_trade_space_closeout"
 _MANIFEST_SCHEMA = "v4.8.trade_space_closeout.manifest.v1"
 _CAMPAIGN_ID = "v4_8_trade_space_closeout_v1"
+_PARTIAL_CAMPAIGN_ID = "v4_8_trade_space_incomplete_review_v1"
+_PARTIAL_SCOPE = "incomplete_review"
 _ENVIRONMENT_SCHEMA = "v4.8.trade_space_closeout.environment.v1"
 _ENVIRONMENT_PACKAGES = ("numpy", "scipy", "matplotlib")
+_MANIFEST_FIELDS = {
+    "schema_version",
+    "package_status",
+    "package",
+    "mission_id",
+    "registered_root",
+    "scope",
+    "source_git_revision",
+    "production_identity",
+    "environment_digest",
+    "evidence_inventory_digest",
+    "n_files",
+    "files",
+    "files_digest",
+    "owner_review",
+}
 _RENDERED_PATHS = {
     "figures/effects.svg",
     "figures/coverage.svg",
@@ -146,6 +164,92 @@ def _inventory(
     return records, inventory
 
 
+def _require_partial_predecessors(
+    mission: Mapping[str, Any],
+    progress: Mapping[str, Any],
+    records: Sequence[Mapping[str, Any]],
+    inventory: Mapping[str, Any],
+) -> None:
+    """Require complete deterministic stages and one terminal-incomplete V4.7."""
+    profiles = prerequisite_profiles(mission)
+    stages = progress["stages"]
+    if (
+        any(
+            stages[stage_id]["state"] != "internally_complete"
+            for stage_id in ("V4.4", "V4.5", "V4.6")
+        )
+        or stages["V4.7"]["state"] != "incomplete_execution"
+    ):
+        raise TradeSpaceCloseoutArtifactError(
+            "partial review requires complete V4.4–V4.6 and terminal-incomplete V4.7"
+        )
+    expected_verified = {
+        profile.evidence_id for profile in profiles if profile.stage_id != "V4.7"
+    }
+    if {record.get("evidence_id") for record in records} != expected_verified:
+        raise TradeSpaceCloseoutArtifactError(
+            "partial review prerequisite receipts are incomplete or unexpected"
+        )
+    rows = {
+        row["evidence_id"]: row
+        for row in inventory["evidence"]
+        if row["stage_id"] in {"V4.4", "V4.5", "V4.6", "V4.7"}
+    }
+    if any(
+        rows.get(evidence_id, {}).get("completion_status") != "verified_complete"
+        for evidence_id in expected_verified
+    ):
+        raise TradeSpaceCloseoutArtifactError(
+            "partial review has an unverified deterministic prerequisite"
+        )
+    population_profiles = [
+        profile for profile in profiles if profile.stage_id == "V4.7"
+    ]
+    if len(population_profiles) != 1:
+        raise TradeSpaceCloseoutArtifactError(
+            "partial review population prerequisite identity changed"
+        )
+    population = rows.get(population_profiles[0].evidence_id)
+    if (
+        population is None
+        or population.get("evidence_class") != "proposed_unavailable"
+        or population.get("completion_status") != "incomplete_execution"
+        or population.get("claim_eligibility") != "none"
+    ):
+        raise TradeSpaceCloseoutArtifactError(
+            "partial review may not promote unfinished V4.7 evidence"
+        )
+
+
+def _partial_inventory(
+    repo: Path,
+    mission: Mapping[str, Any],
+    progress: Mapping[str, Any],
+    *,
+    revision: str,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    records = read_stage_verification_records(repo, mission=mission, progress=progress)
+    inventory = build_v4_8_evidence_inventory(
+        repo,
+        mission=mission,
+        progress=progress,
+        progress_snapshot_revision=revision,
+        progress_source_path=PROGRESS_PATH.as_posix(),
+        verification_records=records,
+    )
+    verify_v4_8_evidence_inventory(
+        inventory,
+        repo_root=repo,
+        mission=mission,
+        progress=progress,
+        progress_snapshot_revision=revision,
+        progress_source_path=PROGRESS_PATH.as_posix(),
+        verification_records=records,
+    )
+    _require_partial_predecessors(mission, progress, records, inventory)
+    return records, inventory
+
+
 def _campaign_inputs(
     repo: Path, progress: Mapping[str, Any], inventory: Mapping[str, Any]
 ) -> CampaignInputs:
@@ -158,22 +262,53 @@ def _campaign_inputs(
     )
 
 
+def _partial_campaign_inputs(
+    repo: Path, progress: Mapping[str, Any], inventory: Mapping[str, Any]
+) -> CampaignInputs:
+    integrated = _at(repo, _study(inventory, "V4.6"), "manifest.json")
+    return CampaignInputs(
+        config_digest=canonical_digest(progress),
+        bank_digest=integrated["source_bank_digest"],
+        task_digest=integrated["task_bank_digest"],
+        campaign_id=_PARTIAL_CAMPAIGN_ID,
+    )
+
+
 def _report_sources(
     repo: Path,
     *,
     inventory: Mapping[str, Any],
     revision: str,
     execution_status: str = "ready_for_review",
+    include_population: bool = True,
 ) -> dict[str, Any]:
-    declarations = trade_space_source_declarations(repo, inventory)
+    if not include_population and execution_status != "incomplete_execution":
+        raise TradeSpaceCloseoutArtifactError(
+            "deterministic-only sources require incomplete execution status"
+        )
+    declarations = trade_space_source_declarations(
+        repo, inventory, include_population=include_population
+    )
     catalog = build_v4_8_claim_source_catalog(inventory, declarations, repo_root=repo)
-    population = _study(inventory, "V4.7")
-    refinement = _at(repo, population, "heldout_refinement.json")["payload"]
-    confirmation = _at(repo, population, "confirmation.json")["payload"]
+    verify_v4_8_claim_source_catalog(
+        catalog,
+        inventory=inventory,
+        declarations=declarations,
+        repo_root=repo,
+    )
+    if include_population:
+        population = _study(inventory, "V4.7")
+        refinement = _at(repo, population, "heldout_refinement.json")["payload"]
+        confirmation = _at(repo, population, "confirmation.json")["payload"]
+        refinement_rows = refinement["claim_sensitivity"]
+    else:
+        refinement = None
+        confirmation = None
+        refinement_rows = ()
     claims = build_trade_space_claim_ledger(
         inventory,
         catalog,
-        refinement_rows=refinement["claim_sensitivity"],
+        refinement_rows=refinement_rows,
         source_declarations=declarations,
     )
     verify_v4_8_claim_ledger(claims, inventory=inventory, source_catalog=catalog)
@@ -181,8 +316,12 @@ def _report_sources(
     rows = trade_space_report_rows(
         repo, inventory=inventory, catalog=catalog, claims=claims
     )
-    examples = trade_space_examples(
-        repo, inventory=inventory, comparisons=comparisons, summary_rows=rows
+    examples = (
+        trade_space_examples(
+            repo, inventory=inventory, comparisons=comparisons, summary_rows=rows
+        )
+        if include_population
+        else []
     )
     readout = build_trade_space_closeout_readout(
         rows,
@@ -403,6 +542,8 @@ def _write_packet(
     inventory: Mapping[str, Any],
     sources: Mapping[str, Any],
     scope: str,
+    package: str = _CAMPAIGN_ID,
+    package_status: str = "complete",
 ) -> dict[str, Any]:
     destination.mkdir()
     environment = _environment()
@@ -429,8 +570,8 @@ def _write_packet(
     )
     manifest = {
         "schema_version": _MANIFEST_SCHEMA,
-        "package_status": "complete",
-        "package": _CAMPAIGN_ID,
+        "package_status": package_status,
+        "package": package,
         "mission_id": mission["mission_id"],
         "registered_root": REGISTERED_CLOSEOUT_ROOT
         if scope == "canonical_review"
@@ -459,6 +600,8 @@ def _publish_packet(
     inventory: Mapping[str, Any],
     sources: Mapping[str, Any],
     scope: str,
+    package: str = _CAMPAIGN_ID,
+    package_status: str = "complete",
 ) -> dict[str, Any]:
     if (
         destination.parent.resolve(strict=True) != destination.parent
@@ -481,6 +624,8 @@ def _publish_packet(
             inventory=inventory,
             sources=sources,
             scope=scope,
+            package=package,
+            package_status=package_status,
         )
         if destination.exists() or destination.is_symlink():
             raise TradeSpaceCloseoutArtifactError(
@@ -529,6 +674,45 @@ def generate_trade_space_closeout(
         inventory=inventory,
         sources=sources,
         scope="canonical_review" if preview is None else "inspection_preview",
+    )
+
+
+def _clean_revision(repo: Path) -> str:
+    revision = _git(repo, "rev-parse", "HEAD").decode().strip()
+    status = _git(repo, "status", "--porcelain=v1", "--untracked-files=all").decode()
+    if status:
+        raise TradeSpaceCloseoutArtifactError(
+            "partial review requires a clean committed source"
+        )
+    return revision
+
+
+def generate_incomplete_trade_space_review(repo: Path, output: Path) -> dict[str, Any]:
+    """Build one disjoint deterministic review after terminal-incomplete V4.7."""
+    destination = _fresh_disjoint_output(repo, output)
+    mission, progress = read_trade_space_mission(repo)
+    revision = _clean_revision(repo)
+    records, inventory = _partial_inventory(repo, mission, progress, revision=revision)
+    inputs = _partial_campaign_inputs(repo, progress, inventory)
+    identity = ProductionIdentity(source_revision=revision, **asdict(inputs))
+    sources = _report_sources(
+        repo,
+        inventory=inventory,
+        revision=revision,
+        execution_status="incomplete_execution",
+        include_population=False,
+    )
+    return _publish_packet(
+        destination,
+        mission=mission,
+        progress=progress,
+        identity=identity,
+        records=records,
+        inventory=inventory,
+        sources=sources,
+        scope=_PARTIAL_SCOPE,
+        package=_PARTIAL_CAMPAIGN_ID,
+        package_status="incomplete_execution",
     )
 
 
@@ -656,6 +840,151 @@ def verify_trade_space_closeout(repo: Path) -> dict[str, Any]:
         "n_claims": len(sources["claims"]["claims"]),
         "n_cross_column_rows": len(sources["comparisons"]),
         "owner_review": "pending",
+    }
+
+
+def _existing_disjoint_review_root(repo: Path, root: Path) -> Path:
+    repository = repo.resolve(strict=True)
+    raw = Path(root).expanduser()
+    if not raw.is_absolute() or raw.is_symlink():
+        raise TradeSpaceCloseoutArtifactError(
+            "partial review root must be an absolute non-aliased directory"
+        )
+    resolved = raw.resolve(strict=True)
+    if raw != resolved or not resolved.is_dir():
+        raise TradeSpaceCloseoutArtifactError(
+            "partial review root must be an absolute non-aliased directory"
+        )
+    if (
+        resolved == repository
+        or repository in resolved.parents
+        or resolved in repository.parents
+    ):
+        raise TradeSpaceCloseoutArtifactError(
+            "partial review root must be disjoint from the repository"
+        )
+    return resolved
+
+
+def verify_incomplete_trade_space_review(repo: Path, root: Path) -> dict[str, Any]:
+    """Independently rebuild one disjoint terminal-incomplete review packet."""
+    retained_root = _existing_disjoint_review_root(repo, root)
+    manifest = read_population_json(retained_root / "manifest.json")
+    if (
+        set(manifest) != _MANIFEST_FIELDS
+        or manifest.get("schema_version") != _MANIFEST_SCHEMA
+        or manifest.get("package") != _PARTIAL_CAMPAIGN_ID
+        or manifest.get("registered_root") is not None
+        or manifest.get("scope") != _PARTIAL_SCOPE
+        or manifest.get("package_status") != "incomplete_execution"
+        or manifest.get("owner_review") != "pending"
+    ):
+        raise TradeSpaceCloseoutArtifactError(
+            "partial review manifest identity changed"
+        )
+    revision = str(manifest.get("source_git_revision"))
+    if _clean_revision(repo) != revision:
+        raise TradeSpaceCloseoutArtifactError("partial review source revision changed")
+    mission = read_population_json(retained_root / "mission_at_freeze.json")
+    progress = read_population_json(retained_root / "progress_at_freeze.json")
+    verification = read_population_json(retained_root / "verification_records.json")
+    if set(verification) != {"records"} or not isinstance(
+        verification["records"], list
+    ):
+        raise TradeSpaceCloseoutArtifactError(
+            "partial review verification records changed"
+        )
+    records = verification["records"]
+    inventory = read_population_json(retained_root / "evidence_inventory.json")
+    live_mission, live_progress = read_trade_space_mission(repo)
+    if (
+        mission != live_mission
+        or progress != live_progress
+        or manifest.get("mission_id") != mission.get("mission_id")
+    ):
+        raise TradeSpaceCloseoutArtifactError(
+            "partial review frozen mission or progress changed"
+        )
+    expected_records, expected_inventory = _partial_inventory(
+        repo, mission, progress, revision=revision
+    )
+    if records != expected_records or inventory != expected_inventory:
+        raise TradeSpaceCloseoutArtifactError(
+            "partial review evidence inventory changed"
+        )
+    inputs = _partial_campaign_inputs(repo, progress, inventory)
+    expected_identity = asdict(
+        ProductionIdentity(source_revision=revision, **asdict(inputs))
+    )
+    if (
+        manifest.get("production_identity") != expected_identity
+        or read_population_json(retained_root / "production_identity.json")
+        != expected_identity
+        or manifest.get("evidence_inventory_digest") != inventory["inventory_digest"]
+    ):
+        raise TradeSpaceCloseoutArtifactError(
+            "partial review production identity changed"
+        )
+    _verify_environment(retained_root, str(manifest.get("environment_digest")))
+    sources = _report_sources(
+        repo,
+        inventory=inventory,
+        revision=revision,
+        execution_status="incomplete_execution",
+        include_population=False,
+    )
+    actual = _file_inventory(
+        retained_root,
+        required=_PACKET_PATHS | trade_space_inspector_paths(sources["comparisons"]),
+        allow_manifest=True,
+    )
+    if (
+        manifest.get("n_files") != len(actual)
+        or manifest.get("files") != actual
+        or manifest.get("files_digest") != inventory_digest(actual)
+    ):
+        raise TradeSpaceCloseoutArtifactError(
+            "partial review inventoried bytes changed"
+        )
+    for filename, expected in (
+        ("claim_source_declarations.json", {"declarations": sources["declarations"]}),
+        ("claim_sources.json", sources["catalog"]),
+        ("claims.json", sources["claims"]),
+        ("readout.json", sources["readout"]),
+        ("joint_denominators.json", {"records": sources["joint_denominators"]}),
+    ):
+        if read_population_json(retained_root / filename) != expected:
+            raise TradeSpaceCloseoutArtifactError(
+                f"rebuilt partial review input changed: {filename}"
+            )
+    try:
+        with gzip.open(retained_root / "trade_space.jsonl.gz", "rt") as stream:
+            for line, expected in zip(stream, sources["comparisons"], strict=True):
+                if line != strict_json(expected, indent=None) + "\n":
+                    raise TradeSpaceCloseoutArtifactError(
+                        "stored partial cross-column rows changed"
+                    )
+    except (OSError, ValueError) as exc:
+        raise TradeSpaceCloseoutArtifactError(
+            "stored partial cross-column rows changed"
+        ) from exc
+    retained = {record["path"]: record for record in actual}
+    with tempfile.TemporaryDirectory(prefix="v4-8-partial-replay-") as directory:
+        scratch = Path(directory).resolve()
+        _render(scratch, inventory=inventory, sources=sources)
+        rendered = _RENDERED_PATHS | trade_space_inspector_paths(sources["comparisons"])
+        for entry in _file_inventory(scratch, required=rendered):
+            if entry != retained[entry["path"]]:
+                raise TradeSpaceCloseoutArtifactError(
+                    f"re-rendered partial review file differs: {entry['path']}"
+                )
+    return {
+        "status": "verified_incomplete_review",
+        "files_digest": manifest["files_digest"],
+        "source_git_revision": revision,
+        "n_claims": len(sources["claims"]["claims"]),
+        "n_cross_column_rows": len(sources["comparisons"]),
+        "ready_for_owner_review": False,
     }
 
 
