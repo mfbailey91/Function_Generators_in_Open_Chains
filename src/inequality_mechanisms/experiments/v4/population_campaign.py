@@ -8,7 +8,6 @@ import os
 import stat
 import time
 import uuid
-from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -30,7 +29,6 @@ from inequality_mechanisms.audits.v4_4_artifact import (
 from inequality_mechanisms.audits.v4_production_guard import sha256_file
 from inequality_mechanisms.experiments.v4.paired_population_matrix import (
     PopulationCell,
-    project_population_budget,
 )
 from inequality_mechanisms.experiments.v4.population_campaign_calibration import (
     compare_calibration_observations,
@@ -38,7 +36,6 @@ from inequality_mechanisms.experiments.v4.population_campaign_calibration import
     phase_calibration_observations,
 )
 from inequality_mechanisms.experiments.v4.population_campaign_design import (
-    ALL_COLUMNS,
     CAMPAIGN_ID,
     NUMERICAL_COLUMNS,
     PopulationPhase,
@@ -58,6 +55,10 @@ from inequality_mechanisms.experiments.v4.population_campaign_runtime import (
 from inequality_mechanisms.experiments.v4.population_phase_artifact import (
     PopulationPhaseProgress,
     _peak_rss_bytes,
+)
+from inequality_mechanisms.experiments.v4.population_resource_projection import (
+    ResourceProfile,
+    project_population_work,
 )
 from inequality_mechanisms.visualization.v4.paired_population import (
     plot_population_descriptors,
@@ -666,10 +667,11 @@ def _calibrate(
     campaign: PopulationCampaign,
     budget: _Budget,
     on_progress: Callable[[Mapping[str, Any]], None],
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    resource_profiles: Sequence[ResourceProfile],
+) -> dict[str, Any]:
     coarse, middle, _ = calibration_phases(campaign.design)
     identity = campaign.design_digest
-    executed = [
+    for phase in (coarse, middle):
         _execute_phase(
             campaign,
             phase,
@@ -677,8 +679,6 @@ def _calibrate(
             budget=budget,
             on_progress=on_progress,
         )
-        for phase in (coarse, middle)
-    ]
 
     def compare_coarse() -> dict[str, Any]:
         left = phase_calibration_observations(
@@ -704,14 +704,20 @@ def _calibrate(
     finer_report: dict[str, Any] = {}
     if finer_columns:
         fine = calibration_phases(campaign.design, finer_columns=finer_columns)[2]
-        executed.append(
-            _execute_phase(
-                campaign,
-                fine,
-                config_digest=identity,
-                budget=budget,
-                on_progress=on_progress,
+        # A genuinely new fine phase must have an applicable resource bound.
+        # Resuming a previously completed phase only verifies its retained data.
+        if not (campaign.phase_directory(fine) / _PHASE_MANIFEST).is_file():
+            _require_projection(
+                _record_projection(
+                    campaign, budget, "fine_calibration", (fine,), resource_profiles
+                )
             )
+        _execute_phase(
+            campaign,
+            fine,
+            config_digest=identity,
+            budget=budget,
+            on_progress=on_progress,
         )
 
         def compare_fine() -> dict[str, Any]:
@@ -741,7 +747,7 @@ def _calibrate(
             "stored numerical choice differs from calibration"
         )
     budget.checkpoint("calibration_reports_complete")
-    return choice, executed
+    return choice
 
 
 def _run_pilot_replay(
@@ -802,59 +808,52 @@ def _run_pilot_replay(
 def _design_projection(
     campaign: PopulationCampaign,
     budget: _Budget,
-    completed: Sequence[Mapping[str, Any]],
     remaining: Sequence[PopulationPhase],
+    *,
+    resource_profiles: Sequence[ResourceProfile] = (),
 ) -> dict[str, Any]:
-    counts: Counter[str] = Counter({name: 0 for name in ALL_COLUMNS})
-    for phase in remaining:
-        counts.update(phase.counts())
-    cpu_rates = {name: 0.0 for name in ALL_COLUMNS}
-    byte_rates = {name: 0.0 for name in ALL_COLUMNS}
-    peak_rss = 0
-    for manifest in completed:
-        usage = manifest["resources_by_column"]
-        peak_rss = max(peak_rss, int(manifest["resource_totals"]["peak_rss_bytes"]))
-        sample_bytes = sum(
-            int(pair["byte_count"]) for pair in manifest["completed_pairs"]
-        )
-        blob_bytes = sum(row["blob_byte_count"] for row in usage.values())
-        shared_bytes = max(0, sample_bytes - blob_bytes) / manifest["n_cells"]
-        for name, row in usage.items():
-            if row["n_cells"]:
-                n = row["n_cells"]
-                cpu_rates[name] = max(
-                    cpu_rates[name],
-                    (
-                        row["attempt_cpu_seconds"]
-                        + row["scientific_validation_cpu_seconds"]
-                    )
-                    / n,
-                )
-                byte_rates[name] = max(
-                    byte_rates[name], row["blob_byte_count"] / n + shared_bytes
-                )
-    if any(cpu_rates[name] <= 0.0 or byte_rates[name] <= 0.0 for name in ALL_COLUMNS):
-        raise PopulationCampaignError("resource projection lacks a measured column")
-    # Independent readback is a second budgeted pass over the complete matrix.
-    projected_cpu = {name: measure * 2.0 for name, measure in cpu_rates.items()}
-    projection = project_population_budget(
-        completed_cpu_seconds=budget.cpu_seconds,
-        completed_artifact_bytes=budget.artifact_bytes,
-        remaining_cells_by_column=counts,
-        cpu_seconds_per_cell=projected_cpu,
-        artifact_bytes_per_cell=byte_rates,
-        peak_work_unit_rss_bytes=peak_rss,
-        available_ram_bytes=campaign.ram_capacity_bytes,
-        max_workers=1,
+    execution_digest = population_digest(
+        {
+            "environment": dict(campaign.environment),
+            "source_revision": campaign.source_revision,
+            "design_digest": campaign.design_digest,
+        }
     )
-    return {
-        "schema_version": "v4.7.population_resource_projection.v1",
-        **projection,
-        "remaining_cells_by_column": dict(counts),
-        "cpu_seconds_per_cell": projected_cpu,
-        "artifact_bytes_per_cell": byte_rates,
-        "profile_method": "maximum_phase_mean_by_column_and_verification_pass",
-    }
+    return project_population_work(
+        remaining,
+        execution_digest=execution_digest,
+        profiles=resource_profiles,
+        spent_cpu_seconds=budget.cpu_seconds,
+        retained_bytes=budget.artifact_bytes,
+        spent_peak_rss_bytes=budget.peak_rss_bytes,
+        available_ram_bytes=campaign.ram_capacity_bytes,
+        workers=int(campaign.design["workers"]),
+    )
+
+
+def _record_projection(
+    campaign: PopulationCampaign,
+    budget: _Budget,
+    stage: str,
+    remaining: Sequence[PopulationPhase],
+    resource_profiles: Sequence[ResourceProfile],
+) -> dict[str, Any]:
+    # A resumed run must use its current ledger and never inherit an older decision.
+    return _write_report(
+        campaign,
+        f"{stage}_resource_projection_{budget.run_id}.json",
+        lambda: _design_projection(
+            campaign, budget, remaining, resource_profiles=resource_profiles
+        ),
+    )
+
+
+def _require_projection(projection: Mapping[str, Any]) -> None:
+    status = projection["resource_projection_status"]
+    if status != "within_envelope":
+        raise IncompletePopulationCampaign(
+            {"reason": f"resource_projection_{status}", "projection": projection}
+        )
 
 
 def _analyze_cohort(
@@ -1050,11 +1049,14 @@ def run_population_campaign(
     *,
     on_progress: Callable[[Mapping[str, Any]], None],
     stop_requested: Callable[[], bool],
+    resource_profiles: Sequence[ResourceProfile] = (),
 ) -> dict[str, Any]:
     """Advance only after exact calibration, resource, and production-freeze gates."""
     budget = _Budget(campaign, stop_requested=stop_requested)
     try:
-        return _run_population_campaign(campaign, budget, on_progress)
+        return _run_population_campaign(
+            campaign, budget, on_progress, resource_profiles
+        )
     finally:
         budget._release_resource_lock()
 
@@ -1063,9 +1065,10 @@ def _run_population_campaign(
     campaign: PopulationCampaign,
     budget: _Budget,
     on_progress: Callable[[Mapping[str, Any]], None],
+    resource_profiles: Sequence[ResourceProfile],
 ) -> dict[str, Any]:
     try:
-        choice, completed = _calibrate(campaign, budget, on_progress)
+        choice = _calibrate(campaign, budget, on_progress, resource_profiles)
         if choice["status"] != "selected":
             raise IncompletePopulationCampaign(
                 {"reason": "population_resolution_limited", "numerical_choice": choice}
@@ -1075,28 +1078,18 @@ def _run_population_campaign(
             campaign.design, choice
         )
         replay = replace(pilot, phase_id="pilot_interrupted_replay")
-        _write_report(
+        _record_projection(
             campaign,
-            "calibration_resource_projection.json",
-            lambda: _design_projection(
-                campaign,
-                budget,
-                completed,
-                (pilot, replay, production, heldout, refinement),
-            ),
+            budget,
+            "calibration",
+            (pilot, replay, production, heldout, refinement),
+            resource_profiles,
         )
-        pilot_budget = _write_report(
-            campaign,
-            "pilot_replay_resource_projection.json",
-            lambda: _design_projection(campaign, budget, completed, (pilot, replay)),
-        )
-        if pilot_budget["resource_projection_status"] != "within_envelope":
-            raise IncompletePopulationCampaign(
-                {
-                    "reason": "resource_projection_exceeds_envelope",
-                    "projection": pilot_budget,
-                }
+        _require_projection(
+            _record_projection(
+                campaign, budget, "pilot_replay", (pilot, replay), resource_profiles
             )
+        )
         run = _execute_phase(
             campaign,
             pilot,
@@ -1130,23 +1123,15 @@ def _run_population_campaign(
                 "retained_interruption_records": resumed["remaining_checkpoints"],
             },
         )
-        projection = _write_report(
-            campaign,
-            "pilot_resource_projection.json",
-            lambda: _design_projection(
+        _require_projection(
+            _record_projection(
                 campaign,
                 budget,
-                (*completed, run, resumed),
+                "pilot",
                 (production, heldout, refinement),
-            ),
-        )
-        if projection["resource_projection_status"] != "within_envelope":
-            raise IncompletePopulationCampaign(
-                {
-                    "reason": "resource_projection_exceeds_envelope",
-                    "projection": projection,
-                }
+                resource_profiles,
             )
+        )
         _execute_phase(
             campaign,
             production,
