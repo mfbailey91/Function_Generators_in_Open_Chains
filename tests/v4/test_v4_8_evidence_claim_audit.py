@@ -776,7 +776,7 @@ def test_mutated_manifest_bytes_and_verification_checkpoint_fail(
 ) -> None:
     source_path = (
         campaign["repo"]
-        / "results/v4_review/v4_7_paired_population/production_analysis.json"
+        / "results/v4_review/v4_7_paired_population_corrective/production_analysis.json"
     )
     source_path.write_text(source_path.read_text() + " ", encoding="utf-8")
     with pytest.raises(V4_8EvidenceClaimAuditError, match="digest|changes"):
@@ -983,7 +983,7 @@ def test_verification_commit_and_population_wrapper_identity_fail_closed(
 
     wrapper_path = (
         campaign["repo"]
-        / "results/v4_review/v4_7_paired_population/production_analysis.json"
+        / "results/v4_review/v4_7_paired_population_corrective/production_analysis.json"
     )
     wrapper = json.loads(wrapper_path.read_text())
     wrapper["payload"]["estimands"][0]["status"] = "coverage_limited"

@@ -136,7 +136,7 @@ _REGISTERED_CAMPAIGNS: dict[str, RegisteredCampaign] = {
     "v4.7-population": RegisteredCampaign(
         "v4.7-population",
         "V4.7",
-        "results/v4_review/v4_7_paired_population",
+        "results/v4_review/v4_7_paired_population_corrective",
         "scripts/generate_v4_7_paired_population.py",
         ("--resume",),
         ("--verify",),

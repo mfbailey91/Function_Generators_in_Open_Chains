@@ -128,7 +128,7 @@ _PREREQUISITE_PROFILES = (
     ),
     EvidenceProfile(
         "V4.7",
-        "results/v4_review/v4_7_paired_population",
+        "results/v4_review/v4_7_paired_population_corrective",
         "population_confirmation",
         "paired_population_and_confirmation",
         "population_confirmation",
