@@ -1664,6 +1664,7 @@ def _iter_validated_pair_shard(
     limits: PopulationPhaseLimits,
     validate: Callable[[PopulationCell, Mapping[str, Any], Mapping[str, bytes]], None],
     progress_tick: Callable[[], None] | None = None,
+    prior_attempt_cpu_seconds: float = 0.0,
 ) -> Generator[
     tuple[PopulationCell, Mapping[str, Any], Mapping[str, bytes]],
     None,
@@ -1715,6 +1716,7 @@ def _iter_validated_pair_shard(
     scientific = hashlib.sha256()
     resources_by_column: dict[str, dict[str, float | int]] = {}
     n_attempts = 0
+    ledger_cpu_seconds = prior_attempt_cpu_seconds
 
     stream = path.open("rb")
     if _zip_fingerprint(os.fstat(stream.fileno())) != inventory.fingerprint:
@@ -1797,7 +1799,7 @@ def _iter_validated_pair_shard(
                     or any(result.get(key) != value for key, value in expected.items())
                 ):
                     raise PopulationPhaseError("pair attempt result changed")
-                _attempt_cpu_seconds(result)
+                ledger_cpu_seconds += _attempt_cpu_seconds(result)
                 results[attempt] = {**result, "event_id": event_id}
                 n_attempts += 1
             if not 1 <= len(results) <= 2 or set(results) != set(range(len(results))):
@@ -1933,6 +1935,7 @@ def _iter_validated_pair_shard(
         return {
             "n_cells": len(cells),
             "n_attempts": n_attempts,
+            "ledger_cpu_seconds": ledger_cpu_seconds,
             "scientific_digest": scientific.hexdigest(),
             "resources_by_column": resources_by_column,
         }
@@ -2168,6 +2171,7 @@ def _verify_completed_phase_inventory(
     if sha256_file(matrix) != identity_payload.get("matrix_sha256"):
         raise PopulationPhaseError("completed phase matrix bytes changed")
     semantic = hashlib.sha256()
+    column_order: dict[str, None] = {}
     count = 0
     for count, (expected, stored) in enumerate(
         itertools.zip_longest(cells, _iter_matrix(matrix)), start=1
@@ -2181,6 +2185,7 @@ def _verify_completed_phase_inventory(
         _validate_cell(expected, identity)
         if expected != stored:
             raise PopulationPhaseError("completed phase cell ordering changed")
+        column_order.setdefault(stored.column_id, None)
         record = {
             "schema_version": PHASE_MATRIX_SCHEMA,
             "cell_id": stored.cell_id,
@@ -2285,6 +2290,19 @@ def _verify_completed_phase_inventory(
         "scientific_digest"
     ) != _sha256_json(scientific_pairs):
         raise PopulationPhaseError("completed phase totals changed")
+    ledger = _bounded_json(root / _LEDGER_NAME)
+    _validate_ledger(ledger, identity_payload)
+    if (
+        ledger["next_cell_index"] != count
+        or ledger["current_attempts"] != 0
+        or ledger["n_attempts"] != total_attempts
+        or ledger["completed_pairs"] != completed
+        or ledger["remaining_checkpoints"] != manifest.get("remaining_checkpoints")
+        or manifest.get("resume_ledger_status") != "superseded_by_atomic_phase_manifest"
+    ):
+        raise PopulationPhaseError("completed phase ledger changed")
+    if set(resources) != set(column_order):
+        raise PopulationPhaseError("completed phase resource columns changed")
     totals = manifest.get("resource_totals")
     total_fields = {
         "attempt_cpu_seconds",
@@ -2297,23 +2315,34 @@ def _verify_completed_phase_inventory(
         "max_cpu_seconds",
         "remaining_cpu_seconds",
     }
-    attempt_cpu = sum(float(row["attempt_cpu_seconds"]) for row in resources.values())
+    # Resource columns were added in matrix order before JSON sorted their keys.
+    attempt_cpu = sum(
+        float(resources[column]["attempt_cpu_seconds"]) for column in column_order
+    )
     validation_cpu = sum(
-        float(row["scientific_validation_cpu_seconds"]) for row in resources.values()
+        float(resources[column]["scientific_validation_cpu_seconds"])
+        for column in column_order
     )
     blob_bytes = sum(int(row["blob_byte_count"]) for row in resources.values())
+    ledger_cpu = float(ledger["cpu_seconds"])
+    # The ledger adds nonnegative durations in attempt order. Each accumulation
+    # has at most total_attempts additions, each within half an ULP of the
+    # larger sum. The streaming reader also replays the ledger order exactly.
+    grouping_roundoff = total_attempts * math.ulp(max(attempt_cpu, ledger_cpu))
     if (
         not isinstance(totals, Mapping)
         or set(totals) != total_fields
         or totals.get("attempt_cpu_seconds") != attempt_cpu
         or totals.get("scientific_validation_cpu_seconds") != validation_cpu
         or totals.get("blob_byte_count") != blob_bytes
-        or totals.get("full_phase_ledger_cpu_seconds") != attempt_cpu
+        or totals.get("full_phase_ledger_cpu_seconds") != ledger_cpu
+        or abs(attempt_cpu - ledger_cpu) > grouping_roundoff
         or totals.get("max_cpu_seconds") != limits.max_cpu_seconds
         or totals.get("remaining_cpu_seconds")
-        != max(0.0, limits.max_cpu_seconds - attempt_cpu - validation_cpu)
+        != max(0.0, limits.max_cpu_seconds - ledger_cpu - validation_cpu)
         or type(totals.get("peak_rss_bytes")) is not int
         or int(totals["peak_rss_bytes"]) <= 0
+        or int(totals["peak_rss_bytes"]) < int(ledger["peak_rss_bytes"])
         or int(totals["peak_rss_bytes"]) > limits.max_rss_bytes
         or type(totals.get("artifact_bytes_before_manifest")) is not int
         or int(totals["artifact_bytes_before_manifest"]) < 0
@@ -2369,6 +2398,7 @@ def iter_population_phase_outcomes(
     )
 
     total_attempts = 0
+    ledger_cpu_seconds = 0.0
     scientific_pairs: list[dict[str, str]] = []
     blocks = _iter_pair_cell_blocks(matrix, descriptors)
     for (descriptor, pair_cells), completion in zip(blocks, completed, strict=True):
@@ -2390,6 +2420,7 @@ def iter_population_phase_outcomes(
             cells=pair_cells,
             limits=limits,
             validate=validate,
+            prior_attempt_cpu_seconds=ledger_cpu_seconds,
         )
         while True:
             try:
@@ -2421,15 +2452,19 @@ def iter_population_phase_outcomes(
             ):
                 raise PopulationPhaseError("completed pair resources changed")
         total_attempts += int(stats["n_attempts"])
+        ledger_cpu_seconds = float(stats["ledger_cpu_seconds"])
         scientific_pairs.append(
             {
                 "pair_id": descriptor.pair_id,
                 "scientific_digest": str(stats["scientific_digest"]),
             }
         )
-    if manifest.get("n_attempts") != total_attempts or manifest.get(
-        "scientific_digest"
-    ) != _sha256_json(scientific_pairs):
+    if (
+        manifest.get("n_attempts") != total_attempts
+        or manifest.get("scientific_digest") != _sha256_json(scientific_pairs)
+        or manifest["resource_totals"]["full_phase_ledger_cpu_seconds"]
+        != ledger_cpu_seconds
+    ):
         raise PopulationPhaseError("completed phase totals changed")
 
 

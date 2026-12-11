@@ -19,6 +19,7 @@ from inequality_mechanisms.audits.v4_4_artifact import inventory_digest
 from inequality_mechanisms.audits.v4_6_integrated_application_artifact import (
     verify_integrated_policy_numerics,
 )
+from inequality_mechanisms.audits.v4_production_guard import sha256_file
 from inequality_mechanisms.experiments.v4.integrated_motion import (
     CommonQDomain,
     IntegratedMotionTask,
@@ -34,6 +35,7 @@ from inequality_mechanisms.experiments.v4.population_campaign import (
     _INTERRUPT_AFTER_EMISSIONS,
     _PILOT_INTERRUPTION_REPORT,
     _tree_inventory,
+    read_population_resource_history,
     verify_completed_population_resources,
 )
 from inequality_mechanisms.experiments.v4.population_campaign_calibration import (
@@ -204,9 +206,9 @@ class _PhaseReadback:
         )
 
 
-def _audit_calibration(
+def _replay_adjacent_calibration(
     campaign: PopulationCampaign, reader: _PhaseReadback
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], dict[str, list[PopulationCalibrationObservation]]]:
     coarse, middle, _ = calibration_phases(campaign.design)
     identity = campaign.design_digest
     left = reader.observations(
@@ -216,6 +218,53 @@ def _audit_calibration(
         middle, config_digest=identity, columns=NUMERICAL_COLUMNS
     )
     adjacent = compare_calibration_observations(left, right, columns=NUMERICAL_COLUMNS)
+    return adjacent, right
+
+
+def verify_v4_7_calibration_prefix(campaign: PopulationCampaign) -> dict[str, Any]:
+    """Replay the sealed coarse and middle rungs without writing campaign bytes."""
+    started = time.process_time()
+    history = read_population_resource_history(
+        campaign, require_completion_boundary=False
+    )
+    if history.active_run_id is not None or history.terminal_state != "settled":
+        raise PopulationCampaignAuditError("calibration prefix needs a settled run")
+    phases = [
+        campaign.phase_directory(phase)
+        for phase in calibration_phases(campaign.design)[:2]
+    ]
+    manifests = {
+        root.name: sha256_file(root / "phase_manifest.json") for root in phases
+    }
+    reader = _PhaseReadback(campaign)
+    adjacent, _ = _replay_adjacent_calibration(campaign, reader)
+    if manifests != {
+        root.name: sha256_file(root / "phase_manifest.json") for root in phases
+    } or history != read_population_resource_history(
+        campaign, require_completion_boundary=False
+    ):
+        raise PopulationCampaignAuditError("calibration prefix changed during replay")
+    return {
+        "schema_version": "v4.7.population_calibration_prefix_verification.v1",
+        "generation_source_revision": campaign.source_revision,
+        "design_digest": campaign.design_digest,
+        "phase_manifest_sha256": manifests,
+        "comparison_sha256": population_digest(adjacent),
+        "coarse_to_middle": adjacent,
+        "required_fine_columns": list(
+            fine_calibration_columns(campaign.design, adjacent)
+        ),
+        "n_deep_replayed": reader.deep_replayed,
+        "settled_campaign_cpu_seconds": history.total_cpu_seconds,
+        "prefix_verification_cpu_seconds": time.process_time() - started,
+    }
+
+
+def _audit_calibration(
+    campaign: PopulationCampaign, reader: _PhaseReadback
+) -> dict[str, Any]:
+    identity = campaign.design_digest
+    adjacent, right = _replay_adjacent_calibration(campaign, reader)
     if _report(campaign, "calibration_coarse_to_middle.json") != adjacent:
         raise PopulationCampaignAuditError(
             "coarse comparison differs from full phase replay"

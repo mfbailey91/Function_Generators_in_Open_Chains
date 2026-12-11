@@ -11,6 +11,7 @@ from typing import Any
 
 from inequality_mechanisms.audits.v4_4_artifact import strict_json
 from inequality_mechanisms.audits.v4_7_population_campaign import (
+    verify_v4_7_calibration_prefix,
     verify_v4_7_population_campaign,
 )
 from inequality_mechanisms.audits.v4_artifact_guard import CANONICAL_REPO_ROOT
@@ -29,6 +30,11 @@ def main() -> int:
     mode.add_argument("--generate", action="store_true")
     mode.add_argument("--resume", action="store_true")
     mode.add_argument("--verify", action="store_true")
+    mode.add_argument(
+        "--verify-calibration",
+        action="store_true",
+        help="replay the sealed coarse-to-middle comparison from a settled campaign",
+    )
     parser.add_argument(
         "--geometry-cpu-seconds",
         type=float,
@@ -41,8 +47,11 @@ def main() -> int:
         CANONICAL_REPO_ROOT,
         resume=args.resume,
         geometry_cpu_seconds=args.geometry_cpu_seconds,
-        read_only=args.verify,
+        read_only=args.verify or args.verify_calibration,
     )
+    if args.verify_calibration:
+        print(strict_json(verify_v4_7_calibration_prefix(campaign)), flush=True)
+        return 0
     if args.verify:
         print(strict_json(verify_v4_7_population_campaign(campaign)), flush=True)
         return 0

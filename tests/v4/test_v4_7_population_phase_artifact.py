@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import tracemalloc
 import zipfile
@@ -138,6 +139,67 @@ def _manifest(root: Path) -> dict[str, Any]:
     value = json.loads((root / "phase_manifest.json").read_text())
     assert isinstance(value, dict)
     return value
+
+
+def test_phase_replays_cpu_charges_in_attempt_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "phase"
+    cells = _cells()
+    ticks = iter((0.01, 0.3, 0.1, 0.2))
+    clock = 0.0
+
+    def evaluate(cell: PopulationCell) -> PopulationCellEmission:
+        nonlocal clock
+        clock += next(ticks)
+        return _emission(cell)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(population_phase_artifact.time, "process_time", lambda: clock)
+        result = run_population_phase(
+            root,
+            identity=_identity(),
+            cells=cells,
+            evaluate=evaluate,
+            validate=_validate,
+            limits=_limits(),
+        )
+    assert result["status"] == "complete"
+    manifest = verify_population_phase_inventory(
+        root, identity=_identity(), cells=cells, limits=_limits()
+    )
+    totals = manifest["resource_totals"]
+    assert totals["full_phase_ledger_cpu_seconds"] == clock
+    assert totals["attempt_cpu_seconds"] != clock
+
+    def replay() -> list[Any]:
+        return list(
+            iter_population_phase_outcomes(
+                root,
+                identity=_identity(),
+                cells=cells,
+                limits=_limits(),
+                validate=_validate,
+            )
+        )
+
+    assert [cell for cell, _, _ in replay()] == list(cells)
+
+    ledger_path = root / "phase_ledger.json"
+    ledger_data = ledger_path.read_text()
+    forged = math.nextafter(clock, math.inf)
+    assert len(repr(forged)) == len(repr(clock))
+    ledger_path.write_text(ledger_data.replace(repr(clock), repr(forged)))
+    totals["full_phase_ledger_cpu_seconds"] = forged
+    totals["remaining_cpu_seconds"] = max(
+        0.0,
+        _limits().max_cpu_seconds
+        - forged
+        - totals["scientific_validation_cpu_seconds"],
+    )
+    (root / "phase_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    with pytest.raises(PopulationPhaseError, match="phase totals changed"):
+        replay()
 
 
 def test_phase_completes_manifest_last_and_reader_replays_exact_order(
