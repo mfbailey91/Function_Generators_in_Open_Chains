@@ -1572,3 +1572,44 @@ all 221 tests in 350.71 seconds. Exact host-local outputs are
 - The coarse/middle inventory, preliminary projection and published
   transport checks are in `verification/v4_7_calibration_prefix/`.
   The separate `--verify-calibration` replay remains active.
+
+## V4.7 adjacent replay and resource disposition — 2026-12-11 03:34 PST
+
+- The read-only adjacent comparison from committed verifier
+  `a358f2adcf818e2c3e872af9d1632178c96aa909` exited 0 at 03:33:56.
+  It authenticated the two unchanged phase manifests, replayed all
+  39,936 archived coarse/middle outcomes, and independently replayed
+  312 selected live-geometry cells. The comparison digest is
+  `0aaaf961698acd59f8bc84a39564b7bd1b18a3c88f976b8d9e2a8fa96c9b3744`.
+  The raw comparison, exact external process measurement, numerical
+  disposition, and fine-cell inventory are retained at
+  `verification/v4_7_calibration_prefix/`.
+- Tracking passed on 2,899 of 2,899 regular common successes among
+  3,072 attempts. All 173 domain exits remained stable. Planning passed
+  the per-row relative cost tolerance in 4,680 of 6,144 eligible rows
+  (76.171875%, against 95% required). The maximum relative change was
+  12.148031287%. Of 9,216 flow attempts, all 300 regular common
+  successes met endpoint/RMS tolerances. The regular span-matched
+  gearbox on neutral task 025 under U-Euclidean flow changed from
+  stalled to timeout, so flow fails the status-stability gate.
+- The unchanged selection rule requests a fine comparison for planning
+  and flow. Its exact missing inventory has 6,144 planning and 9,216 flow
+  cells on the eight frozen calibration pairs. The replay consumed
+  6,178.865128 CPU seconds by external process accounting. This brings
+  observed cumulative CPU to 56,607.685608 and leaves 29,792.314392.
+  The existing projection using the measured rungs reserves verification
+  and estimates 120,794.605474 total CPU seconds for the fine comparison.
+  It exceeds the 86,400-second cap. The 7,042,480,992-byte and
+  502,120,448-byte RSS projections fit their respective ceilings.
+- V4.7 is `incomplete_execution`. The fine rung did not run and
+  production numerics were not selected. The preliminary pilot/replay
+  projection independently exceeds both accepted CPU and storage limits.
+  The 43,008-cell pilot, its 43,008-cell controlled replay, 344,064
+  production cells, 86,016 heldout cells, and 18,432 heldout refinement
+  cells remain unexecuted. The actual stopped root, replay and projection
+  retain separate identities. The error repair did not reopen or
+  rehash the generated campaign.
+- The runbook permits an independent partial V4.8 review. Continue with
+  the deterministic V4.4–V4.6 results, accepted U/Q/X interpretation,
+  exact reproducibility records, and the open population/confirmation
+  gates. Scientific completion and owner review remain pending.

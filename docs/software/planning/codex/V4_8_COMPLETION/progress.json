@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "mission_id": "v4_8_completion_2026_12_08",
-  "mission_state": "in_progress",
-  "current_stage": "V4.7",
+  "mission_state": "incomplete_execution",
+  "current_stage": "V4.8",
   "owner_review": "pending",
   "last_source_commit": "a358f2adcf818e2c3e872af9d1632178c96aa909",
   "stages": {
@@ -200,7 +200,7 @@
       "blockers": []
     },
     "V4.7": {
-      "state": "in_progress",
+      "state": "incomplete_execution",
       "completed_work_packages": [
         "V4-700",
         "V4-701"
@@ -238,16 +238,21 @@
           "log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md"
         }
       ],
-      "blockers": []
+      "blockers": [
+        "Planning and flow require 15,360 fine-rung cells. The frozen resource projection including verification is 120,794.605474 CPU seconds against the 86,400-second ceiling. Fine calibration was not executed.",
+        "The preliminary pilot plus mandatory replay projection exceeds both the CPU and storage ceilings. Pilot, production, heldout confirmation, and heldout refinement were not run."
+      ]
     },
     "V4.8": {
-      "state": "not_started",
+      "state": "in_progress",
       "completed_work_packages": [],
       "evidence": [],
       "gate_records": [],
-      "blockers": []
+      "blockers": [
+        "Canonical closeout requires verified V4.7 population and confirmation evidence. An independently verified deterministic-only partial review is in progress."
+      ]
     }
   },
-  "next_action": "Monitor read-only V4.7 calibration replay session 23073 at /tmp/v48_v47_corrective_adjacent_readback.*. Keep the sealed root immutable. Use the measured comparison to determine requested fine columns, and account for replay CPU in the remaining envelope. The authenticated calibration prefix is published separately in results/v4_review/v4_7_calibration_prefix_transport. No pilot, production, heldout, or refinement outcome exists.",
-  "last_checkpoint": "At 2026-12-11 02:24 PST, all 105 archive parts were published and verified against the complete 4,401,684,480-byte transport digest. The original 28-file corrective calibration prefix remains intact locally. The read-only numerical comparison is active. The preliminary projection from the two sealed manifests exceeds the inherited CPU and disk ceilings."
+  "next_action": "Prepare the V4.8 disjoint partial-review packet using authenticated V4.4\u2013V4.6 data. Retain V4.7 calibration as diagnostic evidence, the missing fine-cell inventory, and the open population and confirmation gates. Verify the packet and actual inspector, rerun committed regressions and frozen locks, and open a draft PR.",
+  "last_checkpoint": "At 2026-12-11 03:33:56 PST the sealed V4.7 adjacent comparison replay exited 0 after 39,936 retained calibration cells and 312 direct geometry checks. Tracking passed. Planning and flow need the fine rung, which projects beyond the inherited CPU ceiling. V4.7 is incomplete. Its exact comparison and unexecuted fine-cell inventory are retained. V4.8 partial review proceeds."
 }
