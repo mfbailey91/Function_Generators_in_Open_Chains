@@ -470,9 +470,10 @@ def _verify_full_rank_ray(
     # det(J). Speed rounding acts on the peak numerator separately.
     determinant_scale = abs(a * d) + abs(b * c)
     numerator_scale = max(sum(map(abs, first_terms)), sum(map(abs, second_terms)))
-    roundoff = SOLVE_ROUNDOFF * (
-        determinant_scale + exact_speed * numerator_scale
-    ) + Fraction(math.ulp(speed)) * peak_numerator
+    roundoff = (
+        SOLVE_ROUNDOFF * (determinant_scale + exact_speed * numerator_scale)
+        + Fraction(math.ulp(speed)) * peak_numerator
+    )
     if discrepancy <= roundoff:
         transport_limit = (
             NEAR_SINGULAR_RAY_TOLERANCE if near_singular else RAY_BOUNDARY_TOLERANCE
@@ -526,7 +527,8 @@ def _verify_requested_solve(
     c, d = matrix[other]
     elimination = c * b / a
     trailing_scale = (
-        abs(c * u) + (abs(elimination) + abs(d - elimination)) * abs(v)
+        abs(c * u)
+        + (abs(elimination) + abs(d - elimination)) * abs(v)
         + abs(target[other])
     )
     if (
