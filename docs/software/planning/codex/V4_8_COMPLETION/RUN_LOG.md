@@ -1613,3 +1613,81 @@ all 221 tests in 350.71 seconds. Exact host-local outputs are
   the deterministic V4.4–V4.6 results, accepted U/Q/X interpretation,
   exact reproducibility records, and the open population/confirmation
   gates. Scientific completion and owner review remain pending.
+
+## V4.8 deterministic partial review — 2026-12-11
+
+- Prepared the reporting source on the mission branch in the attached
+  clean review worktree. The original registered V4.7 raw archives
+  remain in their original directory, with exact Git custody and a
+  published lossless transport. The V4.7 population dispositions and
+  numerical gates stayed frozen for the review assembly.
+- Authentic V4.6 source replay exposed a directional transport
+  mismatch in the V4.8 join. The force result retains the frozen input
+  direction, while the velocity result stores its normalized form.
+  The repair checks force against the frozen input and velocity against
+  the established normalization, with tests for incorrect directions
+  and task IDs. It authenticated all seven predecessor receipts.
+- The first actual disjoint packet attempt from `0700e471` exited 1
+  before publication when the plot validator required bitwise equality
+  of all arm Q witnesses. Exact stderr SHA-256 was
+  `66e051d132680af2c3ef096770cfdb54dc65b7676d8730ae2934e1802eb5dc12`.
+  The measured maximum Q/X differences from the shared-Q identity were
+  `1.3900015e-10` and `2.8486187e-10`. The revised validator uses the
+  inherited `1e-9` physical check with exact shared direction and
+  retains each original arm witness. The subsequent packet from
+  `ea26c34c` generated and independently verified.
+- The first real browser review exposed horizontal page overflow, a
+  standalone text encoding defect, silent fallback on an invalid
+  explicit record link, and an ambiguous scope label for the displayed
+  deterministic counts. The next source `23821f45` repaired those four
+  findings. The second packet generated and independently verified and
+  its browser check confirmed keyboard-selected records from both
+  banks, explicit typed gaps, and a recoverable invalid-link error.
+  The browser still showed a plot title overlapping a long rotated
+  axis label. The final figure fix separated title, axis and caption
+  bands and used shorter physical labels. The six comparison scales,
+  units, directions, denominators, and 39,168 numeric records were
+  checked against the prior exact export.
+- An initial test run in the new worktree hit three inherited lint
+  checks with unwritable default cache paths. All three passed with
+  explicit external Ruff and mypy caches. That superseded full run
+  and the next otherwise clean partial run were stopped with exit 143.
+  The subsequent full repository run on `23821f45` passed all 2,262
+  collected cases. The final figure source also has its own exact
+  full repository run. Binding teardown diagnostics and the inherited
+  legacy plot warning were retained in the test logs.
+- Final generating source `8bab6b2f5c0a543550dae9c1de5f8e999d466e0f`
+  was committed and published before disjoint generation. Generation and
+  independent `--verify-partial` both exited 0. Verification ended
+  at 04:52:36 PST on December 11. It authenticated 405 inventoried
+  files, 6,528 joined arm/task records, and 27 deterministic claims,
+  with files digest
+  `7e60bb142e6b5afd7bc583216bd949aa0935c0c6cd3755aa9fbd35775349ff9a`.
+  The explicit partial status keeps population and heldout gates open.
+- The actual browser recheck at 1280 × 720 loaded six paired figures
+  and both overview plots. The three revised figures displayed their
+  titles, unit labels, legends, and denominators without the observed
+  collisions. The overview and selected inspector tables fit their
+  viewport. Keyboard activation loaded neutral and application records.
+  The selected application gearbox preserved two flow timeout gaps.
+  An invalid fragment remained visible with an empty selection, and
+  keyboard submission recovered a valid record. The three browser
+  receipts preserve the sequence of discoveries and repairs.
+- The exact generating source passed 74 focused tests, Ruff, formatting,
+  and strict mypy. The full repository regression executed 2,262
+  collected test cases in six disjoint file shards, all exit 0 with
+  zero failures, errors, or skips. The final source check authenticated
+  all 16 inherited locks. The bounded deterministic U/Q/X validation
+  independently reproduced three arms at one retained witness with
+  files digest
+  `9d1d68f7c6786dc0477103ea39ce5132cd055818e68cf50f7d1f158859cd18e8`.
+- The review entry is
+  `docs/software/architecture/notes/V4_8_COMPLETION_REVIEW.md`.
+  Retained roots are `results/v4_review/v4_8_incomplete_review` and
+  `results/v4_review/v4_8_bounded_validation`. The partial review
+  verification receipt and actual run summaries are under
+  `verification/`. The mission state is `incomplete_execution`
+  and owner review is pending.
+- Matplotlib's generated SVG path whitespace is part of the verified
+  files. The authored files passed Git whitespace checks and the
+  packet retains the complete SVG bytes.

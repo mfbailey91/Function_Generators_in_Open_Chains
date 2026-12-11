@@ -4,7 +4,7 @@
   "mission_state": "incomplete_execution",
   "current_stage": "V4.8",
   "owner_review": "pending",
-  "last_source_commit": "a358f2adcf818e2c3e872af9d1632178c96aa909",
+  "last_source_commit": "8bab6b2f5c0a543550dae9c1de5f8e999d466e0f",
   "stages": {
     "V4.4": {
       "state": "internally_complete",
@@ -244,15 +244,42 @@
       ]
     },
     "V4.8": {
-      "state": "in_progress",
+      "state": "incomplete_execution",
       "completed_work_packages": [],
       "evidence": [],
-      "gate_records": [],
+      "gate_records": [
+        {
+          "command": "python scripts/check_v4_8_quality.py",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_8_review_checks/quality.log"
+        },
+        {
+          "command": "All collected pytest node IDs across six disjoint file shards",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_8_review_checks/full_regression.json"
+        },
+        {
+          "command": "python scripts/reproduce_v4_8.py verify-validation --root <disjoint validation>",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_8_incomplete_review.json"
+        },
+        {
+          "command": "python scripts/generate_v4_8_trade_space_closeout.py --verify-partial --output <disjoint packet>",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_8_incomplete_review.json"
+        },
+        {
+          "command": "Observed browser review of the partial packet",
+          "exit_code": 0,
+          "log": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_8_review_checks/browser_final.json"
+        }
+      ],
       "blockers": [
-        "Canonical closeout requires verified V4.7 population and confirmation evidence. An independently verified deterministic-only partial review is in progress."
+        "The V4.7 fine rung exceeds the inherited CPU projection ceiling. Production and independent heldout confirmation remain unexecuted.",
+        "The staged V4.8 partial review covers authenticated deterministic evidence. Canonical scientific closeout depends on completed V4.7 evidence."
       ]
     }
   },
-  "next_action": "Prepare the V4.8 disjoint partial-review packet using authenticated V4.4\u2013V4.6 data. Retain V4.7 calibration as diagnostic evidence, the missing fine-cell inventory, and the open population and confirmation gates. Verify the packet and actual inspector, rerun committed regressions and frozen locks, and open a draft PR.",
-  "last_checkpoint": "At 2026-12-11 03:33:56 PST the sealed V4.7 adjacent comparison replay exited 0 after 39,936 retained calibration cells and 312 direct geometry checks. Tracking passed. Planning and flow need the fine rung, which projects beyond the inherited CPU ceiling. V4.7 is incomplete. Its exact comparison and unexecuted fine-cell inventory are retained. V4.8 partial review proceeds."
+  "next_action": "Review the deterministic and calibration evidence in V4_8_COMPLETION_REVIEW.md and the partial packet. V4.7 fine calibration, pilot and replay, production, heldout confirmation, and refinement remain open under the inherited envelope. Canonical V4.8 readiness depends on those gates. Owner review is pending.",
+  "last_checkpoint": "Verified the V4.8 partial review from source 8bab6b2f5c0a543550dae9c1de5f8e999d466e0f across 6,528 joined arm/task rows, 27 deterministic claims, and 405 files. Bounded replay, actual browser review and 2,262 committed-source tests passed."
 }
