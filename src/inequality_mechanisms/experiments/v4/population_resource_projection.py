@@ -26,7 +26,7 @@ from inequality_mechanisms.experiments.v4.population_campaign_design import (
 from inequality_mechanisms.experiments.v4.potential_flow_contract import HORIZON
 
 SCHEMA = "v4.7.population_resource_projection.v2"
-REPRESENTATION = "population_phase_v1_content_addressed_gzip"
+REPRESENTATION = "population_phase_v1_pair_zip_and_lossless_trajectory_blobs"
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,11 +51,13 @@ def resource_work(
     cohort: str,
     level: PopulationLevel,
     execution_digest: str,
+    representation: str = REPRESENTATION,
 ) -> ResourceWork:
     if (
         (column, policy) not in REQUIRED_POLICY_CELLS
         or not execution_digest
         or not cohort
+        or not representation
     ):
         raise PopulationMatrixError("invalid resource work identity")
     parameters: dict[str, tuple[tuple[str, int | float], ...]] = {
@@ -68,7 +70,9 @@ def resource_work(
         # The frozen static unit-direction calculation has no grid or integrator.
         "force": (),
     }
-    return ResourceWork(column, policy, cohort, parameters[column], execution_digest)
+    return ResourceWork(
+        column, policy, cohort, parameters[column], execution_digest, representation
+    )
 
 
 def _work_indicators(work: ResourceWork) -> dict[str, int]:

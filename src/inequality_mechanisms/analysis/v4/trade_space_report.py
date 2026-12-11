@@ -749,6 +749,7 @@ def _effect_table(rows: Sequence[Mapping[str, Any]]) -> str:
             )
         )
         denominator = row["denominators"]
+        coverage = row["coverage"]
         source = row["source_identity"]
         source_path = f"{source['registered_root']}/{source['relative_path']}"
         body.append(
@@ -762,8 +763,9 @@ def _effect_table(rows: Sequence[Mapping[str, Any]]) -> str:
                 _md(scope["unit"] if scope["unit"] is not None else "dimensionless"),
                 _md(f"{uncertainty['kind']} ({bounds})"),
                 _md(
-                    f"{denominator['defined']}/{denominator['eligible']} defined, "
-                    f"{denominator['failed']} failed, {denominator['missing']} missing"
+                    f"{denominator['defined']}/{denominator['attempted']} defined; "
+                    f"{denominator['missing']} missing; compatibility eligible "
+                    f"{denominator['eligible']}. {coverage['label']}"
                 ),
                 _md(row["disposition"]),
                 _report_link(source_path, label=source["source_record_id"]),
@@ -779,7 +781,7 @@ def _effect_table(rows: Sequence[Mapping[str, Any]]) -> str:
             "Estimate",
             "Unit",
             "Uncertainty",
-            "Denominator / failures",
+            "Coverage / paired outcomes",
             "Disposition",
             "Canonical record",
         ),
@@ -1131,7 +1133,10 @@ def render_trade_space_research_report(
             "tracking defines a separate mode. Each comparison retains its task bank, "
             "cohort, policy, and units. Conditional finite-valued comparisons appear "
             "beside unconditional attempts, failures, and missingness. The example "
-            "catalog uses the declared deterministic selection rules."
+            "catalog uses the declared deterministic selection rules. In the retained "
+            "summary-row v1 compatibility schema, `eligible` equals the defined "
+            "contrast count; the tables therefore show defined over attempted and do "
+            "not reinterpret `eligible` as the attempted denominator."
         ),
         _inventory_table(inventory_rows, link_roots=ready),
         "## 4. Shared geometry and deterministic validation",
@@ -1167,9 +1172,12 @@ def render_trade_space_research_report(
             "Static force uses the covector pullback under the declared unit actuator-"
             "effort box $|J_{xu}^{T}F_x|\\leq\\tau_{\\max}$. Finite capacity, bounded "
             "zero, unbounded capacity, and unavailable directions have separate "
-            "statuses. Conditional force estimates use finite eligible rows. The rank "
-            "readout attributes numerical loss to the transmission, the task "
-            "kinematics, and their composition."
+            "statuses. Conditional force estimates use pairs with finite directional "
+            "capacities in both arms. The paired outcome categories separately report "
+            "whether the unit physical task demand is feasible; demand infeasibility "
+            "does not erase a finite capacity contrast. The rank readout attributes "
+            "numerical loss to the transmission, the task kinematics, and their "
+            "composition."
         ),
         _effect_table(by_column["force"]),
         "## 8. Continuous flow and coordinate controls",
@@ -1177,10 +1185,13 @@ def render_trade_space_research_report(
             "For joint gradient $h=\\nabla_Q\\Phi$, actuator descent induces "
             "$\\dot q=-kJ_gW_u^{-1}J_g^Th$. Q-coordinate descent uses $\\dot q=-kh$, "
             "which the covariant actuator control reproduces at the differential "
-            "level on regular branches. The fixed primary denominator holds the named "
-            "policies and timesteps. Fixed and adaptive refinements diagnose numerical "
-            "behavior. Timeout, stall, boundary exit, inverse failure, and nonfinite "
-            "integration have their own terminal codes."
+            "level on regular branches. The selected U-Euclidean mean is conditional "
+            "on both arms converging under the unscaled policy; it is reported in "
+            "normalized policy time over the fixed horizon 20 and is not a percentage "
+            "speedup. The fixed primary denominator holds the named policies and "
+            "timesteps. Fixed and adaptive refinements diagnose numerical behavior. "
+            "Timeout, stall, boundary exit, inverse failure, and nonfinite integration "
+            "have their own terminal codes."
         ),
         _effect_table(by_column["flow"]),
         "## 9. Neutral/application-conditioned comparisons",

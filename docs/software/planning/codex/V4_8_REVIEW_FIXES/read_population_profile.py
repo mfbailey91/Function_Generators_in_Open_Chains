@@ -106,6 +106,7 @@ def read_profile(journals, *, ram_capacity_bytes):
                 cohort=cell["cohort"],
                 level=parameters,
                 execution_digest=ready["execution_digest"],
+                representation="diagnostic_in_memory_population_cell_encoding",
             )
             key = cell["column_id"], cell["resolution_id"], cell["policy_id"]
             if event == "completed":

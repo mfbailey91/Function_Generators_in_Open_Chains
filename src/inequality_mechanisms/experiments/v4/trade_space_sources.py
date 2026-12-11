@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import itertools
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -36,6 +37,70 @@ _METRIC_LABELS = {
     "task_success": "Task success difference",
 }
 _HIGHER_IS_FAVORABLE = {"task_success", "directional_force_log_ratio"}
+
+REVIEW_CORRECTION_EFFECT_SCHEMA = "v4.8.review_correction.effect.v1"
+REVIEW_CORRECTION_READOUT_SCHEMA = "v4.8.review_correction.readout.v1"
+
+_SELECTED_DETERMINISTIC_POLICIES = {
+    "planning_actuator_travel": "dijkstra",
+    "tracking_rms_error": "dls_0_05_uniform_scale",
+    "directional_force_log_ratio": "unit_task_direction",
+    "flow_convergence_time": "u_euclidean",
+}
+_SELECTED_DETERMINISTIC_RESULTS = {
+    ("neutral", "planning_actuator_travel"): (
+        -0.23063104483966435,
+        (1088, 1088, 1088, 0, 0, 0),
+    ),
+    ("application", "planning_actuator_travel"): (
+        -0.23155401533902234,
+        (1088, 1088, 1088, 0, 0, 0),
+    ),
+    ("neutral", "tracking_rms_error"): (
+        -0.00027422689612547783,
+        (1088, 961, 961, 0, 8, 119),
+    ),
+    ("application", "tracking_rms_error"): (
+        -0.00033448761814771515,
+        (1088, 1088, 1088, 0, 0, 0),
+    ),
+    ("neutral", "directional_force_log_ratio"): (
+        -0.2853345578868515,
+        (1088, 1088, 707, 0, 282, 99),
+    ),
+    ("application", "directional_force_log_ratio"): (
+        -0.2983325442465681,
+        (1088, 1088, 321, 0, 676, 91),
+    ),
+    ("neutral", "flow_convergence_time"): (
+        -0.4584999999999999,
+        (1088, 1, 1, 19, 4, 1064),
+    ),
+    ("application", "flow_convergence_time"): (
+        -0.3431538461538462,
+        (1088, 13, 13, 29, 4, 1042),
+    ),
+}
+_OUTCOME_SEMANTICS = {
+    "planning_actuator_travel": (
+        "Selected planning trial reaches the exact physical goal.",
+        "The contrast is defined only when both selected planning trials succeed.",
+    ),
+    "tracking_rms_error": (
+        "Selected tracking trial completes the full declared duration.",
+        "The contrast is defined only when both selected tracking trials complete.",
+    ),
+    "directional_force_log_ratio": (
+        "The unit physical task demand is feasible under the common unit effort box.",
+        "Finite directional capacities define the contrast independently of "
+        "unit-demand feasibility.",
+    ),
+    "flow_convergence_time": (
+        "Selected unscaled U-Euclidean flow reaches its goal within the fixed horizon.",
+        "The contrast is conditional on both arms converging in normalized policy "
+        "time with horizon 20.",
+    ),
+}
 
 
 def _evidence(inventory: Mapping[str, Any], role: str) -> Mapping[str, Any]:
@@ -169,6 +234,219 @@ def _count(
         "failed": attempted - successful,
         "missing": intended - attempted,
     }
+
+
+def deterministic_effect_coverage(
+    denominators: Mapping[str, Any], *, intended: int | None = None
+) -> dict[str, Any]:
+    """Expose deterministic coverage without changing archived field meanings."""
+    fields = (
+        "n_attempted_pairs",
+        "n_defined_pairs",
+        "n_joint_success",
+        "n_fourbar_only_success",
+        "n_gearbox_only_success",
+        "n_joint_failure",
+    )
+    counts: dict[str, int] = {}
+    for field in fields:
+        value = denominators.get(field)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(f"deterministic denominator {field} is invalid")
+        counts[field] = value
+    attempted = counts["n_attempted_pairs"]
+    defined = counts["n_defined_pairs"]
+    intended_count = attempted if intended is None else intended
+    if (
+        isinstance(intended_count, bool)
+        or not isinstance(intended_count, int)
+        or intended_count < attempted
+        or defined > attempted
+        or sum(
+            counts[field]
+            for field in (
+                "n_joint_success",
+                "n_fourbar_only_success",
+                "n_gearbox_only_success",
+                "n_joint_failure",
+            )
+        )
+        != attempted
+    ):
+        raise ValueError("deterministic denominator accounting changed")
+    both = counts["n_joint_success"]
+    fourbar_only = counts["n_fourbar_only_success"]
+    gearbox_only = counts["n_gearbox_only_success"]
+    neither = counts["n_joint_failure"]
+    return {
+        "intended": intended_count,
+        "attempted": attempted,
+        "missing": intended_count - attempted,
+        "defined": defined,
+        # Compatibility only: V4.8 summary-row v1 used eligible for the number
+        # of defined contrasts.  It is intentionally not redefined here.
+        "eligible_compatibility": defined,
+        "defined_fraction_of_attempted": (
+            None if attempted == 0 else defined / attempted
+        ),
+        "paired_outcomes": {
+            "both_success": both,
+            "fourbar_only_success": fourbar_only,
+            "gearbox_only_success": gearbox_only,
+            "neither_success": neither,
+            "fourbar_total_success": both + fourbar_only,
+            "gearbox_total_success": both + gearbox_only,
+        },
+    }
+
+
+def deterministic_outcome_label(denominators: Mapping[str, Any]) -> str:
+    """Return the full paired outcome partition for compatibility rows."""
+    outcomes = deterministic_effect_coverage(denominators)["paired_outcomes"]
+    return (
+        "Paired outcomes: "
+        f"both {outcomes['both_success']}; "
+        f"four-bar only {outcomes['fourbar_only_success']}; "
+        f"span-matched gearbox only {outcomes['gearbox_only_success']}; "
+        f"neither {outcomes['neither_success']}"
+    )
+
+
+def build_review_correction_effect_readout(
+    catalog: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Project the eight reviewed deterministic effects with explicit coverage."""
+    sources = catalog.get("sources")
+    if (
+        catalog.get("schema_version") != "v4.8.claim_source_catalog.v1"
+        or not isinstance(sources, Sequence)
+        or isinstance(sources, (str, bytes))
+        or catalog.get("source_catalog_digest") != canonical_digest(sources)
+        or catalog.get("sha256")
+        != canonical_digest(
+            {key: value for key, value in catalog.items() if key != "sha256"}
+        )
+    ):
+        raise ValueError("review correction source catalog identity changed")
+    selected: dict[tuple[str, str], Mapping[str, Any]] = {}
+    for item in sources:
+        if not isinstance(item, Mapping):
+            raise ValueError("review correction source row is invalid")
+        scope = item.get("scope")
+        if not isinstance(scope, Mapping) or scope.get("cohort") != "deterministic":
+            continue
+        metric = scope.get("metric_id")
+        bank = scope.get("bank_id")
+        if (
+            metric not in _SELECTED_DETERMINISTIC_POLICIES
+            or bank not in {"neutral", "application"}
+            or scope.get("policy_id") != _SELECTED_DETERMINISTIC_POLICIES[metric]
+        ):
+            continue
+        key = str(bank), str(metric)
+        if key in selected:
+            raise ValueError("review correction selected effect is duplicated")
+        selected[key] = item
+    if set(selected) != set(_SELECTED_DETERMINISTIC_RESULTS):
+        raise ValueError("review correction selected effect matrix changed")
+
+    rows: list[dict[str, Any]] = []
+    for metric in _SELECTED_DETERMINISTIC_POLICIES:
+        for bank in ("neutral", "application"):
+            source = selected[bank, metric]
+            scope = source["scope"]
+            estimator = source["estimator"]
+            expected_estimate, expected_counts = _SELECTED_DETERMINISTIC_RESULTS[
+                bank, metric
+            ]
+            estimate = estimator.get("estimate")
+            coverage = deterministic_effect_coverage(
+                estimator.get("denominators", {}), intended=1088
+            )
+            outcomes = coverage["paired_outcomes"]
+            observed_counts = (
+                coverage["attempted"],
+                coverage["defined"],
+                outcomes["both_success"],
+                outcomes["fourbar_only_success"],
+                outcomes["gearbox_only_success"],
+                outcomes["neither_success"],
+            )
+            if estimate != expected_estimate or observed_counts != expected_counts:
+                raise ValueError("reviewed deterministic result changed")
+            outcome_semantics, effect_semantics = _OUTCOME_SEMANTICS[metric]
+            rows.append(
+                {
+                    "schema_version": REVIEW_CORRECTION_EFFECT_SCHEMA,
+                    "source_id": source["source_id"],
+                    "source_record_sha256": source["source_identity"][
+                        "source_record_sha256"
+                    ],
+                    "bank_id": bank,
+                    "column_id": scope["column_id"],
+                    "metric_id": metric,
+                    "policy_id": scope["policy_id"],
+                    "estimate": estimate,
+                    "unit": scope["unit"],
+                    "favorable_direction": (
+                        "higher" if metric in _HIGHER_IS_FAVORABLE else "lower"
+                    ),
+                    "coverage": coverage,
+                    "outcome_semantics": outcome_semantics,
+                    "effect_semantics": effect_semantics,
+                    "archived_eligible_semantics": (
+                        "Compatibility field equal to defined contrast count; "
+                        "not the attempted denominator or an outcome category."
+                    ),
+                }
+            )
+    body = {
+        "schema_version": REVIEW_CORRECTION_READOUT_SCHEMA,
+        "execution_status": "incomplete_execution",
+        "population_confirmation_status": "absent_terminal_incomplete_v4_7",
+        "source_catalog_sha256": catalog["sha256"],
+        "selected_effect_count": len(rows),
+        "rows": rows,
+    }
+    return {**body, "sha256": canonical_digest(body)}
+
+
+def apply_review_coverage_correction(
+    readout: Mapping[str, Any], catalog: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Return a derived v1 readout with complete deterministic outcome labels."""
+    sources = catalog.get("sources")
+    if not isinstance(sources, Sequence) or isinstance(sources, (str, bytes)):
+        raise ValueError("review correction source catalog rows are invalid")
+    labels = {
+        str(source["source_id"]): deterministic_outcome_label(
+            source["estimator"]["denominators"]
+        )
+        for source in sources
+        if isinstance(source, Mapping)
+        and source.get("source_kind") == "v4_6_integrated_bank_summary"
+    }
+    corrected = copy.deepcopy(dict(readout))
+    rows = corrected.get("rows")
+    if not isinstance(rows, list):
+        raise ValueError("review correction readout rows are invalid")
+    matched: set[str] = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("review correction readout row is invalid")
+        row_id = row.get("row_id")
+        if row_id in labels:
+            coverage = row.get("coverage")
+            if not isinstance(coverage, dict):
+                raise ValueError("review correction coverage row is invalid")
+            coverage["label"] = labels[str(row_id)]
+            matched.add(str(row_id))
+    if matched != set(labels):
+        raise ValueError("review correction readout lost deterministic source rows")
+    corrected["sha256"] = canonical_digest(
+        {key: value for key, value in corrected.items() if key != "sha256"}
+    )
+    return corrected
 
 
 def _present(
@@ -456,7 +734,11 @@ def trade_space_report_rows(
                 ),
                 coverage={
                     "status": estimator["status"],
-                    "label": "Paired observations with a defined quantity",
+                    "label": (
+                        deterministic_outcome_label(retained)
+                        if cohort == "deterministic"
+                        else "Paired observations with a defined quantity"
+                    ),
                     "available_pair_count": n_pairs,
                     "effective_task_weight": covered_weight,
                 },

@@ -215,3 +215,54 @@ def test_campaign_projection_uses_its_environment_and_ledger():
         == fine["resource_projection_status"]
         == "insufficient_profile"
     )
+
+
+def test_profile_from_a_different_retention_representation_cannot_qualify():
+    costs = ResourceCosts(1, 0.1, 0.1, 0.1, 10, 1, 128)
+    diagnostics = tuple(
+        replace(profile, work=replace(profile.work, representation="in_memory"))
+        for profile in _profiles(FINE_PHASE, costs)
+    )
+    result = _project((FINE_PHASE,), diagnostics)
+    assert result["resource_projection_status"] == "insufficient_profile"
+    assert all(not row["matches_future_work"] for row in result["measured_profiles"])
+    assert {row["profile_gap"] for row in result["workload"]} == {"no_exact_profile"}
+
+
+def test_missing_profile_stops_new_fine_generation(monkeypatch, tmp_path):
+    manifest_attempts = []
+    fixture = SimpleNamespace(
+        root=tmp_path,
+        phase_directory=lambda phase: tmp_path / phase.phase_id,
+        environment={"source": "test"},
+        source_revision="source",
+        design_digest="design",
+        design={"workers": 1, "calibrated_edge_n_samples": 32},
+        ram_capacity_bytes=10_000,
+    )
+    budget = SimpleNamespace(
+        cpu_seconds=20,
+        artifact_bytes=100,
+        peak_rss_bytes=200,
+        run_id="test",
+        should_stop=lambda: False,
+    )
+
+    def execute(_campaign, phase, **_kwargs):
+        manifest_attempts.append(phase.phase_id)
+
+    monkeypatch.setattr(campaign, "_execute_phase", execute)
+    monkeypatch.setattr(
+        campaign, "phase_calibration_observations", lambda *_a, **_kw: ()
+    )
+    monkeypatch.setattr(
+        campaign, "compare_calibration_observations", lambda *_a, **_kw: {}
+    )
+    monkeypatch.setattr(campaign, "fine_calibration_columns", lambda *_a: ("flow",))
+    with pytest.raises(
+        campaign.IncompletePopulationCampaign,
+        match="resource_projection_insufficient_profile",
+    ):
+        campaign._calibrate(fixture, budget, lambda _data: None, ())
+    assert manifest_attempts == ["calibration_0", "calibration_1"]
+    assert (tmp_path / "fine_calibration_resource_projection_test.json").is_file()
