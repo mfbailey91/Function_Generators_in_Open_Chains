@@ -1699,3 +1699,8 @@ all 221 tests in 350.71 seconds. Exact host-local outputs are
   that source, scripts, tests, and configs match the tested source.
   The completion package checker reports `incomplete_execution`.
   Human review is pending and the branch remains separate from main.
+- The published mission branch has an open [draft pull request
+  #32](https://github.com/mfbailey91/Function_Generators_in_Open_Chains/pull/32)
+  for the partial review and calibration checkpoint. The two result
+  manifests and their committed-byte readback remain the handoff
+  references. Owner review is pending.
