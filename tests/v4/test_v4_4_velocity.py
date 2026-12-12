@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import replace
+from fractions import Fraction
 from typing import Any
 
 import numpy as np
@@ -117,6 +119,44 @@ def test_anisotropic_signed_gear_has_distinct_support_and_ray(
     np.testing.assert_allclose(command.requested_rates, [1.0 / first_ratio, 2.0])
     assert not command.requested_feasible
     assert command.command_status == "outside_rate_box"
+
+
+def test_full_rank_capacity_is_conservative_with_nonunit_limits() -> None:
+    # After rate normalization the four faces are |y| <= 2 and |x-y| <= 1/2.
+    # The sloping faces bound the disk first.
+    snapshot = _snapshot([[1.0, 1.0], [0.0, 1.0]])
+    result = velocity_capability_from_snapshot(
+        snapshot, rate_limits=[0.5, 2.0], directions={"ray": [-3.0, 4.0]}
+    )
+    radius = Fraction(result.isotropic_speed)
+    next_radius = Fraction(math.nextafter(result.isotropic_speed, math.inf))
+    assert radius**2 <= Fraction(1, 8) < next_radius**2
+    direction = result.directions["ray"]
+    speed = result.directional_ray_speed["ray"]
+    assert direction is not None and speed is not None
+    x, y = map(Fraction, direction)
+    # At this direction |x-y| <= 1/2 is the first face approached.
+    exact_speed = Fraction(1, 2) / abs(x - y)
+    assert Fraction(speed) <= exact_speed < Fraction(math.nextafter(speed, math.inf))
+
+
+@pytest.mark.parametrize("limit", [math.ulp(0.0), 1e200])
+def test_full_rank_capacity_retains_representable_extreme_scales(limit: float) -> None:
+    result = velocity_capability_from_snapshot(
+        _snapshot(np.eye(2)), rate_limits=[limit, limit], directions={"x": [1.0, 0.0]}
+    )
+    assert result.isotropic_speed == result.directional_ray_speed["x"] == limit
+
+
+def test_unrepresentable_subnormal_maximum_has_an_explicit_failure() -> None:
+    # sqrt(2) times the smallest positive float cannot be reported to within
+    # the dimensionless boundary budget, even when rounded toward the interior.
+    with pytest.raises(VelocityNumericalError, match="insufficient relative precision"):
+        velocity_capability_from_snapshot(
+            _snapshot(np.eye(2)),
+            rate_limits=[math.ulp(0.0), 1.0],
+            directions={"diagonal": [1.0, 1.0]},
+        )
 
 
 def test_analytic_regular_planar_fixture_has_correct_endpoint() -> None:

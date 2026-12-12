@@ -29,6 +29,10 @@ from inequality_mechanisms.experiments.v4.population_cell_records import (
     pack_population_result,
     unpack_population_result,
 )
+from inequality_mechanisms.experiments.v4.population_measurement import (
+    StageObserver,
+    measure_stage,
+)
 from inequality_mechanisms.experiments.v4.velocity_tracking_contract import (
     FAILURE_CODES,
 )
@@ -58,6 +62,7 @@ class PopulationEvaluator:
         *,
         config_digest: str,
         planning_enabled: bool,
+        observer: StageObserver | None = None,
     ):
         self._pair_rows = {row["pair_id"]: row for row in bank["pairs"]}
         self.task_rows = {
@@ -70,6 +75,7 @@ class PopulationEvaluator:
         self._bank_digest = str(task_bank["sha256"])
         self._config_digest = config_digest
         self._planning_enabled = planning_enabled
+        self._observer = observer
         self._branch_ids: dict[tuple[str, str], str] = {}
         self._active_pair: tuple[str, PopulationLevel] | None = None
         self._case: IntegratedCaseEvaluator | None = None
@@ -80,9 +86,10 @@ class PopulationEvaluator:
         if self._active_pair != identity:
             self._query = None
             self._case = None
-            arms = restore_population_arms(
-                self._pair_rows[cell.pair_id], domain=self._domain
-            )
+            with measure_stage(self._observer, "restore_pair_geometry"):
+                arms = restore_population_arms(
+                    self._pair_rows[cell.pair_id], domain=self._domain
+                )
             self._branch_ids.update(
                 {
                     (cell.pair_id, arm_id): arm.branch.branch_id
@@ -90,16 +97,21 @@ class PopulationEvaluator:
                 }
             )
             level = cell.level
-            planning = (
-                build_integrated_planning_lattice(
-                    arms,
-                    self._domain,
-                    n=level.planning_n,
+            planning = None
+            if self._planning_enabled:
+                with measure_stage(
+                    self._observer,
+                    "cold_planning_lattice",
+                    grid_n=level.planning_n,
                     edge_n_samples=level.edge_n_samples,
-                )
-                if self._planning_enabled
-                else None
-            )
+                ):
+                    planning = build_integrated_planning_lattice(
+                        arms,
+                        self._domain,
+                        n=level.planning_n,
+                        edge_n_samples=level.edge_n_samples,
+                        observer=self._observer,
+                    )
             self._case = IntegratedCaseEvaluator(
                 cell.pair_id,
                 arms,
@@ -108,28 +120,32 @@ class PopulationEvaluator:
                 self._config_digest,
                 tracking_dt=level.tracking_dt,
                 flow_dt=level.flow_dt,
+                observer=self._observer,
             )
             self._active_pair = identity
         if self._case is None:
             raise PopulationEvaluationError("the pair evaluator was not initialized")
         if self._query is None or self._query.task.task_id != cell.task_id:
-            self._query = self._case.prepare(self.task_rows[cell.task_id])
+            with measure_stage(self._observer, "prepare_physical_task"):
+                self._query = self._case.prepare(self.task_rows[cell.task_id])
         return self._query
 
     def evaluate(self, cell: PopulationCell) -> tuple[dict[str, Any], dict[str, bytes]]:
         """Run the requested policy through the shared V4.6 numerical adapters."""
         query = self._prepare(cell)
         cell_id = cell.cell_id
-        status, result = query.evaluate_cell(
-            cell.arm_id,
-            cell.column_id,
-            cell.policy_id,
-            run_id=cell_id,
-            source_identity=cell.to_dict(),
-        )
-        summary, inventory, blobs = pack_population_result(
-            result, column=cell.column_id, cell_id=cell_id
-        )
+        with measure_stage(self._observer, "evaluate_policy", policy_id=cell.policy_id):
+            status, result = query.evaluate_cell(
+                cell.arm_id,
+                cell.column_id,
+                cell.policy_id,
+                run_id=cell_id,
+                source_identity=cell.to_dict(),
+            )
+        with measure_stage(self._observer, "encode_cell_trajectory"):
+            summary, inventory, blobs = pack_population_result(
+                result, column=cell.column_id, cell_id=cell_id
+            )
         return {
             "schema_version": _OUTCOME_SCHEMA,
             "cell_id": cell_id,

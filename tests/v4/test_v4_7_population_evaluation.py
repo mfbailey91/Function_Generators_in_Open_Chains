@@ -170,3 +170,97 @@ def test_lossless_chunks_keep_negative_zero_and_optional_samples():
         summary, inventory, blobs, column="flow", cell_id="fixture"
     )
     assert strict_json(restored) == strict_json(trajectory)
+
+
+@pytest.mark.parametrize("stop_after_first", [False, True])
+def test_phase_b_preserves_native_archives_and_order(
+    evaluator, monkeypatch, tmp_path, stop_after_first
+):
+    from inequality_mechanisms.experiments.v4 import population_phase_b_worker as worker
+
+    base, pair_id, task = evaluator
+    ordered_policies = (
+        ("planning", "astar"),
+        ("planning", "dijkstra"),
+        ("flow", "q_euclidean"),
+        ("flow", "u_covariant_q_control"),
+        ("flow", "u_euclidean"),
+    )
+    cells = tuple(
+        PopulationCell(
+            "population_fixture",
+            "calibration",
+            pair_id,
+            0,
+            task["task_id"],
+            "fourbar",
+            column,
+            policy,
+            480703,
+            "fixture",
+            PopulationLevel(5, 8, 0.01, 0.1),
+        )
+        for column, policy in ordered_policies
+    )
+    inputs = worker.PhaseBInputs(
+        {
+            "required_q_domain": task["required_q_domain"],
+            "pairs": list(base._pair_rows.values()),
+            "sha256": "e" * 64,
+        },
+        {"sha256": "a" * 64, "banks": [{"tasks": [task]}]},
+        cells,
+        "b" * 64,
+    )
+    monkeypatch.setattr(worker, "load_phase_b_inputs", lambda *_args: inputs)
+    events = []
+
+    def stop() -> bool:
+        return stop_after_first and any(
+            event["event"] == "cell_complete" for event in events
+        )
+
+    report = worker.run_phase_b_worker(
+        tmp_path,
+        tmp_path,
+        {
+            "caps": {
+                "additional_retained_bytes": 64 * 1024**2,
+                "additional_temporary_bytes": 64 * 1024**2,
+                "aggregate_process_tree_peak_rss_bytes": 4 * 1024**3,
+                "worker_hard_cpu_seconds": 60,
+            }
+        },
+        source_revision="c" * 40,
+        environment_digest="d" * 64,
+        emit=events.append,
+        stop_requested=stop,
+    )
+    started = [event["cell_id"] for event in events if event["event"] == "cell_started"]
+    if stop_after_first:
+        assert report["status"] == "incomplete"
+        assert started == [cells[0].cell_id]
+        assert list((tmp_path / "planning").rglob("*.result.json"))
+        assert not (tmp_path / "flow").exists()
+    else:
+        assert report["status"] == "complete"
+        assert started == [cell.cell_id for cell in cells]
+        assert report["replay_verified_phases"] == ["planning", "flow"]
+        assert (tmp_path / "planning" / "pairs" / f"{pair_id}.zip").is_file()
+        assert (tmp_path / "flow" / "pairs" / f"{pair_id}.zip").is_file()
+        assert sum(event["event"] == "cell_replay_verified" for event in events) == 5
+        accesses = [
+            event["details"]["cached"]
+            for event in events
+            if event["event"] == "stage_started"
+            and event["lane"] == "primary"
+            and event["stage"] == "planning_policy_access"
+        ]
+        assert accesses == [False, True]
+        cold_stages = [
+            event["lane"]
+            for event in events
+            if event["event"] == "stage_completed"
+            and event["stage"] == "cold_planning_lattice"
+        ]
+        assert cold_stages == ["primary", "replay"]

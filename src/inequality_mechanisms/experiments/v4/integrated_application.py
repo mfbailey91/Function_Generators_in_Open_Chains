@@ -30,6 +30,10 @@ from inequality_mechanisms.experiments.v4.integrated_planning import (
 from inequality_mechanisms.experiments.v4.intrinsic_static_wrench_config import (
     FROZEN_MECHANISM_IDS,
 )
+from inequality_mechanisms.experiments.v4.population_measurement import (
+    StageObserver,
+    measure_stage,
+)
 from inequality_mechanisms.flows.records import PolicyId
 from inequality_mechanisms.transmission_geometry import KinematicGeometrySnapshot
 
@@ -167,6 +171,7 @@ class IntegratedCaseEvaluator:
     config_digest: str
     flow_dt: float
     tracking_dt: float = 0.01
+    observer: StageObserver | None = None
 
     def __post_init__(self) -> None:
         if set(self.arms) != set(FROZEN_MECHANISM_IDS):
@@ -237,7 +242,9 @@ class IntegratedTaskEvaluation:
     def planning(self) -> dict[str, Any]:
         if self.case.planning is None:
             raise IntegratedApplicationError("planning lattice is required")
-        return solve_integrated_planning(self.case.arms, self.case.planning, self.task)
+        return solve_integrated_planning(
+            self.case.arms, self.case.planning, self.task, observer=self.case.observer
+        )
 
     def _goal(self, arm_id: str) -> KinematicGeometrySnapshot:
         if arm_id not in self._goals:
@@ -277,8 +284,14 @@ class IntegratedTaskEvaluation:
         task = self.task
         case_id = self.case.case_or_pair_id
         if column == "planning":
-            planning = self.planning
-            outcome = planning["arms"][arm_id][policy]
+            with measure_stage(
+                self.case.observer,
+                "planning_policy_access",
+                cached="planning" in self.__dict__,
+                policy_id=policy,
+            ):
+                planning = self.planning
+                outcome = planning["arms"][arm_id][policy]
             return str(outcome["status"]), {
                 **outcome,
                 "grid_n": planning["grid_n"],
