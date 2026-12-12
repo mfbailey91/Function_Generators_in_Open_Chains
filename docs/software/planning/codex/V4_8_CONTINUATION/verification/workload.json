@@ -1,0 +1,333 @@
+{
+  "aggregate_hash_scope": "Conditional on selecting the specified levels.",
+  "allocation": {
+    "cohort_counts_including_unused": {
+      "calibration": 8,
+      "heldout": 32,
+      "pilot": 16,
+      "production": 128,
+      "unused": 72
+    },
+    "frozen_accepted_pairs": 256,
+    "heldout_refinement_pair_ids_sha256": "fc0e7ade76e32ac22f7d590f3d022c79a514726311df90cf08e97477e6b944ea",
+    "ordered_cohort_pair_ids_sha256": {
+      "calibration": "f61f72b80be75f0545075e888bbca3dee0049c4ba961b0843bb8eb9a119146af",
+      "heldout": "aa382046152ea843eecb314aa7c84c33562f52534f016a8bd51f04a9723025d7",
+      "pilot": "7e45dfef15aa6f538bd7c4a4f3cb949f2693401b71ab13ff066e27a9f61c73d6",
+      "production": "9ce37d41c2fc196e690dc96041eeb5f0d61f13c4c9bd033494d35a39fb2694c7",
+      "unused": "cc33cbf4ddf1a00be57bce0a16126f803d8ffe294d2a5def0ddfdd26cef4cd91"
+    }
+  },
+  "coarse_and_middle_scheduled_cells": {
+    "calibration_0": {
+      "flow": 9216,
+      "force": 3072,
+      "planning": 6144,
+      "tracking": 3072
+    },
+    "calibration_1": {
+      "flow": 9216,
+      "force": 0,
+      "planning": 6144,
+      "tracking": 3072
+    }
+  },
+  "coarse_to_middle_comparison_sha256": "0aaaf961698acd59f8bc84a39564b7bd1b18a3c88f976b8d9e2a8fa96c9b3744",
+  "coarse_to_middle_receipt": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_7_calibration_prefix/adjacent_numerical_replay.json.gz",
+  "conditional_selected_indices": {
+    "flow": 1,
+    "planning": 1,
+    "tracking": 0
+  },
+  "design": {
+    "bootstrap_seed": 480704,
+    "calibrated_edge_n_samples": 32,
+    "campaign_id": "v4.7_paired_population_v1",
+    "cohort_counts": {
+      "calibration": 8,
+      "heldout": 32,
+      "heldout_refinement": 8,
+      "pilot": 16,
+      "production": 128
+    },
+    "confirmation_fallback_grid": 257,
+    "confirmation_fallback_timestep": 0.00125,
+    "confirmation_solver_seed": 480705,
+    "geometry_bank_digest": "4f3e5d8f6b494e6b695d9227a63f2c246baa123faa7284f9227c73be0510dee9",
+    "inherited_integrated_flow_dt": 0.01,
+    "inherited_integrated_tracking_dt": 0.01,
+    "integrated_config_digest": "981b97614f5b174df48e4149536272eaf46c854aba1cdb1ea3db70e1036eecb6",
+    "integration_timestep_ladder": [
+      0.01,
+      0.005,
+      0.0025
+    ],
+    "max_artifact_bytes": 8589934592,
+    "max_cpu_seconds": 86400,
+    "max_ram_fraction": 0.5,
+    "planning_grid_ladder": [
+      33,
+      65,
+      129
+    ],
+    "policy_cells": [
+      [
+        "planning",
+        "dijkstra"
+      ],
+      [
+        "planning",
+        "astar"
+      ],
+      [
+        "tracking",
+        "dls_0_05_uniform_scale"
+      ],
+      [
+        "force",
+        "unit_task_direction"
+      ],
+      [
+        "flow",
+        "u_euclidean"
+      ],
+      [
+        "flow",
+        "q_euclidean"
+      ],
+      [
+        "flow",
+        "u_covariant_q_control"
+      ]
+    ],
+    "schema_version": "v4.7.population_campaign_design.v1",
+    "solver_seed": 480703,
+    "task_bank_digest": "f3148274bac32e63f58731ec7ed40a81bdad50779cfb113655e8dc94b1802762",
+    "task_counts": {
+      "application": 64,
+      "neutral": 64
+    },
+    "workers": 1
+  },
+  "design_sha256": "406e8f439fe015a1d0def148805dcce12b9a09c08e0422af4310a62ebb93998a",
+  "fine_inventory_file": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_7_calibration_prefix/unexecuted_fine_cell_ids.jsonl.gz",
+  "fine_inventory_file_sha256": "960e2bca55eec1b25eb9998fd7dad7c5db5cd5f4c0671f639e9e0b3476db8be8",
+  "heldout_outcomes_opened": false,
+  "ordered_attempt_cell_ids_sha256": "9cba3f8704c28dc20e14d42ef1f5a4d5bcfee9c9660e993025d38d6be0bd7d4a",
+  "ordered_distinct_scientific_cell_ids_sha256": "eb53fc54f4fb9d4db7723794c7bb3672e6b1ac2e444eb7255565da1fc57cb6ff",
+  "phase_order": [
+    "calibration_2",
+    "pilot",
+    "pilot_interrupted_replay",
+    "production",
+    "heldout",
+    "heldout_refinement"
+  ],
+  "phases": {
+    "calibration_2": {
+      "attempts_by_column": {
+        "flow": 9216,
+        "force": 0,
+        "planning": 6144,
+        "tracking": 0
+      },
+      "cells_ordered_sha256": "ec2ba8089016e5e312b199bfc4f7470dbad0ebe61c63deda993e7750809c2284",
+      "cohort": "calibration",
+      "first_cell_id": "7c3a8c252136fd4edbd98312c50bd65e55019b4bae7885aef885fe4229656187",
+      "identity_scope": "frozen",
+      "last_cell_id": "ad0649c088d6efc503f64db16001eaec763c1702448172896ac8323c1d6265f8",
+      "level": {
+        "edge_n_samples": 32,
+        "flow_dt": 0.0025,
+        "planning_n": 129,
+        "tracking_dt": 0.0025
+      },
+      "n_attempts": 15360,
+      "n_distinct_scientific_cells": 15360,
+      "n_pairs": 8,
+      "native_cell_bank_sha256": "4f12c6ebf14d6fa1cf7f844094aa6e0c79e97f608b7620ead728ac9a5cfa26d4",
+      "ordered_pair_inventory": [
+        {
+          "cells_ordered_sha256": "361f16ec9fe46deeb44b471e90b8b20fe00a705fc7247127738b58efd78e569f",
+          "pair_id": "pair_7f650fd6c803d916a090452ecfddbea1395b932a3c5831fd7aecdb9cefd89c4b"
+        },
+        {
+          "cells_ordered_sha256": "b3217d6e905a7f55069f928ef6e38615662340b539de3219b6e5f3765c956101",
+          "pair_id": "pair_727ba5f4f0f71d1ce65093668e9229a42a2eec5073b72bb5032012aca16724e6"
+        },
+        {
+          "cells_ordered_sha256": "b58becf00d92128abb5b989778dd204fb4c289b9b2eaf3dca670bd0476f33753",
+          "pair_id": "pair_402e731f7fab7c6c0ab7a3d78fae6e6a2e480df137db2c0588343915aa4acfe4"
+        },
+        {
+          "cells_ordered_sha256": "eb428f67c1f26c6a636b3d0fb526359add76f32f671b0a0a90afdc1cc6df8bcf",
+          "pair_id": "pair_020e911d24de470237b671f65501b4894511967fe4fc72af59656fb1b49ce833"
+        },
+        {
+          "cells_ordered_sha256": "769e4f4c0b2a2dfc6708a5fb8008a3388e446b127846d393c97561545199b8e7",
+          "pair_id": "pair_a15ec3197df0ead1bad01685e36046ffcf6caca6f9a4165917c0efd173af5fdc"
+        },
+        {
+          "cells_ordered_sha256": "d6ffcdf3e92c9fa318c9b071311b39dcce3278dca9b9501ce8a25f7b932e95bb",
+          "pair_id": "pair_8fda0539629c98ef0a304c43b10bd7d897eff647328b70ea62ce0613e22dd670"
+        },
+        {
+          "cells_ordered_sha256": "92f5f30e601407d4515544ba2c27d9c7406e623c217f1a03de32f820beae0bc4",
+          "pair_id": "pair_a003489314f96b1278b57e13b1564d4b3ecf763291c7cf1480e6fae7fa22d34e"
+        },
+        {
+          "cells_ordered_sha256": "fa5e3531616529bec39342c71f9f6aecfc4e3dcb31ec7c44ec8a38a46a1c8398",
+          "pair_id": "pair_2276d867140fcea25938ec47d9900a5cb4b0b6f7b38e60ecdc758415cb190139"
+        }
+      ],
+      "ordered_phase_and_cell_ids_sha256": "10f3d71e6956de5ae3f92dadfd9d7a84378d76e2d349b22eef465e25129d5867",
+      "ordered_roster_excluding_level_sha256": "2e43526fe771aa576a32e80923a049253984708bf23cd9342901a72dd57b9727",
+      "resolution_id": "calibration_level_2"
+    },
+    "heldout": {
+      "attempts_by_column": {
+        "flow": 36864,
+        "force": 12288,
+        "planning": 24576,
+        "tracking": 12288
+      },
+      "cells_ordered_sha256": "e60a1917f18017ea9bbb8c99684e579091003448030c9698ea98f0f589f032d5",
+      "cohort": "heldout",
+      "first_cell_id": "74e7de1d0ce0d24af6ed5d5fa4ec93dc4b2521d082f1869dc243994fa485f9ec",
+      "identity_scope": "conditional_on_calibration_selection",
+      "last_cell_id": "a7a38c49b347052737661c00de2a1e3ea00edb4c9f9076913163699f746f327a",
+      "level": {
+        "edge_n_samples": 32,
+        "flow_dt": 0.005,
+        "planning_n": 65,
+        "tracking_dt": 0.01
+      },
+      "n_attempts": 86016,
+      "n_distinct_scientific_cells": 86016,
+      "n_pairs": 32,
+      "native_cell_bank_sha256": "7d8f789c8fbef1f6f3b109dc332a7c9a92c43be7670fd7c31166c214e6f5ff49",
+      "ordered_phase_and_cell_ids_sha256": "fb64931ebe47dacaed2e4f5e859c493cb57dc342f548c4d4393f929d7bfacfaf",
+      "ordered_roster_excluding_level_sha256": "8242c4ef5739b9e95b4273e7e6346638db71295a51b4427e26fd8a2026406ac2",
+      "resolution_id": "production_resolution"
+    },
+    "heldout_refinement": {
+      "attempts_by_column": {
+        "flow": 9216,
+        "force": 0,
+        "planning": 6144,
+        "tracking": 3072
+      },
+      "cells_ordered_sha256": "7510b71180020401e2a8e6a2675b571603e906954f2c351db21fba29fb72afc3",
+      "cohort": "heldout_refinement",
+      "first_cell_id": "be1dc6ea76d13d6dbeadfc7beb45c23bcbac9ccf04ec92edd87344dc911288c4",
+      "identity_scope": "conditional_on_calibration_selection",
+      "last_cell_id": "693a1d55ef76a13962b07d397ac5a348ff3a489a9b4b4a48dad5681298ac09eb",
+      "level": {
+        "edge_n_samples": 32,
+        "flow_dt": 0.0025,
+        "planning_n": 129,
+        "tracking_dt": 0.005
+      },
+      "n_attempts": 18432,
+      "n_distinct_scientific_cells": 18432,
+      "n_pairs": 8,
+      "native_cell_bank_sha256": "c13d73e4ba765ad592cb0ef523e7dc1263171153e54619918098dcac5630d69f",
+      "ordered_phase_and_cell_ids_sha256": "89bcc72ed9e9850108e6384e79e2fa230876c16b11dbbacd920eac842476aedf",
+      "ordered_roster_excluding_level_sha256": "0f467d2ed17a217ac3e0ff3d0e64af987c5ad6161db934741a1431bf3a3704a4",
+      "resolution_id": "heldout_next_finer"
+    },
+    "pilot": {
+      "attempts_by_column": {
+        "flow": 18432,
+        "force": 6144,
+        "planning": 12288,
+        "tracking": 6144
+      },
+      "cells_ordered_sha256": "dec732b3ef8744c332018c379cd0f8caf05964ef7e2fda0d0f12f87afa750577",
+      "cohort": "pilot",
+      "first_cell_id": "a0ee045fd7e48f7074ac9874e986dbcfbead92c125fe3ddc4ee46e22b9c13d5e",
+      "identity_scope": "conditional_on_calibration_selection",
+      "last_cell_id": "a98f3c55cdf230b9b64a040308eff7576e6072ac7634acc2cb72ac17fd0a3d5b",
+      "level": {
+        "edge_n_samples": 32,
+        "flow_dt": 0.005,
+        "planning_n": 65,
+        "tracking_dt": 0.01
+      },
+      "n_attempts": 43008,
+      "n_distinct_scientific_cells": 43008,
+      "n_pairs": 16,
+      "native_cell_bank_sha256": "fa24ede9ff07895b5ba287654fdc3c4b1af02443b5c00f119b526b5b547d48d0",
+      "ordered_phase_and_cell_ids_sha256": "ada5ad1f08a33fe13b01f7cbd4c53c0bb107019c2dd502eac4a49c08879715b8",
+      "ordered_roster_excluding_level_sha256": "81e0d1ae047b3924fe76c7d2f99e22da97a4c7171dc6a2efc5f4cedad393ed9c",
+      "resolution_id": "production_resolution"
+    },
+    "pilot_interrupted_replay": {
+      "attempts_by_column": {
+        "flow": 18432,
+        "force": 6144,
+        "planning": 12288,
+        "tracking": 6144
+      },
+      "cells_ordered_sha256": "dec732b3ef8744c332018c379cd0f8caf05964ef7e2fda0d0f12f87afa750577",
+      "cohort": "pilot",
+      "first_cell_id": "a0ee045fd7e48f7074ac9874e986dbcfbead92c125fe3ddc4ee46e22b9c13d5e",
+      "identity_scope": "conditional_on_calibration_selection",
+      "last_cell_id": "a98f3c55cdf230b9b64a040308eff7576e6072ac7634acc2cb72ac17fd0a3d5b",
+      "level": {
+        "edge_n_samples": 32,
+        "flow_dt": 0.005,
+        "planning_n": 65,
+        "tracking_dt": 0.01
+      },
+      "n_attempts": 43008,
+      "n_distinct_scientific_cells": 0,
+      "n_pairs": 16,
+      "native_cell_bank_sha256": "fa24ede9ff07895b5ba287654fdc3c4b1af02443b5c00f119b526b5b547d48d0",
+      "ordered_phase_and_cell_ids_sha256": "865deb35f22d65b11e1b1b31d4d1a67f64e38e6812a5bdebe69d83eb1bff7da3",
+      "ordered_roster_excluding_level_sha256": "81e0d1ae047b3924fe76c7d2f99e22da97a4c7171dc6a2efc5f4cedad393ed9c",
+      "resolution_id": "production_resolution"
+    },
+    "production": {
+      "attempts_by_column": {
+        "flow": 147456,
+        "force": 49152,
+        "planning": 98304,
+        "tracking": 49152
+      },
+      "cells_ordered_sha256": "173a926a28f226425f48772da0f636c940d1ab3f54fdb73f41b59d8cf58b7797",
+      "cohort": "production",
+      "first_cell_id": "fa92ec635eabf0f8b8b5b4befd8d410f8c6b6b1a7e9341c9e36d27ce7604cec2",
+      "identity_scope": "conditional_on_calibration_selection",
+      "last_cell_id": "71f243d307c44c4912b3a8f8531de7f5242218b5fcf9470186670fb7e6e02aec",
+      "level": {
+        "edge_n_samples": 32,
+        "flow_dt": 0.005,
+        "planning_n": 65,
+        "tracking_dt": 0.01
+      },
+      "n_attempts": 344064,
+      "n_distinct_scientific_cells": 344064,
+      "n_pairs": 128,
+      "native_cell_bank_sha256": "0bf6841fd4724755f62b28b3c321d1380dbd647a9deef260cfdec050bfde7b7b",
+      "ordered_phase_and_cell_ids_sha256": "023e20d3f9ed21ff39b3c5606fba88b0422c7fd25614eba25ead28de918bdf8e",
+      "ordered_roster_excluding_level_sha256": "a1658a6b8a6c8c873927ab74d002d165ac5979013a89f4720708c6743223c1ec",
+      "resolution_id": "production_resolution"
+    }
+  },
+  "pilot_replay": {
+    "interrupt_after_emissions": 64,
+    "role": "interrupted/resumed reproducibility exercise",
+    "same_ordered_cell_ids_as_primary_pilot": true
+  },
+  "post_calibration_conditions": "Planning and flow must pass the frozen middle-to-fine tests. This gives the only selection consistent with the retained comparison. Post-calibration cell IDs apply if those gates pass. The configuration digest awaits actual results.",
+  "registered_corrective_root": "results/v4_review/v4_7_paired_population_corrective",
+  "registered_corrective_root_exists": false,
+  "scientific_execution": false,
+  "selected_numerical_config_digest": null,
+  "source_generator": "PopulationCampaign.cells / iter_population_cells",
+  "source_revision": "1b748e4fef21f7afafc40671b7025b7e11183364",
+  "task_ids_ordered_sha256": "53c0a7a13869ae14eac5e44c774b1c482260c4241ccca64782270073ed0cb642",
+  "total_distinct_scientific_cells_across_planned_remaining_attempts": 506880,
+  "total_planned_remaining_attempts": 549888
+}

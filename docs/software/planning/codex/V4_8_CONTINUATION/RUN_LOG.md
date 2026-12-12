@@ -1,0 +1,46 @@
+# V4.8 final continuation execution log
+
+- Verified the head of draft PR #33 independently through GitHub
+  and `git ls-remote`. Both resolve to `b3d4496c`. The reviewed
+  local descendant `f2c33243` preserves all intervening certification,
+  profiling, and diagnostic evidence. Created and attached
+  `codex/v4.8-final-continuation` at that descendant.
+- The plan's resource snapshot predates the diagnostic. The inherited
+  ledger has 1,365.314392 CPU seconds available after reserves and
+  3,000,150,313 bytes of retained artifact allowance. The diagnostic
+  pair replay is complete. The fine scientific matrix remains
+  unexecuted.
+
+- Committed source `1b748e4fef21f7afafc40671b7025b7e11183364` before retained readback.
+  Prospective resource profiles require the live native archive volume and
+  the host storage context. Earlier archive/runtime records reproduce
+  under their original schemas. Separated common Q construction, certified
+  arm embedding, and joint edge compilation into timing scopes. Preserved
+  evaluator order and cache behavior.
+- Ran `python scripts/check_v4_4_quality.py`, `python scripts/check_v4_7_quality.py`, `python scripts/check_v4_8_quality.py`, `python scripts/check_v4_8_completion_package.py`, the focused 231-case suite, and the
+  repository suite. The first partition recorded two resume fixture
+  errors. An earlier test had set a 1,916,665,856-byte process
+  high-water mark, above the fixture's 1-GiB ceiling. Repartitioned
+  that shard and ran the resume cases in their own fresh process
+  under the same ceiling. The seven disjoint passing shards cover
+  all 2,412 collected tests with zero skips.
+  [Committed source regression](verification/full_regression.json) ·
+  [Superseded regression](verification/superseded_regression.json)
+- The first runtime probe assumed only two reported thread pools and
+  failed that assertion. The corrected probe checks the active BLAS
+  providers and observed one then two threads in both OpenBLAS
+  libraries. Dispatcher digests and the archive volume matched.
+  [Single-thread receipt](verification/thread1.json) ·
+  [Two-thread receipt](verification/thread2.json)
+- Reproduced the bounded certificate controls and retained rows.
+  Independently reran both archived diagnostic readbacks and compared them
+  byte-for-byte against the committed receipts. Verified 45
+  distinct Git locks and all 28 materialized native calibration files.
+  Reconstructed all 15,360 outstanding fine IDs and the full conditional
+  roster from the native generator. No heldout outcomes were opened.
+- Charged 91 additional CPU seconds to closeout for V4.7 read-only
+  verification. Current unreserved allowance is 1,365.314392 CPU
+  seconds. The latest qualified eight-pair and full-study upper bounds are
+  absent. No diagnostic or scientific population generation was launched.
+  [Resource decision](RESOURCE_DECISION.json) ·
+  [Calibration decision](CALIBRATION_DECISION.json)

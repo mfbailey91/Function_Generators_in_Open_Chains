@@ -1,0 +1,75 @@
+{
+  "actual_blas_thread_counts": [
+    [
+      1
+    ],
+    [
+      2
+    ]
+  ],
+  "interpretation": "The recorded environment can match while the actual BLAS execution configuration differs. Future profiled bounds must pin or verify this configuration. This probe does not claim that current blocked continuation was admitted, nor measure the runtime impact.",
+  "portability_gap_reproduced": true,
+  "recorded_environment_equal": true,
+  "reviewed_commit": "b3d4496cb9d8cac6bbb7fa922ed5d4188ea9d8cf",
+  "runs": [
+    {
+      "actual_blas_pools": [
+        {
+          "architecture": "VORTEX",
+          "internal_api": "openblas",
+          "num_threads": 1,
+          "prefix": "libopenblas",
+          "threading_layer": "openmp",
+          "user_api": "blas",
+          "version": "0.3.34"
+        }
+      ],
+      "recorded_environment": {
+        "machine": "arm64",
+        "packages": {
+          "numpy": "2.4.6",
+          "scipy": "1.17.1"
+        },
+        "platform": "macOS-15.7.9-arm64-arm-64bit",
+        "population_ompl": "outside_frozen_primary_matrix",
+        "python": "3.11.15 | packaged by conda-forge | (main, Jun 11 2026, 03:29:05) [Clang 19.1.7 ]",
+        "python_implementation": "CPython",
+        "schema_version": "v4.7.population_environment.v1"
+      },
+      "recorded_environment_digest": "a2700216920633a38ea7aee7199109c31458385534294a8f86595ded1bc74a97",
+      "requested_blas_threads": 1
+    },
+    {
+      "actual_blas_pools": [
+        {
+          "architecture": "VORTEX",
+          "internal_api": "openblas",
+          "num_threads": 2,
+          "prefix": "libopenblas",
+          "threading_layer": "openmp",
+          "user_api": "blas",
+          "version": "0.3.34"
+        }
+      ],
+      "recorded_environment": {
+        "machine": "arm64",
+        "packages": {
+          "numpy": "2.4.6",
+          "scipy": "1.17.1"
+        },
+        "platform": "macOS-15.7.9-arm64-arm-64bit",
+        "population_ompl": "outside_frozen_primary_matrix",
+        "python": "3.11.15 | packaged by conda-forge | (main, Jun 11 2026, 03:29:05) [Clang 19.1.7 ]",
+        "python_implementation": "CPython",
+        "schema_version": "v4.7.population_environment.v1"
+      },
+      "recorded_environment_digest": "a2700216920633a38ea7aee7199109c31458385534294a8f86595ded1bc74a97",
+      "requested_blas_threads": 2
+    }
+  ],
+  "scope": "Deterministic environment-identity probe; no timing or scientific workload",
+  "source_paths": [
+    "src/inequality_mechanisms/experiments/v4/population_campaign_runtime.py:121-132",
+    "src/inequality_mechanisms/experiments/v4/population_campaign.py:815-820"
+  ]
+}

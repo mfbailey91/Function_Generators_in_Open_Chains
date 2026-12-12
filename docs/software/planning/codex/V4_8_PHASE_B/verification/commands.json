@@ -1,0 +1,104 @@
+[
+  {
+    "command": [
+      "python",
+      "scripts/generate_v4_7_phase_b_diagnostic.py",
+      "--check",
+      "--retained-calibration",
+      "<custody-verified-calibration-root>"
+    ],
+    "exit_code": 0,
+    "log": "verification/launch_preflight.json",
+    "source_revision": "0f0349e7009be1e0a126bffb332d0082dd1fe22d"
+  },
+  {
+    "command": [
+      "caffeinate",
+      "-i",
+      "python",
+      "scripts/generate_v4_7_phase_b_diagnostic.py",
+      "--run",
+      "--retained-calibration",
+      "<custody-verified-calibration-root>"
+    ],
+    "exit_code": 0,
+    "log": "results/v4_review/v4_7_fine_resource_qualification/supervisor.jsonl",
+    "source_revision": "0f0349e7009be1e0a126bffb332d0082dd1fe22d"
+  },
+  {
+    "command": [
+      "python",
+      "docs/software/planning/codex/V4_8_PHASE_B/verify_diagnostic.py",
+      "results/v4_review/v4_7_fine_resource_qualification"
+    ],
+    "exit_code": 0,
+    "log": "verification/readback.json",
+    "source_revision": "0f0349e7009be1e0a126bffb332d0082dd1fe22d"
+  },
+  {
+    "command": [
+      "git",
+      "cat-file",
+      "blob",
+      "<each tracked evidence blob>",
+      "+ SHA-256 and retained bytes comparison"
+    ],
+    "exit_code": 0,
+    "log": "verification/committed_archive_readback.json",
+    "tested_revision": "e552a2b548921e02aa0b12570265257ce1f1146c"
+  },
+  {
+    "command": [
+      "python",
+      "-m",
+      "ruff",
+      "check",
+      "<all changed Python files>"
+    ],
+    "exit_code": 0,
+    "log": "verification/gates/ruff.log",
+    "source_revision": "0f0349e7009be1e0a126bffb332d0082dd1fe22d"
+  },
+  {
+    "command": [
+      "python",
+      "-m",
+      "ruff",
+      "format",
+      "--check",
+      "<all changed Python files>"
+    ],
+    "exit_code": 0,
+    "log": "verification/gates/ruff.log",
+    "source_revision": "0f0349e7009be1e0a126bffb332d0082dd1fe22d"
+  },
+  {
+    "command": [
+      "python",
+      "-m",
+      "mypy",
+      "--strict",
+      "--follow-imports=silent",
+      "<all changed src and scripts Python files>"
+    ],
+    "exit_code": 0,
+    "log": "verification/gates/strict_mypy.log",
+    "source_revision": "0f0349e7009be1e0a126bffb332d0082dd1fe22d"
+  },
+  {
+    "command": [
+      "python",
+      "-m",
+      "pytest",
+      "-q",
+      "-p",
+      "no:cacheprovider",
+      "--junitxml=<shard-specific>",
+      "--basetemp=<shard-specific>",
+      "<exact file partition per shard>"
+    ],
+    "exit_code": 0,
+    "log": "verification/gates/full_regression.json",
+    "tested_revision": "e552a2b548921e02aa0b12570265257ce1f1146c"
+  }
+]

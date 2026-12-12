@@ -1,0 +1,73 @@
+{
+  "source_revision": "435d85b3ac4fc515658fe392cbecd56d08563384",
+  "runtime": "Python 3.11 with NumPy 2.4.6 and genuine isolated SciPy 1.17.1 OpenBLAS, pinned numerical pools at one thread except explicit runtime probe",
+  "quality_gates": [
+    {
+      "command": [
+        "python",
+        "scripts/check_v4_4_quality.py"
+      ],
+      "exit_code": 0,
+      "output": "All checks passed!\n37 files already formatted\nSuccess: no issues found in 16 source files\n"
+    },
+    {
+      "command": [
+        "python",
+        "scripts/check_v4_7_quality.py"
+      ],
+      "exit_code": 0,
+      "output": "All checks passed!\n43 files already formatted\nSuccess: no issues found in 26 source files\n"
+    },
+    {
+      "command": [
+        "python",
+        "scripts/check_v4_8_quality.py"
+      ],
+      "exit_code": 0,
+      "output": "All checks passed!\n26 files already formatted\nSuccess: no issues found in 13 source files\n"
+    },
+    {
+      "command": [
+        "python",
+        "scripts/check_v4_8_completion_package.py"
+      ],
+      "exit_code": 0,
+      "output": "Completion package consistent; mission state: incomplete_execution.\nScientific acceptance is not evaluated by this package checker.\n"
+    }
+  ],
+  "focused_pytest": {
+    "exit_code": 0,
+    "tests_passed": 163,
+    "output": "focused.log"
+  },
+  "full_pytest": {
+    "exit_code": 0,
+    "tested_revision": "435d85b3ac4fc515658fe392cbecd56d08563384",
+    "file_partition": "regression_file_partition.json",
+    "report": "full_regression.json"
+  },
+  "baseline_support_control": {
+    "source_revision": "37f7c376e78d8c451d74912cfe872c735009a635",
+    "false_support_report": {
+      "outcome": "certified",
+      "diagnostic": null
+    },
+    "final_support_report": {
+      "outcome": "rejected",
+      "diagnostic": "positive_y support is below the maximum projection"
+    }
+  },
+  "frozen_phase_b_receipt_matches_exactly": true,
+  "deterministic_eight_means_readback_matches_exactly": true,
+  "retained_configuration_and_result_diff_exit_code": 0,
+  "receipt_sha256": {
+    "full_regression.json": "e7ff9e357e320a03c42fc68ff8dd81bcd39af947f4d782b1e21505613a72a510",
+    "regression_file_partition.json": "9851a2e39835c2751fdef133a1b3638ce97c544cae33027eed3bb12152dc2a31",
+    "focused.log": "b56f013db1a4fea9c9d4753602f2993edea0f253d67005e0d3feedc4d0ba1ea7",
+    "fresh_velocity_smoke.json": "bbadc0179716316fec0e7ddb36ee31e44e85ebdf33d3a8a8bc1391b974d601e5",
+    "retained_velocity_readback.json": "7d3dc5d306ddddac2192c060a069bae263d30df07f8c7673bc02dc5b6bd40410",
+    "isotropic_oracle.log": "06d4cd94fd0cae956697e280c75d4765cc238af7284e6fedabcec5b490982bf2",
+    "runtime_identity.json": "bb23295a504fc020ada7a83e8195257bfef96d7174a9ea66ffe301762fe337ab",
+    "adversarial_controls.json": "32a522a18888d3e4fefa2ddec5025d858fa6f97c707c4af3ecd60ac1324de504"
+  }
+}
