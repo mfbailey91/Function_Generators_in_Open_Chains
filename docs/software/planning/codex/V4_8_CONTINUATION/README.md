@@ -31,6 +31,9 @@ decision, exact outstanding workload, and options for owner review.
 [Resource receipt](RESOURCE_DECISION.json) ·
 [Calibration receipt](CALIBRATION_DECISION.json)
 
+The [approved profiling results](APPROVED_PROFILE_RESULT.md) record the
+settled diagnostic coverage, charges, and remaining resource gates.
+
 ## Repeat the read-only checks
 
 Use the recorded one-thread numerical environment in
