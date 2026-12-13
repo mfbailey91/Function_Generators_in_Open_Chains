@@ -71,3 +71,5 @@
   [Independent receipt](verification/approved_profile/c.json)
 - Profiling slot D settled as `completed` at `5026145a`. Its invocation charged 3,943 CPU seconds. Independent readback charged 9 CPU seconds to the review allocation. The slot added zero scientific campaign cells.
   [Independent receipt](verification/approved_profile/d.json)
+- Profiling slot E settled as `completed` at `9241dc05`. Its invocation charged 11 CPU seconds. Independent readback charged 4 CPU seconds to the review allocation. The slot added zero scientific campaign cells.
+  [Independent receipt](verification/approved_profile/e.json)
