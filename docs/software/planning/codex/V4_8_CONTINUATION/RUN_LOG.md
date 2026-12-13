@@ -65,3 +65,5 @@
 - Profiling slot B1 settled as `completed` at `95d22eaa`. Its invocation charged 16,833 CPU seconds. Independent readback charged 11 CPU seconds to the review allocation. The slot added zero scientific campaign cells.
   [Independent receipt](verification/approved_profile/b1.json)
 - Published the tested profiling source and Block A receipts in [draft PR #34](https://github.com/mfbailey91/Function_Generators_in_Open_Chains/pull/34) at review head `5959d991`. The canonical branch retains full raw evidence.
+- Profiling slot B2 settled as `completed` at `bac70b3e`. Its invocation charged 16,621 CPU seconds. Independent readback charged 12 CPU seconds to the review allocation. The slot added zero scientific campaign cells.
+  [Independent receipt](verification/approved_profile/b2.json)
