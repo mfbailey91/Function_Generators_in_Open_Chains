@@ -1232,6 +1232,8 @@ def reconcile_workload_applicability(
                 execution_digest=execution_digest,
                 phase_columns=columns,
             ).to_dict()
+            # Match the serialized qualification report's JSON array representation.
+            work["phase_columns"] = list(columns)
             controls = {name: value for name, value in work.items() if name != "cohort"}
             matches = numerical_matches.get(population_digest(controls), [])
             same_cohort = any(
