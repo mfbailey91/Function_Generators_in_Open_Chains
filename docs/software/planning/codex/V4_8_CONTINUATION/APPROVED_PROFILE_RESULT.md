@@ -110,6 +110,31 @@ layout and these two calibration pairs. Neither resolves the separate
 A censor or supplies a completion bound for the frozen production
 cohort.
 
+## Block C — Four columns at the conditional levels
+
+The selected calibration pair completed and exactly reproduced
+2,688 cells across 768 planning, 384 tracking, 384 force, and 1,152 flow
+cells. The separate readback verified all retained payloads and the
+complete replay witness. Raw evidence was committed as `7a6b43d0`.
+[Independent readback](verification/approved_profile/c.json)
+
+Grid 65 cold setup took 102.556 CPU seconds in generation and 103.550
+in replay. Primary attachment and search took 106.437 and 512.054 CPU
+seconds, respectively. Pair ZIP publication took 199.550 CPU seconds
+and primary native readback with validation took 220.495. The
+generation path used 4,587.958 CPU seconds. Fresh replay and streamed
+archive reads used 3,863.978 CPU seconds. These stages include nested
+work. Tracking used `dt = 0.01` and flow used `dt = 0.005` under the
+fixed horizon. Those levels are conditional on numerical calibration.
+
+The pair ZIP occupied 343,946,637 bytes. Block C retained 374,554,134
+raw bytes and peaked at 1,062,100,327 incremental bytes including
+scratch. The aggregate worker and supervisor RSS upper bound was
+775,815,168 bytes. Generation, validation and replay charged 8,618 CPU
+seconds, and the independent readback charged 11. With Block C
+settled, the cumulative charge was 47,680 CPU seconds and raw
+retention was 1,830,398,401 bytes plus compact receipts.
+
 ## Admission
 
 Block A contributes zero scientific cells. Its observed reuse and
