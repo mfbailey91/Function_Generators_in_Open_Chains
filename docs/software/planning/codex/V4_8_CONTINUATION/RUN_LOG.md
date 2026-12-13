@@ -54,3 +54,9 @@
   E reserves 150 aggregate CPU seconds for each of six independent
   slot readbacks, with 1,900 CPU seconds for the final review. The
   scientific campaign and its reserves remain separate.
+- Source `01584307` passed all 2,425 repository tests with zero
+  skips, 66 focused tests, both quality checks, and the completion
+  package check. Launched the registered profiling sequence. Block A's
+  live watchdog began on the first grid-65 pair. Raw slot trees remain
+  uncommitted until settled and independently read.
+  [Committed-source regression](verification/approved_profile/full_source_regression.json)
