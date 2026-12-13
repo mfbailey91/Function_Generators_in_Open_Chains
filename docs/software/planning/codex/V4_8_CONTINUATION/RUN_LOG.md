@@ -60,3 +60,5 @@
   live watchdog began on the first grid-65 pair. Raw slot trees remain
   uncommitted until settled and independently read.
   [Committed-source regression](verification/approved_profile/full_source_regression.json)
+- Profiling slot A settled as `censored` at `17bcd283`. Its invocation charged 5,553 CPU seconds. Independent readback charged 21 CPU seconds to the review allocation. The slot added zero scientific campaign cells.
+  [Independent receipt](verification/approved_profile/a.json)
