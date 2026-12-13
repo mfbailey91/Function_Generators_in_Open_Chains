@@ -44,3 +44,8 @@
   absent. No diagnostic or scientific population generation was launched.
   [Resource decision](RESOURCE_DECISION.json) ·
   [Calibration decision](CALIBRATION_DECISION.json)
+- Opened [draft PR #34](https://github.com/mfbailey91/Function_Generators_in_Open_Chains/pull/34) stacked on PR #33.
+  The review branch carries the checked source and compact receipts.
+  The canonical local branch retains the original raw objects, including
+  the 601,217,791-byte native pair ZIP. The review is open and owner
+  review remains pending.
