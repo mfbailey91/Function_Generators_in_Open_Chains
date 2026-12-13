@@ -1,0 +1,89 @@
+{
+  "schema_version": "v4.8.phase_a_observed_execution_identity.v1",
+  "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+  "identity": {
+    "schema_version": "v4.8.population_resource_execution.v1",
+    "bound_scope": "machine_specific",
+    "environment": {
+      "schema_version": "v4.8.population_environment.v2",
+      "python": "3.11.15 | packaged by conda-forge | (main, Jun 11 2026, 03:29:05) [Clang 19.1.7 ]",
+      "python_implementation": "CPython",
+      "platform": "macOS-15.7.9-arm64-arm-64bit",
+      "processor": {
+        "architecture": "arm64",
+        "model": "Apple M4 Max",
+        "active_logical_cpus": 14,
+        "installed_logical_cpus": 14,
+        "physical_cores": 14,
+        "physical_memory_bytes": 38654705664,
+        "capacity_source": "darwin_sysctl"
+      },
+      "packages": {
+        "numpy": "2.4.6",
+        "scipy": "1.17.1"
+      },
+      "numerical_runtime": {
+        "pools": [
+          {
+            "library": "libomp.dylib",
+            "sha256": "844796bbd71a7492d78776fad75a306fbb1206e521c1d4ca593e5c1b83d338f1",
+            "user_api": "openmp",
+            "internal_api": "openmp",
+            "version": null,
+            "num_threads": 1,
+            "threading_layer": null,
+            "architecture": null
+          },
+          {
+            "library": "libopenblas.0.dylib",
+            "sha256": "e165f76c33c8d4a7b020e158464e1a5ffc5834b4f788ed2d9374c58abf2c0790",
+            "user_api": "blas",
+            "internal_api": "openblas",
+            "version": "0.3.34",
+            "num_threads": 1,
+            "threading_layer": "openmp",
+            "architecture": "VORTEX"
+          }
+        ],
+        "dispatch": {
+          "numpy_matmul": [
+            {
+              "library": "libopenblas.0.dylib",
+              "inspected_blas_sha256": "e165f76c33c8d4a7b020e158464e1a5ffc5834b4f788ed2d9374c58abf2c0790"
+            }
+          ],
+          "numpy_linalg": [
+            {
+              "library": "libopenblas.0.dylib",
+              "inspected_blas_sha256": "e165f76c33c8d4a7b020e158464e1a5ffc5834b4f788ed2d9374c58abf2c0790"
+            }
+          ],
+          "scipy_blas": [
+            {
+              "library": "libBLAS.dylib",
+              "inspected_blas_sha256": null
+            }
+          ],
+          "scipy_lapack": [
+            {
+              "library": "libLAPACK.dylib",
+              "inspected_blas_sha256": null
+            }
+          ]
+        }
+      },
+      "population_ompl": "outside_frozen_primary_matrix"
+    },
+    "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+    "design_digest": "406e8f439fe015a1d0def148805dcce12b9a09c08e0422af4310a62ebb93998a",
+    "workers": 1,
+    "cache_regime": "one_evaluator_per_phase_attempt_or_replay_one_live_pair_level_and_task"
+  },
+  "sha256": "ee6aa68d581696d628f41d01acc546c554216afee7c00590dc1e2afffc86c95c",
+  "qualification_issues": [
+    "unverified_backend_scipy_blas",
+    "unverified_backend_scipy_lapack"
+  ],
+  "qualification_status": "insufficient_profile",
+  "applicability": "A machine-specific bound requires an identical verified source, workload, processor capacity, active backend and threading configuration, workers, cache regime, phase work grouping, and retention representation. Historical unverified journals retain observation-only status."
+}

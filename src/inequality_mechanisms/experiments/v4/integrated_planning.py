@@ -36,6 +36,10 @@ from inequality_mechanisms.experiments.v4.integrated_task_bank import (
 from inequality_mechanisms.experiments.v4.intrinsic_static_wrench_config import (
     FROZEN_MECHANISM_IDS,
 )
+from inequality_mechanisms.experiments.v4.population_measurement import (
+    StageObserver,
+    measure_stage,
+)
 from inequality_mechanisms.graphs.embedded import (
     EmbeddedPlanningGraph,
     UniformOutputLattice,
@@ -87,42 +91,47 @@ def build_integrated_planning_lattice(
     *,
     n: int,
     edge_n_samples: int,
+    observer: StageObserver | None = None,
 ) -> IntegratedPlanningLattice:
     """Embed one uniform Q lattice, then admit each edge across all arms."""
     if set(arms) != set(FROZEN_MECHANISM_IDS):
         raise IntegratedPlanningError(
             "the integrated planner requires exactly three arms"
         )
-    output_space = OutputSpace(
-        tuple(
-            OutputAxis(AxisTopology.BOUNDED_REVOLUTE, lower, upper)
-            for lower, upper in zip(domain.lower, domain.upper, strict=True)
+    with measure_stage(observer, "common_q_lattice", grid_n=n):
+        output_space = OutputSpace(
+            tuple(
+                OutputAxis(AxisTopology.BOUNDED_REVOLUTE, lower, upper)
+                for lower, upper in zip(domain.lower, domain.upper, strict=True)
+            )
         )
-    )
-    shared = UniformOutputLattice.from_output_space(output_space, (n, n))
+        shared = UniformOutputLattice.from_output_space(output_space, (n, n))
     embeddings: dict[str, EmbeddedPlanningGraph] = {}
     costs: dict[str, EdgeCost] = {}
     for arm_id in FROZEN_MECHANISM_IDS:
-        arm = arms[arm_id]
-        cert = arm.branch.certificate
-        if not contains_closed_q_box(
-            cert.output_lower, cert.output_upper, domain.lower, domain.upper
-        ):
-            raise IntegratedPlanningError(f"{arm_id} does not contain the entire B")
-        embedded = EmbeddedPlanningGraph.from_output_lattice(shared, arm.branch)
-        embeddings[arm_id] = embedded
-        planning_robot = arm.robot
-        if isinstance(planning_robot, OperatingBranchRobotModel):
-            planning_robot = planning_robot.with_cached_inverse()
-        midpoint_u = 0.5 * (np.asarray(cert.input_lower) + np.asarray(cert.input_upper))
-        assembly = planning_robot.state_from_input(midpoint_u).assembly_state
-        costs[arm_id] = integrated_actuator_edge_cost(
-            embedded,
-            planning_robot,
-            scene=FreeSpaceScene(planning_robot),
-            n_samples=edge_n_samples,
-            assembly_state=dict(assembly),
-        )
+        with measure_stage(observer, "embed_certified_arm", arm_id=arm_id):
+            arm = arms[arm_id]
+            cert = arm.branch.certificate
+            if not contains_closed_q_box(
+                cert.output_lower, cert.output_upper, domain.lower, domain.upper
+            ):
+                raise IntegratedPlanningError(f"{arm_id} does not contain the entire B")
+            embedded = EmbeddedPlanningGraph.from_output_lattice(shared, arm.branch)
+            embeddings[arm_id] = embedded
+            planning_robot = arm.robot
+            if isinstance(planning_robot, OperatingBranchRobotModel):
+                planning_robot = planning_robot.with_cached_inverse()
+            midpoint_u = 0.5 * (
+                np.asarray(cert.input_lower) + np.asarray(cert.input_upper)
+            )
+            assembly = planning_robot.state_from_input(midpoint_u).assembly_state
+            costs[arm_id] = integrated_actuator_edge_cost(
+                embedded,
+                planning_robot,
+                scene=FreeSpaceScene(planning_robot),
+                n_samples=edge_n_samples,
+                assembly_state=dict(assembly),
+            )
     reference = embeddings[FROZEN_MECHANISM_IDS[0]]
     if any(
         not np.array_equal(reference.valid_nodes, graph.valid_nodes)
@@ -131,13 +140,11 @@ def build_integrated_planning_lattice(
         raise IntegratedPlanningError(
             "the common Q grid has different arm validity masks"
         )
-    return IntegratedPlanningLattice(
-        domain,
-        n,
-        edge_n_samples,
-        embeddings,
-        compile_paired_finite_neighbors(reference, costs),
-    )
+    with measure_stage(
+        observer, "compile_paired_lattice_edges", edge_n_samples=edge_n_samples
+    ):
+        compiled = compile_paired_finite_neighbors(reference, costs)
+    return IntegratedPlanningLattice(domain, n, edge_n_samples, embeddings, compiled)
 
 
 def _query_endpoints(
@@ -386,51 +393,57 @@ def solve_integrated_planning(
     arms: Mapping[str, AtlasArm],
     lattice: IntegratedPlanningLattice,
     task: IntegratedMotionTask,
+    *,
+    observer: StageObserver | None = None,
 ) -> dict[str, Any]:
     """Run both native solvers and direct interpolation for the same 3-arm query."""
     if lattice.domain != task.domain:
         raise IntegratedPlanningError(
             "task domain differs from cached planning lattice"
         )
-    endpoints = {name: _query_endpoints(arm, task) for name, arm in arms.items()}
-    overlays = {
-        name: QueryOverlayGraph(
-            base=lattice.embedded[name],
-            start_q=np.asarray(task.q_start),
-            goal_q=np.asarray(task.q_goal),
-            dedup_tol=_POSE_ATOL,
-            edge_n_samples=lattice.edge_n_samples,
+    with measure_stage(observer, "planning_query_attachments", task_id=task.task_id):
+        endpoints = {name: _query_endpoints(arm, task) for name, arm in arms.items()}
+        overlays = {
+            name: QueryOverlayGraph(
+                base=lattice.embedded[name],
+                start_q=np.asarray(task.q_start),
+                goal_q=np.asarray(task.q_goal),
+                dedup_tol=_POSE_ATOL,
+                edge_n_samples=lattice.edge_n_samples,
+            )
+            for name in FROZEN_MECHANISM_IDS
+        }
+        endpoint_ids = {
+            (overlay.start_node_id, overlay.goal_node_id)
+            for overlay in overlays.values()
+        }
+        if len(endpoint_ids) != 1:
+            raise IntegratedPlanningError(
+                "paired exact query endpoints attach to different node IDs"
+            )
+        extra, attachment_costs, rejected = _query_topology(
+            lattice=lattice,
+            overlays=overlays,
+            arms=arms,
+            starts={name: data[0] for name, data in endpoints.items()},
         )
-        for name in FROZEN_MECHANISM_IDS
-    }
-    endpoint_ids = {
-        (overlay.start_node_id, overlay.goal_node_id) for overlay in overlays.values()
-    }
-    if len(endpoint_ids) != 1:
-        raise IntegratedPlanningError(
-            "paired exact query endpoints attach to different node IDs"
-        )
-    extra, attachment_costs, rejected = _query_topology(
-        lattice=lattice,
-        overlays=overlays,
-        arms=arms,
-        starts={name: data[0] for name, data in endpoints.items()},
-    )
     outputs: dict[str, Any] = {}
     for name, arm in arms.items():
         graph = _QueryGraph(lattice.compiled.graph, overlays[name], extra)
-        runs = {
-            algorithm: _search(
-                name=name,
-                arm=arm,
-                lattice=lattice,
-                graph=graph,
-                attachment_costs=attachment_costs[name],
-                task=task,
-                algorithm=algorithm,
-            )
-            for algorithm in ("dijkstra", "astar")
-        }
+        runs = {}
+        for algorithm in ("dijkstra", "astar"):
+            with measure_stage(
+                observer, "planning_search", arm_id=name, algorithm=algorithm
+            ):
+                runs[algorithm] = _search(
+                    name=name,
+                    arm=arm,
+                    lattice=lattice,
+                    graph=graph,
+                    attachment_costs=attachment_costs[name],
+                    task=task,
+                    algorithm=algorithm,
+                )
         dijkstra, astar = runs["dijkstra"], runs["astar"]
         d_cost, a_cost = dijkstra["objective_cost"], astar["objective_cost"]
         if dijkstra["status"] != astar["status"] or (
@@ -440,12 +453,11 @@ def solve_integrated_planning(
             raise IntegratedPlanningError(
                 f"{name} native solvers disagree on represented optimum"
             )
-        outputs[name] = {
-            **runs,
-            "direct_output_linear": _direct_reference(
+        with measure_stage(observer, "planning_direct_reference", arm_id=name):
+            direct = _direct_reference(
                 arm, *endpoints[name], n_samples=lattice.edge_n_samples
-            ),
-        }
+            )
+        outputs[name] = {**runs, "direct_output_linear": direct}
     return {
         "task_id": task.task_id,
         "grid_n": lattice.n,

@@ -1,0 +1,570 @@
+{
+  "schema_version": "v4.8.phase_a_independent_review.v1",
+  "reviewed_source": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+  "intermediate_source_with_false_passes": "485e9607744c8d71035f72c6c840f14b4a63351b",
+  "review_role": "Independent read-only source inspection and whole-record synthetic verification",
+  "scope": "Directional and isotropic capacity, evidence labels, machine-specific bounds and backwards-compatible historical inspection.",
+  "methods": [
+    "Derived unique full-rank actuator demand from the adjugate and disk containment from both inverse row norms. Compared with the producer's independently implemented polygon-edge area and face-length identities including rate-limit normalization.",
+    "Checked cross multiplication and exact binary64 lifts, separate 32-epsilon feasibility and 64-epsilon maximality budgets, handling of transport uncertainty only after an exact certificate fails, and rank-deficient ambient zero.",
+    "Tested forged matrix and displayed-corner fields plus self-consistent wrong named physical targets and dependent IK entries in complete records.",
+    "Changed machine source, worker count, BLAS threads, cache contract, workload design, model, representation and each independently required runtime interface. Inspected the campaign decision's fresh runtime observation and its locked digest.",
+    "Reviewed static frozen provenance relationships and the distinction between historical observations, synthetic resource bounds, and unexecuted diagnostic work."
+  ],
+  "additional_false_passes_reproduced_then_retested": {
+    "dropped_weak_axis_ray_jacobian": {
+      "first": {
+        "outcome": "certified",
+        "diagnostic": null
+      },
+      "final": {
+        "outcome": "rejected",
+        "diagnostic": "full-rank raw ray Jacobian mismatch"
+      }
+    },
+    "dropped_weak_axis_ray_velocity_corners": {
+      "first": {
+        "outcome": "certified",
+        "diagnostic": null
+      },
+      "final": {
+        "outcome": "rejected",
+        "diagnostic": "ray corners disagrees with independent algebra"
+      }
+    },
+    "dropped_weak_axis_velocity_corners": {
+      "first": {
+        "outcome": "certified",
+        "diagnostic": null
+      },
+      "final": {
+        "outcome": "rejected",
+        "diagnostic": "velocity corners disagrees with independent algebra"
+      }
+    },
+    "coordinated_cardinal_underclaim": {
+      "first": {
+        "outcome": "certified",
+        "diagnostic": null,
+        "true_positive_x_max": 1.0,
+        "altered_max": 0.42857142857142855
+      },
+      "final": {
+        "outcome": "rejected",
+        "diagnostic": "positive_x direction disagrees with independent algebra",
+        "true_positive_x_max": 1.0,
+        "altered_max": 0.42857142857142855
+      }
+    },
+    "coordinated_cardinal_overclaim": {
+      "first": {
+        "outcome": "certified",
+        "diagnostic": null,
+        "true_positive_x_max": 0.42857142857142855,
+        "altered_max": 1.0
+      },
+      "final": {
+        "outcome": "rejected",
+        "diagnostic": "positive_x direction disagrees with independent algebra",
+        "true_positive_x_max": 0.42857142857142855,
+        "altered_max": 1.0
+      }
+    },
+    "coordinated_radial_overclaim": {
+      "first": {
+        "outcome": "certified",
+        "diagnostic": null,
+        "true_radial_max": 0.8838834764831844,
+        "altered_max": 1.4142135623730963
+      },
+      "final": {
+        "outcome": "rejected",
+        "diagnostic": "radial direction disagrees with independent algebra",
+        "true_radial_max": 0.8838834764831844,
+        "altered_max": 1.4142135623730963
+      }
+    }
+  },
+  "supplementary_whole_record_dispositions": {
+    "unit": {
+      "outcome": "certified",
+      "diagnostic": null
+    },
+    "unit_ray_0.875": {
+      "outcome": "rejected",
+      "diagnostic": "positive_y ray speed is below the maximum (rate-box boundary)"
+    },
+    "unit_ray_1.125": {
+      "outcome": "rejected",
+      "diagnostic": "positive_y ray speed exceeds the normalized actuator rate box"
+    },
+    "unit_radius_0.875": {
+      "outcome": "rejected",
+      "diagnostic": "isotropic speed is below the maximum inscribed radius"
+    },
+    "unit_radius_1.125": {
+      "outcome": "rejected",
+      "diagnostic": "isotropic speed exceeds the normalized actuator rate box"
+    },
+    "permuted": {
+      "outcome": "certified",
+      "diagnostic": null
+    },
+    "permuted_ray_0.875": {
+      "outcome": "rejected",
+      "diagnostic": "positive_y ray speed is below the maximum (rate-box boundary)"
+    },
+    "permuted_ray_1.125": {
+      "outcome": "rejected",
+      "diagnostic": "positive_y ray speed exceeds the normalized actuator rate box"
+    },
+    "permuted_radius_0.875": {
+      "outcome": "rejected",
+      "diagnostic": "isotropic speed is below the maximum inscribed radius"
+    },
+    "permuted_radius_1.125": {
+      "outcome": "rejected",
+      "diagnostic": "isotropic speed exceeds the normalized actuator rate box"
+    },
+    "cancellation": {
+      "outcome": "certified",
+      "diagnostic": null
+    },
+    "cancellation_ray_0.875": {
+      "outcome": "rejected",
+      "diagnostic": "positive_y ray speed is below the maximum (rate-box boundary)"
+    },
+    "cancellation_ray_1.125": {
+      "outcome": "rejected",
+      "diagnostic": "positive_y ray speed exceeds the normalized actuator rate box"
+    },
+    "cancellation_radius_0.875": {
+      "outcome": "rejected",
+      "diagnostic": "isotropic speed is below the maximum inscribed radius"
+    },
+    "cancellation_radius_1.125": {
+      "outcome": "rejected",
+      "diagnostic": "isotropic speed exceeds the normalized actuator rate box"
+    },
+    "rank_0_zero_disk": {
+      "outcome": "certified",
+      "diagnostic": null
+    },
+    "rank_0_invented_disk": {
+      "outcome": "rejected",
+      "diagnostic": "rank-deficient ambient isotropic speed mismatch"
+    },
+    "rank_1_zero_disk": {
+      "outcome": "certified",
+      "diagnostic": null
+    },
+    "rank_1_invented_disk": {
+      "outcome": "rejected",
+      "diagnostic": "rank-deficient ambient isotropic speed mismatch"
+    },
+    "rank_0_invented_out_of_range_ray": {
+      "outcome": "rejected",
+      "diagnostic": "positive_y zero-inherited-range ray speed mismatch"
+    },
+    "rank_1_invented_out_of_range_ray": {
+      "outcome": "rejected",
+      "diagnostic": "positive_y outside-inherited-range ray speed mismatch"
+    },
+    "binary64_ray_31_epsilon": {
+      "outcome": "certified",
+      "diagnostic": null
+    },
+    "binary64_ray_33_epsilon": {
+      "outcome": "unresolved",
+      "diagnostic": "positive_y ray speed boundary utilization exceeds certifiable transport precision"
+    },
+    "binary64_ray_-63_epsilon": {
+      "outcome": "certified",
+      "diagnostic": null
+    },
+    "binary64_ray_-65_epsilon": {
+      "outcome": "unresolved",
+      "diagnostic": "positive_y ray speed boundary utilization exceeds certifiable transport precision"
+    },
+    "binary64_radius_31_epsilon": {
+      "outcome": "certified",
+      "diagnostic": null
+    },
+    "binary64_radius_33_epsilon": {
+      "outcome": "unresolved",
+      "diagnostic": "isotropic speed boundary utilization exceeds transport precision"
+    },
+    "binary64_radius_-63_epsilon": {
+      "outcome": "certified",
+      "diagnostic": null
+    },
+    "binary64_radius_-65_epsilon": {
+      "outcome": "unresolved",
+      "diagnostic": "isotropic speed boundary utilization exceeds transport precision"
+    },
+    "ancillary_falsified_support": {
+      "outcome": "certified",
+      "diagnostic": null
+    },
+    "dropped_weak_axis_ray_jacobian": {
+      "outcome": "rejected",
+      "diagnostic": "full-rank raw ray Jacobian mismatch"
+    },
+    "dropped_weak_axis_ray_velocity_corners": {
+      "outcome": "rejected",
+      "diagnostic": "ray corners disagrees with independent algebra"
+    },
+    "dropped_weak_axis_velocity_corners": {
+      "outcome": "rejected",
+      "diagnostic": "velocity corners disagrees with independent algebra"
+    },
+    "cardinal_underclaim_control": {
+      "outcome": "certified",
+      "diagnostic": null
+    },
+    "coordinated_cardinal_underclaim": {
+      "outcome": "rejected",
+      "diagnostic": "positive_x direction disagrees with independent algebra",
+      "true_positive_x_max": 1.0,
+      "altered_max": 0.42857142857142855
+    },
+    "cardinal_overclaim_control": {
+      "outcome": "certified",
+      "diagnostic": null
+    },
+    "coordinated_cardinal_overclaim": {
+      "outcome": "rejected",
+      "diagnostic": "positive_x direction disagrees with independent algebra",
+      "true_positive_x_max": 0.42857142857142855,
+      "altered_max": 1.0
+    },
+    "canonical_radial_control": {
+      "outcome": "certified",
+      "diagnostic": null
+    },
+    "coordinated_radial_overclaim": {
+      "outcome": "rejected",
+      "diagnostic": "radial direction disagrees with independent algebra",
+      "true_radial_max": 0.8838834764831844,
+      "altered_max": 1.4142135623730963
+    }
+  },
+  "whole_record_counts": {
+    "certified": 13,
+    "rejected": 22,
+    "unresolved": 4
+  },
+  "supplementary_projection_controls": {
+    "synthetic_matching": {
+      "status": "within_envelope",
+      "gaps": [
+        "None"
+      ],
+      "cpu_total": 15460.0
+    },
+    "thread": {
+      "status": "insufficient_profile",
+      "gaps": [
+        "no_exact_profile"
+      ],
+      "cpu_total": null
+    },
+    "concurrency": {
+      "status": "insufficient_profile",
+      "gaps": [
+        "unverified_future_execution_identity"
+      ],
+      "cpu_total": null
+    },
+    "revision": {
+      "status": "insufficient_profile",
+      "gaps": [
+        "no_exact_profile"
+      ],
+      "cpu_total": null
+    },
+    "cache": {
+      "status": "insufficient_profile",
+      "gaps": [
+        "no_exact_profile"
+      ],
+      "cpu_total": null
+    },
+    "design": {
+      "status": "insufficient_profile",
+      "gaps": [
+        "no_exact_profile"
+      ],
+      "cpu_total": null
+    },
+    "model": {
+      "status": "insufficient_profile",
+      "gaps": [
+        "no_exact_profile"
+      ],
+      "cpu_total": null
+    },
+    "shared_missing_numpy_matmul": {
+      "status": "insufficient_profile",
+      "gaps": [
+        "unverified_future_execution_identity"
+      ],
+      "cpu_total": null
+    },
+    "shared_missing_numpy_linalg": {
+      "status": "insufficient_profile",
+      "gaps": [
+        "unverified_future_execution_identity"
+      ],
+      "cpu_total": null
+    },
+    "shared_missing_scipy_blas": {
+      "status": "insufficient_profile",
+      "gaps": [
+        "unverified_future_execution_identity"
+      ],
+      "cpu_total": null
+    },
+    "shared_missing_scipy_lapack": {
+      "status": "insufficient_profile",
+      "gaps": [
+        "unverified_future_execution_identity"
+      ],
+      "cpu_total": null
+    },
+    "different_representation": {
+      "status": "insufficient_profile",
+      "gaps": [
+        "no_exact_profile"
+      ],
+      "cpu_total": null
+    }
+  },
+  "actual_runtime_issues_in_review_environment": [
+    "unverified_processor_or_capacity",
+    "unverified_backend_scipy_blas",
+    "unverified_backend_scipy_lapack"
+  ],
+  "public_original_controls": [
+    {
+      "probe": "ray_exceeds_unit_rate_box",
+      "positive_control_accepted": true,
+      "jacobian": [
+        [
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          1e-12
+        ]
+      ],
+      "original_ray_speed": 1e-12,
+      "mutated_ray_speed": 1.7299999999999999e-12,
+      "actual_rate_utilization": 1.73,
+      "negative_control": {
+        "accepted": false,
+        "exception": "V4_4ArtifactError",
+        "message": "positive_y ray speed exceeds the normalized actuator rate box"
+      },
+      "source": "src/inequality_mechanisms/audits/v4_4_artifact.py:622-644"
+    },
+    {
+      "probe": "exact_policy_zero_command",
+      "positive_control_accepted": true,
+      "jacobian": [
+        [
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          1e-14
+        ]
+      ],
+      "condition": 100000000000000.0,
+      "expected_rates": [
+        1.0,
+        0.0
+      ],
+      "mutated_rates": [
+        0.0,
+        0.0
+      ],
+      "target_velocity": [
+        1.0,
+        0.0
+      ],
+      "achieved_velocity": [
+        0.0,
+        0.0
+      ],
+      "negative_control": {
+        "accepted": false,
+        "exception": "V4_4ArtifactError",
+        "message": "requested IK rates disagree with independent algebra (componentwise backward error 1)"
+      },
+      "source": "src/inequality_mechanisms/audits/v4_4_artifact.py:388-392,765-774"
+    },
+    {
+      "probe": "tracking_condition_diagnostic_1000x",
+      "jacobian": [
+        [
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          1e-12
+        ]
+      ],
+      "original_condition": 1000000000000.0,
+      "mutated_condition": 999999999999999.9,
+      "rank_unchanged": true,
+      "status_unchanged": "near_singular",
+      "negative_control": {
+        "accepted": false,
+        "exception": "V4_4ArtifactError",
+        "message": "tracking u_to_x singular values mismatch"
+      },
+      "scope": "rank-report algebra plus live rank/status replay helpers; not whole package verification",
+      "source": "src/inequality_mechanisms/audits/v4_4_tracking_artifact.py:598-607,681-717"
+    }
+  ],
+  "public_followup_controls": [
+    {
+      "name": "ray_transport_allowance",
+      "jacobian": [
+        [
+          0.75,
+          0.5
+        ],
+        [
+          0.75,
+          0.5000000000009095
+        ]
+      ],
+      "positive_control_accepted": true,
+      "altered_factor": 1.00001,
+      "altered_speed": 9.09503796719946e-13,
+      "exact_peak_utilization": 1.00001,
+      "rate_feasibility_tolerance": 7.105427357601002e-15,
+      "negative_control": {
+        "accepted": false,
+        "exception": "V4_4VerificationUnresolved",
+        "message": "positive_y ray speed boundary utilization exceeds certifiable transport precision"
+      }
+    },
+    {
+      "name": "ray_transport_allowance",
+      "jacobian": [
+        [
+          0.75,
+          0.5
+        ],
+        [
+          0.75,
+          0.5000000000009095
+        ]
+      ],
+      "positive_control_accepted": true,
+      "altered_factor": 1.00003,
+      "altered_speed": 9.095219866139814e-13,
+      "exact_peak_utilization": 1.00003,
+      "rate_feasibility_tolerance": 7.105427357601002e-15,
+      "negative_control": {
+        "accepted": false,
+        "exception": "V4_4VerificationUnresolved",
+        "message": "positive_y ray speed boundary utilization exceeds certifiable transport precision"
+      }
+    },
+    {
+      "name": "ray_transport_allowance",
+      "jacobian": [
+        [
+          0.75,
+          0.5
+        ],
+        [
+          0.75,
+          0.5000000000009095
+        ]
+      ],
+      "positive_control_accepted": true,
+      "altered_factor": 1.0001,
+      "altered_speed": 9.095856512431055e-13,
+      "exact_peak_utilization": 1.0001,
+      "rate_feasibility_tolerance": 7.105427357601002e-15,
+      "negative_control": {
+        "accepted": false,
+        "exception": "V4_4VerificationUnresolved",
+        "message": "positive_y ray speed boundary utilization exceeds certifiable transport precision"
+      }
+    },
+    {
+      "name": "isotropic_speed_exceeds_unit_box",
+      "jacobian": [
+        [
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          1e-12
+        ]
+      ],
+      "positive_control_accepted": true,
+      "original_speed": 1e-12,
+      "altered_speed": 1.7299999999999999e-12,
+      "exact_positive_y_peak_utilization": 1.73,
+      "negative_control": {
+        "accepted": false,
+        "exception": "V4_4ArtifactError",
+        "message": "isotropic speed exceeds the normalized actuator rate box"
+      }
+    }
+  ],
+  "thread_identity": {
+    "per_process_observed_blas": [
+      [
+        1
+      ],
+      [
+        2
+      ]
+    ],
+    "different_recorded_identity": true,
+    "gap_reproduced": false,
+    "command_exit": 1,
+    "exit_convention": "One means the historical gap was absent. Checked actual values independently."
+  },
+  "commands": [
+    {
+      "argv": "python verification/probes/v44_numeric_verifier_probes.py <checkout>",
+      "exit": 0
+    },
+    {
+      "argv": "python verification/probes/ray_isotropic_acceptance.py <checkout>",
+      "exit": 0
+    },
+    {
+      "argv": "python verification/probes/probe_resource_environment_identity.py <checkout> --output <temporary-dir>/independent_runtime.json",
+      "exit": 1
+    },
+    {
+      "argv": "python <temporary-dir>/independent_phase_a_probes.py",
+      "exit": 0
+    }
+  ],
+  "commands_workdir": "Reviewed checkout root. The verification/probes prefix is relative to docs/software/planning/codex/V4_8_CERTIFICATION_FOLLOWUP/.",
+  "verdict": "Pass for the specified Phase A numerical and identity repair contracts",
+  "review_python": "3.11; PYTHONPATH=src:/tmp/v48_phase_a_dependencies; PYTHONDONTWRITEBYTECODE=1; OPENBLAS_NUM_THREADS=OMP_NUM_THREADS=MKL_NUM_THREADS=BLIS_NUM_THREADS=VECLIB_MAXIMUM_THREADS=1; MPLCONFIGDIR=/tmp/v48_phase_a_mpl",
+  "supplementary_probe_sha256": "90247af63add34455add200d00499d07e3905a49754a693079e4f96ddd37561a",
+  "limitations": [
+    "The valid rank-one in-range ray path retains its legacy comparison. Directional support retains a separate generic comparator; a fabricated zero positive-Y support on diag(1,1e-12) passed. These remain outside this full-rank ray and ambient radius certificate.",
+    "The frozen unit-rate artifact verifier is scoped separately from the general nonunit-rate producer.",
+    "The captured platform could not verify SciPy's active BLAS/LAPACK provider limits. The synthetic complete fingerprint is a conditional compatibility control.",
+    "No resource measurement, campaign restart, population qualification, whole-corpus recertification or review approval follows from these tests."
+  ],
+  "failed_acceptance_assertions": []
+}

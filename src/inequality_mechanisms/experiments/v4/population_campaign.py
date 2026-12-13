@@ -48,9 +48,14 @@ from inequality_mechanisms.experiments.v4.population_campaign_design import (
 from inequality_mechanisms.experiments.v4.population_campaign_runtime import (
     PopulationCampaign,
     PopulationCampaignError,
+    _environment,
     publish_population_bytes,
     publish_population_json,
     read_population_json,
+)
+from inequality_mechanisms.experiments.v4.population_execution_identity import (
+    PRODUCTION_CACHE_REGIME,
+    resource_execution_identity,
 )
 from inequality_mechanisms.experiments.v4.population_phase_artifact import (
     PopulationPhaseProgress,
@@ -812,22 +817,29 @@ def _design_projection(
     *,
     resource_profiles: Sequence[ResourceProfile] = (),
 ) -> dict[str, Any]:
-    execution_digest = population_digest(
-        {
-            "environment": dict(campaign.environment),
-            "source_revision": campaign.source_revision,
-            "design_digest": campaign.design_digest,
-        }
-    )
+    workers = int(campaign.design["workers"])
+
+    def identity(environment: Mapping[str, Any]) -> dict[str, Any]:
+        return resource_execution_identity(
+            environment,
+            source_revision=campaign.source_revision,
+            design_digest=campaign.design_digest,
+            workers=workers,
+            cache_regime=PRODUCTION_CACHE_REGIME,
+        )
+
+    # Verify the live process again at the decision, including runtime thread changes
+    # after campaign initialization. Legacy campaign locks cannot qualify new bounds.
     return project_population_work(
         remaining,
-        execution_digest=execution_digest,
+        execution_digest=population_digest(identity(campaign.environment)),
+        execution_identity=identity(_environment(campaign.root)),
         profiles=resource_profiles,
         spent_cpu_seconds=budget.cpu_seconds,
         retained_bytes=budget.artifact_bytes,
         spent_peak_rss_bytes=budget.peak_rss_bytes,
         available_ram_bytes=campaign.ram_capacity_bytes,
-        workers=int(campaign.design["workers"]),
+        workers=workers,
     )
 
 

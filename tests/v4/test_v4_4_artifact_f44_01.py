@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import shutil
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,6 +18,7 @@ from inequality_mechanisms.audits import v4_4_atlas_artifact as atlas_audit
 from inequality_mechanisms.experiments.v4.intrinsic_velocity import (
     velocity_smoke_record,
 )
+from inequality_mechanisms.metrics import velocity
 from inequality_mechanisms.transmission_geometry.differential import rank_report
 from inequality_mechanisms.transmission_geometry.snapshot import (
     METRIC_STATUS_AVAILABLE,
@@ -27,7 +29,9 @@ from inequality_mechanisms.transmission_geometry.snapshot import (
 SMOKE_ROOT = audit.CANONICAL_REPO_ROOT / audit.OUTPUT_REL
 
 
-def _analytic_row(jacobian: np.ndarray) -> dict[str, Any]:
+def _analytic_row(
+    jacobian: np.ndarray, *, point: tuple[float, float] = (1.0, 1.0)
+) -> dict[str, Any]:
     """Build the reviewed synthetic velocity fixture with an analytic Jacobian."""
     identity = np.eye(2)
     rank = rank_report(jacobian)
@@ -39,7 +43,7 @@ def _analytic_row(jacobian: np.ndarray) -> dict[str, Any]:
     snapshot = KinematicGeometrySnapshot(
         u=(0.0, 0.0),
         q=(0.0, 0.0),
-        x=(1.0, 1.0),
+        x=point,
         j_u_to_q=rows(jacobian),
         j_q_to_x=rows(identity),
         j_u_to_x=rows(jacobian),
@@ -112,10 +116,11 @@ def test_review_f1_certifies_dimensionless_rate_box_and_maximum(
         assert not isinstance(exc.value, audit.V4_4VerificationUnresolved)
 
 
-def test_review_f1_leaves_excessive_cancellation_uncertainty_unresolved() -> None:
+@pytest.mark.parametrize("factor", [1.00001, 1.00003, 1.0001, 0.99997])
+def test_review_f1_never_certifies_cancellation_slack(factor: float) -> None:
     row = _analytic_row(np.array([[0.75, 0.5], [0.75, 0.5 + 2.0**-40]]))
     audit.verify_velocity_record(row)
-    row["capability"]["directional_ray_speed"]["positive_y"] *= 1.0001
+    row["capability"]["directional_ray_speed"]["positive_y"] *= factor
     with pytest.raises(audit.V4_4VerificationUnresolved, match="boundary utilization"):
         audit.verify_velocity_record(row)
 
@@ -125,6 +130,133 @@ def test_review_f1_near_singular_label_does_not_hide_resolvable_violation() -> N
     row["capability"]["directional_ray_speed"]["positive_y"] *= 1.0 + 1e-10
     with pytest.raises(audit.V4_4ArtifactError, match="exceeds.*rate box"):
         audit.verify_velocity_record(row)
+
+
+@pytest.mark.parametrize(
+    ("jacobian", "expected_radius"),
+    [
+        (np.diag([1.0, 1e-12]), 1e-12),
+        (np.array([[0.0, 1e-12], [-1.0, 0.0]]), 1e-12),
+        (np.diag([-1.0, 1e-12]) * 2.0**-20, 1e-12 * 2.0**-20),
+        (np.diag([1.0, 1e-12]) * 2.0**20, 1e-12 * 2.0**20),
+        (np.array([[1.0, 1.0], [0.0, 1.0]]), 1.0 / math.sqrt(2.0)),
+        (np.array([[0.75, 0.5], [0.75, 0.5 + 2.0**-40]]), 2.0**-40 / math.sqrt(2.0)),
+    ],
+)
+def test_isotropic_containment_and_maximality(
+    jacobian: np.ndarray, expected_radius: float
+) -> None:
+    row = _analytic_row(jacobian)
+    cap = row["capability"]
+    assert cap["isotropic_speed"] == pytest.approx(expected_radius, abs=0.0, rel=2e-15)
+    audit.verify_velocity_record(row)
+    for factor, message in ((1.73, "exceeds.*rate box"), (0.5, "below the maximum")):
+        cap["isotropic_speed"] = factor * expected_radius
+        with pytest.raises(audit.V4_4ArtifactError, match=message) as exc:
+            audit.verify_velocity_record(row)
+        assert not isinstance(exc.value, audit.V4_4VerificationUnresolved)
+
+
+@pytest.mark.parametrize(
+    ("field", "row_index", "column", "bad_value", "diagnostic"),
+    [
+        ("j_xu", 1, 1, 0.0, "j_xu"),
+        ("ray_jacobian", 1, 1, 0.0, "raw ray Jacobian"),
+        ("velocity_corners", 0, 1, 0.0, "velocity corners"),
+        ("ray_velocity_corners", 2, 1, 0.0, "ray corners"),
+        ("actuator_corners", 2, 1, math.nextafter(1.0, 0.0), "actuator corners"),
+    ],
+)
+def test_raw_box_geometry_preserves_tiny_coordinates(
+    field: str, row_index: int, column: int, bad_value: float, diagnostic: str
+) -> None:
+    row = _analytic_row(np.diag([1.0, 1e-12]))
+    audit.verify_velocity_record(row)
+    row["capability"][field][row_index][column] = bad_value
+    with pytest.raises(audit.V4_4ArtifactError, match=diagnostic) as exc:
+        audit.verify_velocity_record(row)
+    assert not isinstance(exc.value, audit.V4_4VerificationUnresolved)
+
+
+@pytest.mark.parametrize("tilt", [False, True])
+def test_named_cardinal_ray_cannot_change_with_coordinated_inverse_claims(
+    monkeypatch: pytest.MonkeyPatch, tilt: bool
+) -> None:
+    eps = np.finfo(float).eps
+    jacobian = np.array([[1.0, 0.0], [7 * eps if tilt else 0.0, 3 * eps]])
+    authentic = _analytic_row(jacobian)
+    audit.verify_velocity_record(authentic)
+    assert authentic["capability"]["directional_ray_speed"][
+        "positive_x"
+    ] == pytest.approx(3 / 7 if tilt else 1.0)
+
+    # Generate every ray and all 24 IK records coherently, changing only the
+    # definition of the named target at the producer boundary.
+    named_directions = velocity.named_task_directions
+    monkeypatch.setattr(
+        velocity,
+        "named_task_directions",
+        lambda point: {**named_directions(point), "positive_x": (1.0, 7 * eps)},
+    )
+    altered = _analytic_row(jacobian)
+    assert altered["capability"]["directional_ray_speed"][
+        "positive_x"
+    ] == pytest.approx(1.0 if tilt else 3 / 7)
+    with pytest.raises(audit.V4_4ArtifactError, match="positive_x direction"):
+        audit.verify_velocity_record(altered)
+
+
+def test_named_radial_ray_cannot_change_with_coordinated_inverse_claims(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    eps = np.finfo(float).eps
+    jacobian = np.array([[1.0, 0.0], [1.0 + 8 * eps, 5 * eps]])
+    authentic = _analytic_row(jacobian)
+    audit.verify_velocity_record(authentic)
+    named_directions = velocity.named_task_directions
+    monkeypatch.setattr(
+        velocity,
+        "named_task_directions",
+        lambda point: {**named_directions(point), "radial": (1.0, 1.0 + 8 * eps)},
+    )
+    altered = _analytic_row(jacobian)
+    actual = authentic["capability"]["directional_ray_speed"]["radial"]
+    fabricated = altered["capability"]["directional_ray_speed"]["radial"]
+    assert fabricated > 1.5 * actual
+    with pytest.raises(audit.V4_4ArtifactError, match="radial direction"):
+        audit.verify_velocity_record(altered)
+
+
+@pytest.mark.parametrize(("name", "component"), [("radial", 1), ("tangential", 0)])
+def test_named_relative_direction_preserves_exact_zeros(
+    name: str, component: int
+) -> None:
+    row = _analytic_row(np.diag([1.0, 1e-12]), point=(1.0, 0.0))
+    audit.verify_velocity_record(row)
+    row["capability"]["directions"][name][component] = 7 * np.finfo(float).eps
+    with pytest.raises(audit.V4_4ArtifactError, match=name + " direction"):
+        audit.verify_velocity_record(row)
+
+
+@pytest.mark.parametrize("invalid", [0.0, -1e-14, math.nan, math.inf, -math.inf])
+def test_full_rank_inradius_requires_positive_finite_value(invalid: float) -> None:
+    row = _analytic_row(np.diag([1.0, 1e-12]))
+    row["capability"]["isotropic_speed"] = invalid
+    with pytest.raises(audit.V4_4ArtifactError, match="isotropic speed|finite JSON"):
+        audit.verify_velocity_record(row)
+
+
+def test_ambient_inradius_obeys_inherited_rank_cutoff() -> None:
+    cutoff = rank_report(np.eye(2)).tolerance
+    for singular, expected_rank in ((cutoff, 1), (np.nextafter(cutoff, math.inf), 2)):
+        row = _analytic_row(np.diag([1.0, singular]))
+        audit.verify_velocity_record(row)
+        cap = row["capability"]
+        assert cap["rank"] == expected_rank
+        assert cap["isotropic_speed"] == (singular if expected_rank == 2 else 0.0)
+        cap["isotropic_speed"] = 0.0 if expected_rank == 2 else singular
+        with pytest.raises(audit.V4_4ArtifactError, match="isotropic speed"):
+            audit.verify_velocity_record(row)
 
 
 @pytest.mark.parametrize("policy", ["exact", "minimum_norm"])
@@ -219,6 +351,111 @@ def test_review_f1_f2_preserve_rank_loss_contract(rank: int) -> None:
     assert projected["requested_residual_norm"] == 1.0
 
 
+@pytest.mark.parametrize(("singular_value", "rank"), [(1e-12, 2), (1e-18, 1)])
+def test_tiny_raw_support_requires_the_maximum_projection(
+    singular_value: float, rank: int
+) -> None:
+    row = _analytic_row(np.diag([1.0, singular_value]))
+    cap = row["capability"]
+    assert cap["rank"] == rank
+    assert cap["directional_support"]["positive_y"] == singular_value
+    audit.verify_velocity_record(row)
+
+    for factor, reason in ((0.0, "below"), (0.5, "below"), (1.73, "exceeds")):
+        cap["directional_support"]["positive_y"] = factor * singular_value
+        with pytest.raises(
+            audit.V4_4ArtifactError, match=f"positive_y support.*{reason}"
+        ):
+            audit.verify_velocity_record(row)
+
+
+def test_exact_support_preserves_a_tiny_projection_after_cancellation() -> None:
+    weak_step = 2.0**-40
+    row = _analytic_row(np.array([[1.3, 0.71], [1.3, 0.71 + weak_step]]))
+    cap = row["capability"]
+    # The identical first column contributes zero. The distinct terms of
+    # the second column differ by just weak_step.
+    support = weak_step / math.sqrt(2.0)
+    assert cap["directional_support"]["tangential"] == pytest.approx(
+        support, abs=0.0, rel=1e-15
+    )
+    audit.verify_velocity_record(row)
+
+    # A plausible cancellation error in an old floating projection remains
+    # unresolved when it exceeds the relative certificate.
+    cap["directional_support"]["tangential"] = support * (1.0 + 1e-6)
+    with pytest.raises(audit.V4_4VerificationUnresolved, match="tangential support"):
+        audit.verify_velocity_record(row)
+
+
+def test_rank_one_nonzero_ray_requires_its_projection_and_recorded_model() -> None:
+    singular_value = 1e-13
+    row = _analytic_row(np.diag([singular_value, 0.0]))
+    cap = row["capability"]
+    assert cap["rank"] == 1
+    assert cap["directional_ray_speed"]["positive_x"] == singular_value
+    audit.verify_velocity_record(row)
+
+    for factor, reason in ((0.0, "below"), (0.5, "below"), (1.73, "exceeds")):
+        cap["directional_ray_speed"]["positive_x"] = factor * singular_value
+        with pytest.raises(
+            audit.V4_4ArtifactError, match=f"positive_x ray speed.*{reason}"
+        ):
+            audit.verify_velocity_record(row)
+    cap["directional_ray_speed"]["positive_x"] = singular_value
+
+    model = copy.deepcopy(cap["ray_jacobian"])
+    cap["ray_jacobian"] = [[0.0, 0.0], [0.0, 0.0]]
+    with pytest.raises(audit.V4_4ArtifactError, match="inherited ray model"):
+        audit.verify_velocity_record(row)
+    cap["ray_jacobian"] = model
+
+    cap["ray_velocity_corners"] = [[0.0, 0.0]] * 4
+    with pytest.raises(audit.V4_4ArtifactError, match="ray corners"):
+        audit.verify_velocity_record(row)
+
+
+def test_rank_one_model_and_speed_cannot_be_inflated_together() -> None:
+    row = _analytic_row(np.diag([1.0, 0.0]))
+    cap = row["capability"]
+    audit.verify_velocity_record(row)
+
+    # This fits the model's componentwise comparison but exceeds the
+    # positive speed allowance of the independently reconstructed map.
+    altered = 1.0 + 48.0 * np.finfo(float).eps
+    cap["ray_jacobian"][0][0] = float(altered)
+    cap["ray_velocity_corners"] = [
+        [float(sign * altered), 0.0] for sign in (-1, 1, 1, -1)
+    ]
+    cap["directional_ray_speed"]["positive_x"] = float(altered)
+    with pytest.raises(audit.V4_4VerificationUnresolved, match="positive_x ray speed"):
+        audit.verify_velocity_record(row)
+
+
+def test_exactly_zero_support_cannot_carry_a_positive_magnitude() -> None:
+    row = _analytic_row(np.diag([1.0, 0.0]))
+    cap = row["capability"]
+    assert cap["directional_support"]["positive_y"] == 0.0
+    audit.verify_velocity_record(row)
+
+    cap["directional_support"]["positive_y"] = math.ulp(0.0)
+    with pytest.raises(audit.V4_4ArtifactError, match="positive_y support.*exceeds"):
+        audit.verify_velocity_record(row)
+
+
+@pytest.mark.parametrize("rank", [0, 1])
+def test_ray_with_no_inherited_range_is_exactly_zero(rank: int) -> None:
+    row = _analytic_row(np.diag([float(rank), 0.0]))
+    audit.verify_velocity_record(row)
+    cap = row["capability"]
+    assert cap["direction_status"]["positive_y"] == (
+        "outside_inherited_range" if rank else "zero_inherited_range"
+    )
+    cap["directional_ray_speed"]["positive_y"] = math.ulp(0.0)
+    with pytest.raises(audit.V4_4ArtifactError, match="inherited-range ray speed"):
+        audit.verify_velocity_record(row)
+
+
 def _authentic_rows() -> list[dict[str, Any]]:
     return [
         json.loads(line)
@@ -233,6 +470,7 @@ def _near_singular_row() -> dict[str, Any]:
             row
             for row in _authentic_rows()
             if row["capability"]["status"] == "near_singular"
+            and row["grid_index"] == [16, 16]
         )
     )
 
@@ -274,14 +512,36 @@ def _rewrite_package_integrity(root: Path, rows: list[dict[str, Any]]) -> None:
     (root / "manifest.json").write_text(audit.strict_json(manifest) + "\n")
 
 
-def test_authentic_regular_and_near_singular_rows_still_verify() -> None:
+def test_frozen_smoke_rows_have_explicit_certification_outcomes() -> None:
     rows = _authentic_rows()
     assert {row["capability"]["status"] for row in rows} >= {
         "regular",
         "near_singular",
     }
+    unresolved = {}
     for row in rows:
-        audit.verify_velocity_record(row)
+        try:
+            audit.verify_velocity_record(row)
+        except audit.V4_4VerificationUnresolved as error:
+            key = row["case_id"], row["mechanism_id"], tuple(row["grid_index"])
+            unresolved[key] = str(error)
+    assert len(rows) == 60
+    # This smallest SVD component can depend on the numerical backend.
+    drift = unresolved.pop(
+        ("span_j1_175_j2_145", "span_matched_gearbox", (16, 16)), None
+    )
+    if drift is not None:
+        assert drift.startswith("inherited ray model")
+    expected = {
+        (case, mechanism, (0, 16)): (
+            "isotropic speed" if mechanism == "fourbar" else "radial support"
+        )
+        for case in audit.CASE_IDS
+        for mechanism in ("fourbar", "span_matched_gearbox", "identity_on_shared_q")
+    }
+    assert set(unresolved) == set(expected)
+    for key, label in expected.items():
+        assert unresolved[key].startswith(label)
 
 
 @pytest.mark.parametrize("fabricated", [-0.001, 0.001])
@@ -306,7 +566,7 @@ def test_near_singular_verifier_does_not_blanket_tolerate_other_rays() -> None:
         audit.verify_velocity_record(row)
 
 
-def test_extreme_frozen_near_singular_ray_uses_only_bounded_transport_slack() -> None:
+def test_extreme_frozen_near_singular_row_exposes_uncertified_transport() -> None:
     root = atlas_audit.CANONICAL_REPO_ROOT / atlas_audit.ATLAS_OUTPUT_REL
     rows = atlas_audit.iter_case_rows(
         root / atlas_audit.case_velocity_rel("span_j1_145_j2_095")
@@ -319,10 +579,19 @@ def test_extreme_frozen_near_singular_ray_uses_only_bounded_transport_slack() ->
         )
     )
     assert row["capability"]["status"] == "near_singular"
-    audit.verify_velocity_record(row)
-    row["capability"]["directional_ray_speed"]["tangential"] += 0.001
-    with pytest.raises(audit.V4_4ArtifactError, match="ray speed"):
+    with pytest.raises(audit.V4_4VerificationUnresolved, match="isotropic speed"):
         audit.verify_velocity_record(row)
+    # Isolate the old ray value in memory after correcting the radius; the
+    # frozen evidence bytes stay untouched.
+    snapshot = KinematicGeometrySnapshot.from_dict(row["source_snapshot"])
+    fresh = velocity.velocity_capability_from_snapshot(snapshot).to_dict()
+    row["capability"]["isotropic_speed"] = fresh["isotropic_speed"]
+    with pytest.raises(audit.V4_4VerificationUnresolved, match="ray speed"):
+        audit.verify_velocity_record(row)
+    row["capability"]["directional_ray_speed"]["positive_x"] += 0.001
+    with pytest.raises(audit.V4_4ArtifactError, match="positive_x ray speed") as exc:
+        audit.verify_velocity_record(row)
+    assert not isinstance(exc.value, audit.V4_4VerificationUnresolved)
 
 
 def test_rank_deficient_bounded_values_require_nonnegative_domain() -> None:
@@ -366,7 +635,7 @@ def test_rehashed_package_rejects_coordinated_command_and_aggregate_falsificatio
     damaged = tmp_path / "coordinated_falsification"
     shutil.copytree(SMOKE_ROOT, damaged)
     rows = _authentic_rows()
-    row = next(item for item in rows if item["capability"]["status"] == "near_singular")
+    row = rows[0]  # Certifiable row before the frozen transport exceptions.
     result = _uniform_result(row)
     result["commanded_rates"] = [1000.0, 1000.0]
     # Rebuild both the aggregate and every package hash while preserving the

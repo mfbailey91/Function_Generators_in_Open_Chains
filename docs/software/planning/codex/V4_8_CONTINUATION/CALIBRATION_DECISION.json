@@ -1,0 +1,81 @@
+{
+  "schema_version": "v4.8.final_calibration_decision.v1",
+  "source_revision": "1b748e4fef21f7afafc40671b7025b7e11183364",
+  "status": "incomplete_execution",
+  "reason": "resource_projection_insufficient_profile",
+  "design_digest": "406e8f439fe015a1d0def148805dcce12b9a09c08e0422af4310a62ebb93998a",
+  "verified_existing_coarse_middle_cells": 39936,
+  "coarse_to_middle_receipt_sha256": "e02973f09ac22c386bd71694247eed673c251c653d167d59ecb1279ef6fb1158",
+  "coarse_to_middle_comparison": {
+    "planning": {
+      "column": "planning",
+      "counts": {
+        "numerical_resolution_changed": 1464,
+        "within_tolerance": 4680
+      },
+      "fraction_of_regular_common_success_within_tolerance": 0.76171875,
+      "maxima": {
+        "absolute_actuator_cost_change": 0.09790706142072703,
+        "relative_actuator_cost_change": 0.12148031287190206
+      },
+      "n_attempted": 6144,
+      "n_regular_common_success": 6144,
+      "n_within_tolerance": 4680,
+      "passes": false,
+      "schema_version": "v4.7.population_calibration_comparison.v1"
+    },
+    "tracking": {
+      "column": "tracking",
+      "counts": {
+        "stable_failure": 173,
+        "within_tolerance": 2899
+      },
+      "fraction_of_regular_common_success_within_tolerance": 1.0,
+      "maxima": {
+        "normalized_endpoint_change": 0.0001072754646252504,
+        "normalized_rms_change": 4.566532494048678e-05
+      },
+      "n_attempted": 3072,
+      "n_regular_common_success": 2899,
+      "n_within_tolerance": 2899,
+      "passes": true,
+      "schema_version": "v4.7.population_calibration_comparison.v1"
+    },
+    "flow": {
+      "column": "flow",
+      "counts": {
+        "stable_failure": 8915,
+        "unexplained_regular_status_flip": 1,
+        "within_tolerance": 300
+      },
+      "fraction_of_regular_common_success_within_tolerance": 1.0,
+      "maxima": {
+        "normalized_endpoint_change": 7.759591890038592e-05,
+        "normalized_rms_change": 0.0005268461631470767
+      },
+      "n_attempted": 9216,
+      "n_regular_common_success": 300,
+      "n_within_tolerance": 300,
+      "passes": false,
+      "schema_version": "v4.7.population_calibration_comparison.v1"
+    }
+  },
+  "fine_required_columns": [
+    "planning",
+    "flow"
+  ],
+  "fine_cells_verified_in_population": 0,
+  "fine_cells_remaining": 15360,
+  "fine_cells_ordered_sha256": "ec2ba8089016e5e312b199bfc4f7470dbad0ebe61c63deda993e7750809c2284",
+  "fine_inventory": "docs/software/planning/codex/V4_8_COMPLETION/verification/v4_7_calibration_prefix/unexecuted_fine_cell_ids.jsonl.gz",
+  "fine_inventory_file_sha256": "960e2bca55eec1b25eb9998fd7dad7c5db5cd5f4c0671f639e9e0b3476db8be8",
+  "middle_to_fine_accepted": null,
+  "selected_numerical_config_digest": null,
+  "conditional_indices_if_frozen_fine_gates_pass": {
+    "flow": 1,
+    "planning": 1,
+    "tracking": 0
+  },
+  "numerical_ladder_exhausted": false,
+  "heldout_outcomes_opened": false
+}

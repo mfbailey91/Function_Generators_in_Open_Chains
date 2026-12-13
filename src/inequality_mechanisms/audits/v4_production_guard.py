@@ -717,13 +717,14 @@ def sha256_file(path: Path, *, max_bytes: int | None = None) -> str:
     observed_size = 0
     try:
         with Path(path).open("rb") as stream:
-            for block in iter(lambda: stream.read(1024 * 1024), b""):
-                observed_size += len(block)
+            buffer = memoryview(bytearray(min(1024 * 1024, max(1, declared_size))))
+            while block_size := stream.readinto(buffer):
+                observed_size += block_size
                 if max_bytes is not None and observed_size > max_bytes:
                     raise ProductionResumeError(
                         f"production shard exceeds {max_bytes}-byte ceiling: {path}"
                     )
-                digest.update(block)
+                digest.update(buffer[:block_size])
     except OSError as exc:
         raise ProductionResumeError(f"unable to hash production shard {path}") from exc
     if observed_size != declared_size:

@@ -7,6 +7,10 @@ and retained in `20a74e67c357d3f311b16c84acf235c0cd89bc3a`. The report
 corrects coverage in the partial V4.8 handoff. The V4.7 population campaign
 and V4.8 scientific closeout remain incomplete, with human review pending.
 
+The [Phase A certification follow-up](../V4_8_CERTIFICATION_FOLLOWUP/FINDINGS.md)
+records the remaining directional-ray and isotropic certificates and future
+resource-identity requirements separately from this original correction pass.
+
 | Finding | Correction | Verification |
 | --- | --- | --- |
 | F1 | For the full-rank velocity map Jₓᵤ diag(rate limits), independently reconstruct the peak dimensionless actuator demand. A claimed maximum lies on the unit rate box. Exact binary-rational algebra and matrix-specific roundoff distinguish a certifiable result from an unresolved one. | The 1e-12 diagonal control passed. The 1.73e-12 excess and 0.5e-12 understatement were rejected, with signed, permuted, and rescaled controls. |
