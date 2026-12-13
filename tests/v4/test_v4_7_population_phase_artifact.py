@@ -1389,3 +1389,29 @@ def test_resume_adopts_valid_pending_ledger_transition(tmp_path: Path) -> None:
     )
     assert resumed["status"] == "complete"
     assert len(_manifest(root)["remaining_checkpoints"]) == 1
+
+
+def test_hard_diagnostic_budget_never_retries_an_expensive_attempt(tmp_path: Path):
+    from inequality_mechanisms.experiments.v4.population_phase_b_limits import (
+        PhaseBBudgetError,
+    )
+
+    attempted = []
+
+    def stopped(cell: PopulationCell) -> PopulationCellEmission:
+        attempted.append(cell.cell_id)
+        raise PhaseBBudgetError("temporary archive byte limit")
+
+    phase = tmp_path / "phase"
+    with pytest.raises(PhaseBBudgetError, match="temporary archive byte limit"):
+        run_population_phase(
+            phase,
+            identity=_identity(),
+            cells=_cells(),
+            evaluate=stopped,
+            validate=_validate,
+            limits=_limits(),
+        )
+    assert attempted == [_cells()[0].cell_id]
+    assert len(list(phase.rglob("*.start.json"))) == 1
+    assert not list(phase.rglob("*.result.json"))

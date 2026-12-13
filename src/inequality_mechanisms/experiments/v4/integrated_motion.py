@@ -45,6 +45,7 @@ from inequality_mechanisms.transmission_geometry import (
 
 IDENTITY_ARM = "identity_on_shared_q"
 TRACKING_SPEED_FACTOR = 0.25
+TRACKING_DURATION = 1.0
 COMMON_BOUNDARY_MESSAGE = "proposed state left the shared Q domain B"
 _POSE_ATOL = 1e-9
 _UNIT_LIMITS = (1.0, 1.0)
@@ -292,7 +293,7 @@ def run_integrated_tracking(
             damping=0.05,
         ),
         dt=dt,
-        duration=1.0,
+        duration=TRACKING_DURATION,
         kp=5.0,
     )
     return run_cartesian_tracking(plant, spec, reference)

@@ -11,10 +11,13 @@ a numerically discarded singular value never disappears from those raw data.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
+from decimal import Context, Decimal
 from enum import Enum, StrEnum
+from fractions import Fraction
 from typing import Any
 
 import numpy as np
@@ -42,6 +45,7 @@ DEFAULT_RATE_LIMITS = (1.0, 1.0)
 NEAR_SINGULAR_CONDITION = 1e6
 RANGE_DIRECTION_TOLERANCE = float(64.0 * np.finfo(np.float64).eps)
 RATE_UTILIZATION_TOLERANCE = float(32.0 * np.finfo(np.float64).eps)
+_SOLVE_BACKWARD_TOLERANCE = float(64.0 * np.finfo(np.float64).eps)
 
 
 class VelocityStateStatus(StrEnum):
@@ -269,6 +273,67 @@ class VelocityCapability2D:
         return _strict_copy(record)  # type: ignore[no-any-return]
 
 
+_ExactVector = tuple[Fraction, Fraction]
+
+
+def _box_generators(
+    matrix: NDArray[np.float64], limits: NDArray[np.float64]
+) -> list[_ExactVector]:
+    return [
+        (
+            Fraction(float(col[0])) * Fraction(float(limit)),
+            Fraction(float(col[1])) * Fraction(float(limit)),
+        )
+        for col, limit in zip(matrix.T, limits, strict=True)
+    ]
+
+
+def _projected_speed(generators: list[_ExactVector], direction: _ExactVector) -> float:
+    x, y = direction
+    maximum = sum(
+        (abs(generator[0] * x + generator[1] * y) for generator in generators),
+        start=Fraction(0),
+    )
+    return _positive_speed(maximum) if maximum else 0.0
+
+
+def _cross(first: _ExactVector, second: _ExactVector) -> Fraction:
+    return first[0] * second[1] - first[1] * second[0]
+
+
+def _positive_speed(value: Fraction, *, squared: bool = False) -> float:
+    """Encode a positive exact capacity, including tiny or very large squares."""
+    if squared:
+        # Forty decimal digits give ample guard digits before binary64 rounding.
+        # Never cast the squared speed itself to float: it may under/overflow.
+        context = Context(prec=40)
+        quotient = context.divide(Decimal(value.numerator), Decimal(value.denominator))
+        speed = float(context.sqrt(quotient))
+    else:
+        try:
+            speed = float(value)
+        except OverflowError as exc:
+            raise VelocityNumericalError(
+                "velocity capacity overflows binary64"
+            ) from exc
+    if not math.isfinite(speed):
+        raise VelocityNumericalError("velocity capacity overflows binary64")
+    power = 2 if squared else 1
+    if Fraction(speed) ** power > value:
+        speed = math.nextafter(speed, 0.0)
+    # Round toward the interior. The next larger float crosses the exact face;
+    # the gap is at most one local float spacing, even for a tiny capacity.
+    if speed <= 0.0:
+        raise VelocityNumericalError("positive velocity capacity is unrepresentable")
+    if speed < np.finfo(float).tiny:
+        lower = (1 - Fraction(_SOLVE_BACKWARD_TOLERANCE)) ** power * value
+        if Fraction(speed) ** power < lower:
+            raise VelocityNumericalError(
+                "insufficient relative precision for velocity capacity"
+            )
+    return speed
+
+
 def velocity_capability_from_snapshot(
     snapshot: KinematicGeometrySnapshot,
     rate_limits: ArrayLike = DEFAULT_RATE_LIMITS,
@@ -292,21 +357,29 @@ def velocity_capability_from_snapshot(
     with np.errstate(over="ignore", invalid="ignore"):
         corners = actuator_corners @ jacobian.T
     _finite(corners, "velocity corner images")
+    generators = _box_generators(jacobian, limits)
     if rank == 2:
         ray_jacobian = jacobian.copy()
         ray_model = "raw_stored_jacobian"
-        inverse = np.asarray(np.linalg.solve(jacobian, np.eye(2)), dtype=np.float64)
-        _finite(inverse, "full-rank inverse")
-        row_lengths = np.hypot(inverse[:, 0], inverse[:, 1])
-        isotropic_speed = float(np.min(limits / row_lengths))
+        # Each scaled column generates one pair of parallel box edges. For
+        # an edge generator g, the two supporting lines satisfy
+        # |cross(g, x)| = |cross(g0, g1)|. Form these differences exactly
+        # on the stored binary64 data before rounding any capacity.
+        area = abs(_cross(generators[0], generators[1]))
+        if not area:
+            raise VelocityNumericalError(
+                "full-rank velocity report has a singular stored Jacobian"
+            )
+        longest_edge_squared = max(x * x + y * y for x, y in generators)
+        isotropic_speed = _positive_speed(area**2 / longest_edge_squared, squared=True)
         range_axis = None
     else:
         left, singulars, right_t = _inherited_svd(jacobian, rank)
         ray_jacobian = (left * singulars) @ right_t
         ray_model = "explicit_inherited_rank_svd_truncation"
-        inverse = None
         isotropic_speed = 0.0
         range_axis = left[:, 0] if rank == 1 else None
+    rank_one_generators = _box_generators(ray_jacobian, limits) if rank == 1 else []
     direction_inputs = (
         named_task_directions(source["x"]) if directions is None else directions
     )
@@ -324,19 +397,11 @@ def velocity_capability_from_snapshot(
             rays[name] = None
             statuses[name] = "undefined_direction"
             continue
-        with np.errstate(over="ignore", invalid="ignore"):
-            support = float(np.sum(limits * np.abs(jacobian.T @ direction)))
-        _finite(support, f"support in {name}")
-        supports[name] = support
-        if inverse is not None:
-            with np.errstate(over="ignore", invalid="ignore"):
-                # A matrix inverse followed by multiplication introduces an
-                # avoidable cancellation error on nearly dependent rows.
-                # Solve the actual normalized target, exactly as the inverse
-                # command policy does, so ray capacity and rate demand agree.
-                demand = np.linalg.solve(jacobian, direction) / limits
-            _finite(demand, f"unit-direction demand in {name}")
-            rays[name] = 1.0 / float(np.max(np.abs(demand)))
+        unit_ray = (Fraction(float(direction[0])), Fraction(float(direction[1])))
+        supports[name] = _projected_speed(generators, unit_ray)
+        if rank == 2:
+            peak_cross = max(abs(_cross(edge, unit_ray)) for edge in generators)
+            rays[name] = _positive_speed(area / peak_cross)
             statuses[name] = "defined"
         elif range_axis is not None:
             orthogonal = direction - float(range_axis @ direction) * range_axis
@@ -344,7 +409,7 @@ def velocity_capability_from_snapshot(
                 rays[name] = 0.0
                 statuses[name] = "outside_inherited_range"
             else:
-                rays[name] = float(np.sum(limits * np.abs(ray_jacobian.T @ direction)))
+                rays[name] = _projected_speed(rank_one_generators, unit_ray)
                 statuses[name] = "defined_in_inherited_range"
         else:
             rays[name] = 0.0
@@ -422,6 +487,73 @@ class DifferentialIKResult:
         return _strict_copy(record)  # type: ignore[no-any-return]
 
 
+def _solve_full_rank_planar(
+    jacobian: NDArray[np.float64],
+    target: NDArray[np.float64],
+    report: RankReport | None = None,
+) -> NDArray[np.float64]:
+    """Keep the fast solve when each equation has small backward error."""
+    # A backward-stable solve can lose forward accuracy near a singularity.
+    # Preserve agreement with the boundary demand of the stored raw map.
+    if report is not None and _status(report) == VelocityStateStatus.NEAR_SINGULAR:
+        return _exact_planar_rates(jacobian, target)
+    try:
+        rates = np.asarray(np.linalg.solve(jacobian, target), dtype=np.float64)
+    except np.linalg.LinAlgError:
+        pass
+    else:
+        products = jacobian * rates
+        scale = np.sum(np.abs(products), axis=1) + np.abs(target)
+        residual = np.abs(np.sum(products, axis=1) - target)
+        tiny = np.finfo(np.float64).tiny
+        exact_zero = (jacobian == 0.0) | (rates == 0.0)
+        reliable_products = (np.abs(products) >= tiny) | exact_zero
+        if (
+            np.all(np.isfinite(scale))
+            and np.all(reliable_products)
+            and np.all(residual <= (_SOLVE_BACKWARD_TOLERANCE / 8.0) * scale)
+        ):
+            return rates
+
+    return _exact_planar_rates(jacobian, target)
+
+
+def _exact_planar_rates(
+    jacobian: NDArray[np.float64], target: NDArray[np.float64]
+) -> NDArray[np.float64]:
+    # Pivoted elimination can lose relative accuracy in a small component of
+    # an otherwise regular solve. Compute the two exact quotients from the
+    # original binary64 data, then round each requested rate only once.
+    a, b, c, d = (Fraction(float(value)) for value in jacobian.flat)
+    x, y = (Fraction(float(value)) for value in target)
+    determinant = a * d - b * c
+    if determinant == 0:
+        raise VelocityNumericalError(
+            "full-rank velocity report has a singular stored Jacobian"
+        )
+    try:
+        rates = np.asarray(
+            (
+                float((d * x - b * y) / determinant),
+                float((a * y - c * x) / determinant),
+            ),
+            dtype=np.float64,
+        )
+    except OverflowError as error:
+        raise VelocityNumericalError(
+            "requested actuator rates are not finite"
+        ) from error
+
+    u, v = (Fraction(float(value)) for value in rates)
+    for left, right, requested in ((a * u, b * v, x), (c * u, d * v, y)):
+        scale = abs(left) + abs(right) + abs(requested)
+        if abs(left + right - requested) > Fraction(_SOLVE_BACKWARD_TOLERANCE) * scale:
+            raise VelocityNumericalError(
+                "requested actuator rates cannot represent a backward-stable solution"
+            )
+    return rates
+
+
 def _inverse_rates(
     jacobian: NDArray[np.float64],
     target: NDArray[np.float64],
@@ -442,14 +574,14 @@ def _inverse_rates(
                 tolerance=report.tolerance,
             )
         return (
-            np.asarray(np.linalg.solve(jacobian, target), dtype=np.float64),
+            _solve_full_rank_planar(jacobian, target, report),
             jacobian.copy(),
             "exact",
             "raw_full_rank_exact_solve",
         )
     if policy == DifferentialIKPolicy.MINIMUM_NORM:
         if report.rank == 2:
-            rates = np.linalg.solve(jacobian, target)
+            rates = _solve_full_rank_planar(jacobian, target, report)
             model = jacobian.copy()
         else:
             left, singulars, right_t = _inherited_svd(jacobian, report.rank)

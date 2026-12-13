@@ -32,6 +32,15 @@ from inequality_mechanisms.experiments.v4.paired_population_matrix import (
     PopulationCell,
     PopulationLevel,
 )
+from inequality_mechanisms.experiments.v4.population_measurement import (
+    StageObserver,
+    measure_stage,
+)
+from inequality_mechanisms.experiments.v4.population_phase_b_limits import (
+    PhaseBBudgetError,
+    open_phase_archive_file,
+    publish_phase_archive_file,
+)
 
 PHASE_IDENTITY_SCHEMA = "v4.7.population_phase_identity.v1"
 PHASE_LEDGER_SCHEMA = "v4.7.population_phase_ledger.v1"
@@ -271,11 +280,11 @@ def _publish_bytes(path: Path, payload: bytes, *, limit: int) -> None:
     temp = _atomic_path(path)
     temp.parent.mkdir(parents=True, exist_ok=True)
     try:
-        with temp.open("xb") as stream:
+        with open_phase_archive_file(temp) as stream:
             stream.write(payload)
             stream.flush()
             os.fsync(stream.fileno())
-        os.link(temp, path)
+        publish_phase_archive_file(temp, path)
     finally:
         if temp.exists() and not temp.is_symlink():
             temp.unlink()
@@ -297,11 +306,11 @@ def _replace_ledger(path: Path, payload: Mapping[str, Any]) -> None:
     if temp.exists() or temp.is_symlink():
         raise PopulationPhaseError("stale phase ledger transaction")
     temp.parent.mkdir(parents=True, exist_ok=True)
-    with temp.open("xb") as stream:
+    with open_phase_archive_file(temp) as stream:
         stream.write(encoded)
         stream.flush()
         os.fsync(stream.fileno())
-    os.replace(temp, path)
+    publish_phase_archive_file(temp, path, replace=True)
     try:
         temp.parent.rmdir()
     except OSError:
@@ -332,7 +341,10 @@ def _write_deterministic_zip(
     names: set[str] = set()
     previous_name: str | None = None
     try:
-        with zipfile.ZipFile(temp, "x", allowZip64=True) as archive:
+        with (
+            open_phase_archive_file(temp) as raw,
+            zipfile.ZipFile(raw, "x", allowZip64=True) as archive,
+        ):
             for name, payload in members:
                 if (
                     not name
@@ -357,7 +369,7 @@ def _write_deterministic_zip(
                 resource_reason,
                 "phase archive exceeds its byte ceiling",
             )
-        os.link(temp, path)
+        publish_phase_archive_file(temp, path)
     finally:
         if temp.exists() and not temp.is_symlink():
             temp.unlink()
@@ -625,7 +637,7 @@ def _write_matrix_temp(
     count = 0
     try:
         with (
-            temp.open("xb") as raw,
+            open_phase_archive_file(temp) as raw,
             gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0) as stream,
         ):
             for count, cell in enumerate(cells, start=1):
@@ -947,7 +959,7 @@ def _initialize_phase(
         if not identity_path.exists() and not identity_path.is_symlink():
             _publish_json(identity_path, identity_payload)
         if not matrix_path.exists() and not matrix_path.is_symlink():
-            os.link(matrix_temp, matrix_path)
+            publish_phase_archive_file(matrix_temp, matrix_path)
         _publish_json(root / _LEDGER_NAME, ledger)
         _remove_phase_bootstrap_transactions(root, transactions)
     finally:
@@ -1080,7 +1092,7 @@ def _recover_pending_ledger(
         != 1
     ):
         raise PopulationPhaseError("pending phase ledger transition is invalid")
-    os.replace(pending_path, ledger_path)
+    publish_phase_archive_file(pending_path, ledger_path, replace=True)
     try:
         pending_path.parent.rmdir()
     except OSError:
@@ -2063,7 +2075,7 @@ def _write_remaining_inventory(
     count = 0
     try:
         with (
-            temp.open("xb") as raw,
+            open_phase_archive_file(temp) as raw,
             gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0) as stream,
         ):
             header = {
@@ -2096,7 +2108,7 @@ def _write_remaining_inventory(
                     "unregistered remaining checkpoint bytes changed"
                 )
         else:
-            os.link(temp, target)
+            publish_phase_archive_file(temp, target)
     finally:
         if temp.exists() and not temp.is_symlink():
             temp.unlink()
@@ -2382,7 +2394,9 @@ def iter_population_phase_outcomes(
     cells: Iterable[PopulationCell],
     validate: Callable[[PopulationCell, Mapping[str, Any], Mapping[str, bytes]], None],
     limits: PopulationPhaseLimits,
-) -> Iterator[tuple[PopulationCell, Mapping[str, Any], Mapping[str, bytes]]]:
+) -> Generator[
+    tuple[PopulationCell, Mapping[str, Any], Mapping[str, bytes]], None, None
+]:
     """Verify and stream a completed phase in its exact frozen cell order.
 
     Each cell is scientifically validated before it is yielded. Exhaust the
@@ -2879,6 +2893,7 @@ def _run_cell(
     limits: PopulationPhaseLimits,
     evaluate: Callable[[PopulationCell], PopulationCellEmission],
     validate: Callable[[PopulationCell, Mapping[str, Any], Mapping[str, bytes]], None],
+    observer: StageObserver | None = None,
 ) -> tuple[str, bool]:
     """Run/recover one cell; return (disposition, controlled interruption)."""
     records = _attempt_records(root, cell, cell_index=cell_index)
@@ -3019,6 +3034,9 @@ def _run_cell(
             verified=False,
         )
         return "controlled_interruption", True
+    except PhaseBBudgetError:
+        # The diagnostic supervisor settles this censored attempt.
+        raise
     except Exception as exc:
         elapsed = time.process_time() - cpu_start
         _attempt_result(
@@ -3051,14 +3069,15 @@ def _run_cell(
         candidate = emission.outcome
         _validate_outcome(cell, candidate)
         validate(cell, candidate, emission.blobs)
-        refs = _write_cell_blobs(
-            root,
-            cell,
-            cell_index=cell_index,
-            attempt=attempt,
-            blobs=emission.blobs,
-            limits=limits,
-        )
+        with measure_stage(observer, "write_cell_archive", cell_id=cell.cell_id):
+            refs = _write_cell_blobs(
+                root,
+                cell,
+                cell_index=cell_index,
+                attempt=attempt,
+                blobs=emission.blobs,
+                limits=limits,
+            )
     except _PopulationPhaseResourceLimit as exc:
         elapsed = time.process_time() - cpu_start
         _attempt_result(
@@ -3080,6 +3099,9 @@ def _run_cell(
             verified=False,
         )
         return f"resource:{exc.reason}", False
+    except PhaseBBudgetError:
+        # The diagnostic supervisor settles this censored attempt.
+        raise
     except Exception as exc:
         if emission is not None:
             try:
@@ -3091,6 +3113,8 @@ def _run_cell(
                     blobs=emission.blobs,
                     limits=limits,
                 )
+            except PhaseBBudgetError:
+                raise
             except Exception:
                 refs = []
         elapsed = time.process_time() - cpu_start
@@ -3154,6 +3178,7 @@ def run_population_phase(
     resume: bool = False,
     on_progress: Callable[[PopulationPhaseProgress], None] | None = None,
     stop_requested: Callable[[], bool] | None = None,
+    observer: StageObserver | None = None,
 ) -> dict[str, Any]:
     """Execute or resume exact ordered cells and finalize immutable pair shards."""
     root = Path(phase_root)
@@ -3184,12 +3209,13 @@ def run_population_phase(
             )
             _remove_phase_bootstrap_transactions(root, transactions)
     else:
-        identity_payload, ledger = _initialize_phase(
-            root,
-            identity=identity,
-            cells=cells,
-            limits=limits,
-        )
+        with measure_stage(observer, "initialize_phase_archive"):
+            identity_payload, ledger = _initialize_phase(
+                root,
+                identity=identity,
+                cells=cells,
+                limits=limits,
+            )
     _validate_checkpoints(root, ledger)
     descriptors = _pairs(identity_payload)
     completed_records = _completed_pair_records(ledger)
@@ -3331,15 +3357,25 @@ def run_population_phase(
                     reason=blocker,
                 )
             while True:
-                disposition, interrupted = _run_cell(
-                    root,
-                    cell=cell,
-                    cell_index=cell_index,
-                    ledger=ledger,
-                    limits=limits,
-                    evaluate=evaluate,
-                    validate=validate,
-                )
+                with measure_stage(
+                    observer,
+                    "native_cell",
+                    cell_id=cell.cell_id,
+                    attempt=int(ledger["current_attempts"]),
+                ):
+                    disposition, interrupted = _run_cell(
+                        root,
+                        cell=cell,
+                        cell_index=cell_index,
+                        ledger=ledger,
+                        limits=limits,
+                        evaluate=evaluate,
+                        validate=validate,
+                        observer=observer,
+                    )
+                if disposition == "verified_outcome":
+                    with measure_stage(observer, "retained_cell", cell_id=cell.cell_id):
+                        pass
                 stopped = rss_stop()
                 if stopped is not None:
                     return stopped
@@ -3379,7 +3415,8 @@ def run_population_phase(
             next_task = pair_cells[offset].task_id if offset < len(pair_cells) else None
             if next_task != cell.task_id:
                 try:
-                    _consolidate_task(root, cell, limits=limits)
+                    with measure_stage(observer, "consolidate_task_archive"):
+                        _consolidate_task(root, cell, limits=limits)
                 except _PopulationPhaseResourceLimit as exc:
                     return _stop_result(
                         root,
@@ -3404,13 +3441,14 @@ def run_population_phase(
         if int(ledger["next_cell_index"]) != pair_end:
             raise PopulationPhaseError("pair cursor did not reach its declared end")
         try:
-            target = _finalize_pair(
-                root,
-                descriptor,
-                identity_digest=identity.digest,
-                cells=pair_cells,
-                limits=limits,
-            )
+            with measure_stage(observer, "publish_pair_archive"):
+                target = _finalize_pair(
+                    root,
+                    descriptor,
+                    identity_digest=identity.digest,
+                    cells=pair_cells,
+                    limits=limits,
+                )
         except _PopulationPhaseResourceLimit as exc:
             return _stop_result(
                 root,
@@ -3419,16 +3457,17 @@ def run_population_phase(
                 limits=limits,
                 reason=exc.reason,
             )
-        stats = _validate_pair_shard(
-            target,
-            descriptor,
-            identity_digest=identity.digest,
-            cells=pair_cells,
-            limits=limits,
-            validate=validate,
-            progress_tick=progress_tick,
-        )
-        _cleanup_published_pair_transaction(target)
+        with measure_stage(observer, "read_back_published_pair"):
+            stats = _validate_pair_shard(
+                target,
+                descriptor,
+                identity_digest=identity.digest,
+                cells=pair_cells,
+                limits=limits,
+                validate=validate,
+                progress_tick=progress_tick,
+            )
+            _cleanup_published_pair_transaction(target)
         stopped = rss_stop()
         if stopped is not None:
             return stopped
@@ -3512,7 +3551,8 @@ def run_population_phase(
     if stopped is not None:
         return stopped
     manifest["resource_totals"]["peak_rss_bytes"] = int(ledger["peak_rss_bytes"])
-    _publish_json(root / _MANIFEST_NAME, manifest)
+    with measure_stage(observer, "publish_phase_manifest"):
+        _publish_json(root / _MANIFEST_NAME, manifest)
     return {
         "schema_version": "v4.7.population_phase_run.v1",
         "status": "complete",

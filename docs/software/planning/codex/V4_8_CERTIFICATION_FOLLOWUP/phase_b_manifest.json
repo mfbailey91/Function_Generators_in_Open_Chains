@@ -1,0 +1,266 @@
+{
+  "schema_version": "v4.8.phase_b_resource_experiment_manifest.v1",
+  "status": "prepared_for_owner_review",
+  "execution_authorized": false,
+  "execution_status": "not_executed",
+  "certification_source": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+  "scientific_design_digest": "406e8f439fe015a1d0def148805dcce12b9a09c08e0422af4310a62ebb93998a",
+  "frozen_configuration_sha256": {
+    "configs/v4/integrated_evaluation_v1.json": "f6da2e07c4e4e6ae2642aa9c1198bbf1921eead5e35b7f7b9047ab10945f8685",
+    "configs/v4/integrated_task_bank_v1.json": "fe52833119900220ac2ca45b2ff23149fe9f5307bf34659799cb11d2071de432",
+    "configs/v4/paired_population_geometry_bank_v1.json.gz": "7adeb8ff5d4aa0b0f4ef9a5709c676cc4cf7671f05dda74dfafab743099a095a"
+  },
+  "prospective_root": "results/v4_review/v4_7_fine_resource_qualification",
+  "production_representation": "population_phase_v1_pair_zip_and_lossless_trajectory_blobs",
+  "predecessors": {
+    "old_diagnostic_workload_sha256": "15761b3f3c77f15a0472dd94537a2a3f4c1f2d8467be83327f0d189d2370ec5e",
+    "old_profile_sha256": "14d9502550f357b10d23a38d1a2a86540851b11633f7f1aefa9948d1bd3ebc2d",
+    "old_diagnostic_journal_sha256": "e61cb111122f768ecb8239ccc961f1b730aa4a9cc5410d439ff93fbf04f1bc16",
+    "first_previously_censored_cell_id": "4078df6594933691c7c63f90d166bcc499c439f5993af1a40b333a493158ae91",
+    "prior_completion_cpu_lower_bound_seconds": 257.5239270000002,
+    "prior_observations_qualify_future_bounds": false
+  },
+  "observed_execution_identity": {
+    "schema_version": "v4.8.population_resource_execution.v1",
+    "bound_scope": "machine_specific",
+    "environment": {
+      "schema_version": "v4.8.population_environment.v2",
+      "python": "3.11.15 | packaged by conda-forge | (main, Jun 11 2026, 03:29:05) [Clang 19.1.7 ]",
+      "python_implementation": "CPython",
+      "platform": "macOS-15.7.9-arm64-arm-64bit",
+      "processor": {
+        "architecture": "arm64",
+        "model": "Apple M4 Max",
+        "active_logical_cpus": 14,
+        "installed_logical_cpus": 14,
+        "physical_cores": 14,
+        "physical_memory_bytes": 38654705664,
+        "capacity_source": "darwin_sysctl"
+      },
+      "packages": {
+        "numpy": "2.4.6",
+        "scipy": "1.17.1"
+      },
+      "numerical_runtime": {
+        "pools": [
+          {
+            "library": "libomp.dylib",
+            "sha256": "844796bbd71a7492d78776fad75a306fbb1206e521c1d4ca593e5c1b83d338f1",
+            "user_api": "openmp",
+            "internal_api": "openmp",
+            "version": null,
+            "num_threads": 1,
+            "threading_layer": null,
+            "architecture": null
+          },
+          {
+            "library": "libopenblas.0.dylib",
+            "sha256": "e165f76c33c8d4a7b020e158464e1a5ffc5834b4f788ed2d9374c58abf2c0790",
+            "user_api": "blas",
+            "internal_api": "openblas",
+            "version": "0.3.34",
+            "num_threads": 1,
+            "threading_layer": "openmp",
+            "architecture": "VORTEX"
+          }
+        ],
+        "dispatch": {
+          "numpy_matmul": [
+            {
+              "library": "libopenblas.0.dylib",
+              "inspected_blas_sha256": "e165f76c33c8d4a7b020e158464e1a5ffc5834b4f788ed2d9374c58abf2c0790"
+            }
+          ],
+          "numpy_linalg": [
+            {
+              "library": "libopenblas.0.dylib",
+              "inspected_blas_sha256": "e165f76c33c8d4a7b020e158464e1a5ffc5834b4f788ed2d9374c58abf2c0790"
+            }
+          ],
+          "scipy_blas": [
+            {
+              "library": "libBLAS.dylib",
+              "inspected_blas_sha256": null
+            }
+          ],
+          "scipy_lapack": [
+            {
+              "library": "libLAPACK.dylib",
+              "inspected_blas_sha256": null
+            }
+          ]
+        }
+      },
+      "population_ompl": "outside_frozen_primary_matrix"
+    },
+    "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+    "design_digest": "406e8f439fe015a1d0def148805dcce12b9a09c08e0422af4310a62ebb93998a",
+    "workers": 1,
+    "cache_regime": "one_evaluator_per_phase_attempt_or_replay_one_live_pair_level_and_task"
+  },
+  "execution_identity_digest": "ee6aa68d581696d628f41d01acc546c554216afee7c00590dc1e2afffc86c95c",
+  "execution_identity_issues": [
+    "unverified_backend_scipy_blas",
+    "unverified_backend_scipy_lapack"
+  ],
+  "machine_specific_qualification_possible_on_observed_configuration": false,
+  "proposed_thread_controls": {
+    "OMP_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "BLIS_NUM_THREADS": "1",
+    "VECLIB_MAXIMUM_THREADS": "1"
+  },
+  "ordered_cells": [
+    {
+      "ordinal": 1,
+      "predecessor_ordinal_zero_based": 192,
+      "arm_id": "fourbar",
+      "campaign_id": "v4.7_paired_population_v1",
+      "cell_id": "4078df6594933691c7c63f90d166bcc499c439f5993af1a40b333a493158ae91",
+      "cohort": "calibration",
+      "column_id": "planning",
+      "level": {
+        "edge_n_samples": 32,
+        "flow_dt": 0.0025,
+        "planning_n": 129,
+        "tracking_dt": 0.0025
+      },
+      "pair_id": "pair_020e911d24de470237b671f65501b4894511967fe4fc72af59656fb1b49ce833",
+      "policy_id": "astar",
+      "resolution_id": "calibration_level_2",
+      "seed": 480703,
+      "stratum": 1,
+      "task_id": "application_000"
+    },
+    {
+      "ordinal": 2,
+      "predecessor_ordinal_zero_based": 193,
+      "arm_id": "fourbar",
+      "campaign_id": "v4.7_paired_population_v1",
+      "cell_id": "bca94cca174379da554dfa6f53110d22aaa8d05031fa4bcd5646421f5749e488",
+      "cohort": "calibration",
+      "column_id": "planning",
+      "level": {
+        "edge_n_samples": 32,
+        "flow_dt": 0.0025,
+        "planning_n": 129,
+        "tracking_dt": 0.0025
+      },
+      "pair_id": "pair_020e911d24de470237b671f65501b4894511967fe4fc72af59656fb1b49ce833",
+      "policy_id": "dijkstra",
+      "resolution_id": "calibration_level_2",
+      "seed": 480703,
+      "stratum": 1,
+      "task_id": "application_000"
+    },
+    {
+      "ordinal": 3,
+      "predecessor_ordinal_zero_based": 72,
+      "arm_id": "fourbar",
+      "campaign_id": "v4.7_paired_population_v1",
+      "cell_id": "aeee3609ca720cd2b9fdd40f3ff59503a441fc6d2dfdff07aaa646e6bbcebe5f",
+      "cohort": "calibration",
+      "column_id": "flow",
+      "level": {
+        "edge_n_samples": 32,
+        "flow_dt": 0.0025,
+        "planning_n": 129,
+        "tracking_dt": 0.0025
+      },
+      "pair_id": "pair_020e911d24de470237b671f65501b4894511967fe4fc72af59656fb1b49ce833",
+      "policy_id": "q_euclidean",
+      "resolution_id": "calibration_level_2",
+      "seed": 480703,
+      "stratum": 1,
+      "task_id": "application_000"
+    },
+    {
+      "ordinal": 4,
+      "predecessor_ordinal_zero_based": 73,
+      "arm_id": "fourbar",
+      "campaign_id": "v4.7_paired_population_v1",
+      "cell_id": "072236336a410622d8ab92706d86e807f335559dff5ad504d872bc26c3f454c7",
+      "cohort": "calibration",
+      "column_id": "flow",
+      "level": {
+        "edge_n_samples": 32,
+        "flow_dt": 0.0025,
+        "planning_n": 129,
+        "tracking_dt": 0.0025
+      },
+      "pair_id": "pair_020e911d24de470237b671f65501b4894511967fe4fc72af59656fb1b49ce833",
+      "policy_id": "u_covariant_q_control",
+      "resolution_id": "calibration_level_2",
+      "seed": 480703,
+      "stratum": 1,
+      "task_id": "application_000"
+    },
+    {
+      "ordinal": 5,
+      "predecessor_ordinal_zero_based": 74,
+      "arm_id": "fourbar",
+      "campaign_id": "v4.7_paired_population_v1",
+      "cell_id": "4edf1dd2b176c5090d03b71abc91b48437a48ee1e2217934ccc391d3e207de9b",
+      "cohort": "calibration",
+      "column_id": "flow",
+      "level": {
+        "edge_n_samples": 32,
+        "flow_dt": 0.0025,
+        "planning_n": 129,
+        "tracking_dt": 0.0025
+      },
+      "pair_id": "pair_020e911d24de470237b671f65501b4894511967fe4fc72af59656fb1b49ce833",
+      "policy_id": "u_euclidean",
+      "resolution_id": "calibration_level_2",
+      "seed": 480703,
+      "stratum": 1,
+      "task_id": "application_000"
+    }
+  ],
+  "ledger_snapshot": {
+    "charged_diagnostic_cpu_seconds_rounded_up": 1653,
+    "diagnostic_journal_bytes": 113623,
+    "measured_diagnostic_cpu_seconds": 1652.550283,
+    "remaining_artifact_bytes": 4188175576,
+    "remaining_cpu_seconds": 28139.314392,
+    "remaining_cpu_seconds_after_reserved_replay_and_closeout": 20939.314392,
+    "retained_campaign_bytes_including_diagnostic_journals": 4401759016,
+    "spent_campaign_cpu_seconds_including_diagnostic": 58260.685608
+  },
+  "caps": {
+    "original_campaign_cpu_seconds": 86400,
+    "original_campaign_artifact_bytes": 8589934592,
+    "aggregate_diagnostic_cpu_seconds": 1800,
+    "sequential_workers": 1,
+    "worker_hard_cpu_seconds": 1650,
+    "supervisor_hard_cpu_seconds": 120,
+    "cpu_termination_margin_seconds": 30,
+    "reserved_independent_replay_cpu_seconds": 6200,
+    "reserved_closeout_cpu_seconds": 1000,
+    "additional_retained_bytes": 268435456,
+    "additional_temporary_bytes": 268435456,
+    "peak_additional_retained_plus_temporary_bytes": 536870912,
+    "aggregate_process_tree_peak_rss_bytes": 4294967296,
+    "observed_host_physical_ram_bytes": 38654705664,
+    "original_host_ram_fraction_ceiling": 0.5
+  },
+  "startup_gates": [
+    "Obtain owner authorization and register the guarded Phase B root.",
+    "Reconcile live usage, prior attempts and reserves.",
+    "Pin clean source and recapture a verified execution fingerprint.",
+    "Verify the CPU, peak storage and RSS watchdogs."
+  ],
+  "measurement_components": {
+    "cold_planning": "Build the first cell's 129\u00d7129 lattice at 32 edge samples. Capture the all-arm implementation and its peak resource use.",
+    "query_planning": "Meter attachments, per-arm searches, result extraction and reuse. The first query may run both algorithms. Measure the cached lookup.",
+    "flow": "Run each of the three fine policies at dt=0.0025 with horizon 20. Record elapsed policy time and preserve any early termination outcomes.",
+    "archive": "Use the production cell encoding, pair ZIP writer and its publication and inventory checks in the fresh guarded diagnostic package. Account for simultaneous temporary and retained bytes plus final bytes.",
+    "validation_replay": "Measure scientific validation and independent replay through native readback with a fresh evaluator and cache. Record archive readback and any independent execution separately."
+  },
+  "stop_conditions": [
+    "A preflight condition, cap or reserved margin fails.",
+    "Work cannot finish within the remaining cap. Retain its actual charge and censored lower bound. Leave later cells unstarted.",
+    "The ordered work settles. A reliable bound still requires independent evidence of cold cost, reuse and archive overhead."
+  ]
+}

@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import importlib.metadata
 import math
 import os
-import platform
 import re
 import subprocess
-import sys
 import tempfile
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
@@ -57,6 +54,12 @@ from inequality_mechanisms.experiments.v4.population_campaign_design import (
 from inequality_mechanisms.experiments.v4.population_evaluation import (
     PopulationEvaluator,
 )
+from inequality_mechanisms.experiments.v4.population_execution_identity import (
+    PRODUCTION_CACHE_REGIME,
+    capture_population_environment,
+    execution_identity_issues,
+    resource_execution_identity,
+)
 from inequality_mechanisms.experiments.v4.population_phase_artifact import (
     PopulationCellEmission,
     PopulationPhaseIdentity,
@@ -65,6 +68,9 @@ from inequality_mechanisms.experiments.v4.population_phase_artifact import (
     iter_population_phase_outcomes,
     run_population_phase,
     verify_population_phase_inventory,
+)
+from inequality_mechanisms.experiments.v4.population_resource_projection import (
+    ResourceProfile,
 )
 
 _PROGRESS = Path("docs/software/planning/codex/V4_8_COMPLETION/progress.json")
@@ -118,18 +124,8 @@ def publish_population_bytes(path: Path, data: bytes) -> None:
             temp_path.unlink()
 
 
-def _environment() -> dict[str, Any]:
-    return {
-        "schema_version": "v4.7.population_environment.v1",
-        "python": sys.version,
-        "python_implementation": platform.python_implementation(),
-        "platform": platform.platform(),
-        "machine": platform.machine(),
-        "packages": {
-            name: importlib.metadata.version(name) for name in ("numpy", "scipy")
-        },
-        "population_ompl": "outside_frozen_primary_matrix",
-    }
+def _environment(archive_root: Path | None = None) -> dict[str, Any]:
+    return capture_population_environment(archive_root=archive_root)
 
 
 def _capacity_bytes() -> int:
@@ -600,8 +596,11 @@ def open_population_campaign(
     resume: bool,
     geometry_cpu_seconds: float | None = None,
     read_only: bool = False,
+    resource_profiles: Sequence[ResourceProfile] = (),
 ) -> PopulationCampaign:
     """Verify the accepted predecessors and the exact clean production source."""
+    if read_only and resource_profiles:
+        raise PopulationCampaignError("resource profiles are for campaign execution")
     repo = repo_root.resolve(strict=True)
     progress = read_population_json(repo / _PROGRESS)
     if progress["stages"]["V4.6"]["state"] != "internally_complete":
@@ -618,8 +617,9 @@ def open_population_campaign(
         population_digest(design), geometry["sha256"], task_bank["sha256"], CAMPAIGN_ID
     )
     root = repo / POPULATION_RESULT_ROOT
-    environment = _environment()
-    ram_bytes = _capacity_bytes()
+    # A read-only historical inspection uses its persisted environment verbatim.
+    environment = {} if read_only else _environment(root)
+    ram_bytes = 0 if read_only else _capacity_bytes()
     schema = "v4.7.population_campaign_identity.v1"
     record: dict[str, Any] | None = None
     if resume or read_only:
@@ -677,6 +677,31 @@ def open_population_campaign(
         or not 0.0 <= geometry_cpu_seconds < float(design["max_cpu_seconds"])
     ):
         raise PopulationCampaignError("record the actual geometry proposal CPU charge")
+    if resource_profiles:
+        execution_identity = resource_execution_identity(
+            environment,
+            source_revision=source_revision,
+            design_digest=inputs.config_digest,
+            workers=int(design["workers"]),
+            cache_regime=PRODUCTION_CACHE_REGIME,
+        )
+        issues = execution_identity_issues(
+            execution_identity, workers=int(design["workers"]), require_storage=True
+        )
+        if issues:
+            raise PopulationCampaignError(
+                "resource profile execution identity is unverified: "
+                + ", ".join(issues)
+            )
+        execution_digest = population_digest(execution_identity)
+        if any(
+            profile.execution_identity != execution_identity
+            or profile.work.execution_digest != execution_digest
+            for profile in resource_profiles
+        ):
+            raise PopulationCampaignError(
+                "resource profile execution identity differs from the exact campaign"
+            )
     campaign = PopulationCampaign(
         root,
         source_revision,

@@ -1,0 +1,198 @@
+[
+  {
+    "argv": [
+      "python",
+      "-m",
+      "pytest",
+      "-p",
+      "no:cacheprovider",
+      "-q",
+      "tests/v4/test_v4_4_artifact_f44_01.py",
+      "tests/v4/test_v4_4_velocity.py",
+      "tests/v4/test_v4_4_tracking_artifact_verifier.py",
+      "tests/v4/test_v4_7_population_campaign.py",
+      "tests/v4/test_v4_7_population_resource_projection.py",
+      "tests/v4/test_v4_8_review_corrections.py"
+    ],
+    "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+    "exit_code": 0,
+    "expected_exit_code": 0,
+    "seconds": 19.109818707976956,
+    "log": "verification/focused.log"
+  },
+  {
+    "argv": [
+      "python",
+      "scripts/check_v4_4_quality.py"
+    ],
+    "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+    "exit_code": 0,
+    "expected_exit_code": 0,
+    "seconds": 1.811094291973859,
+    "log": "verification/check_v4_4_quality.log"
+  },
+  {
+    "argv": [
+      "python",
+      "scripts/check_v4_7_quality.py"
+    ],
+    "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+    "exit_code": 0,
+    "expected_exit_code": 0,
+    "seconds": 0.49203266599215567,
+    "log": "verification/check_v4_7_quality.log"
+  },
+  {
+    "argv": [
+      "python",
+      "scripts/check_v4_8_quality.py"
+    ],
+    "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+    "exit_code": 0,
+    "expected_exit_code": 0,
+    "seconds": 0.3816833340097219,
+    "log": "verification/check_v4_8_quality.log"
+  },
+  {
+    "argv": [
+      "python",
+      "scripts/check_v4_8_completion_package.py"
+    ],
+    "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+    "exit_code": 0,
+    "expected_exit_code": 0,
+    "seconds": 1.0017673340043984,
+    "log": "verification/check_v4_8_completion_package.log"
+  },
+  {
+    "argv": [
+      "python",
+      "docs/software/planning/codex/V4_8_CERTIFICATION_FOLLOWUP/verification/probes/v44_numeric_verifier_probes.py",
+      "<checkout>"
+    ],
+    "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+    "exit_code": 0,
+    "expected_exit_code": 0,
+    "artifact": "verification/original_after.json"
+  },
+  {
+    "argv": [
+      "python",
+      "docs/software/planning/codex/V4_8_CERTIFICATION_FOLLOWUP/verification/probes/ray_isotropic_acceptance.py",
+      "<checkout>"
+    ],
+    "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+    "exit_code": 0,
+    "expected_exit_code": 0,
+    "artifact": "verification/ray_isotropic_after.json"
+  },
+  {
+    "argv": [
+      "python",
+      "docs/software/planning/codex/V4_8_CERTIFICATION_FOLLOWUP/verification/probes/probe_resource_environment_identity.py",
+      "<checkout>",
+      "--output",
+      "<output>"
+    ],
+    "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+    "exit_code": 1,
+    "expected_exit_code": 1,
+    "artifact": "verification/resource_identity_after.json",
+    "interpretation": "The probe exits 1 when distinct active thread counts no longer share the same recorded identity."
+  },
+  {
+    "argv": [
+      "python",
+      "docs/software/planning/codex/V4_8_CERTIFICATION_FOLLOWUP/audit_phase_a_sample.py",
+      "<checkout>"
+    ],
+    "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+    "exit_code": 0,
+    "expected_exit_code": 0,
+    "artifact": "retained_impact.json"
+  },
+  {
+    "argv": [
+      "python",
+      "docs/software/planning/codex/V4_8_CERTIFICATION_FOLLOWUP/downstream_recheck.py",
+      "<checkout>"
+    ],
+    "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+    "exit_code": 0,
+    "expected_exit_code": 0,
+    "artifact": "verification/downstream_recheck.json"
+  },
+  {
+    "argv": [
+      "python",
+      "docs/software/planning/codex/V4_8_REVIEW_FIXES/reproduce_atlas_requested_solve.py",
+      "<checkout>"
+    ],
+    "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+    "exit_code": 0,
+    "expected_exit_code": 0,
+    "artifact": "verification/archived_two_row_readback.json"
+  },
+  {
+    "argv": [
+      "python",
+      "scripts/generate_v4_8_review_corrections.py",
+      "--verify"
+    ],
+    "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+    "exit_code": 0,
+    "expected_exit_code": 0,
+    "artifact": "verification/verified_derived_report.json"
+  },
+  {
+    "argv": [
+      "git",
+      "diff",
+      "--exit-code",
+      "b3d4496cb9d8cac6bbb7fa922ed5d4188ea9d8cf",
+      "HEAD",
+      "--",
+      "results",
+      "configs"
+    ],
+    "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+    "exit_code": 0,
+    "expected_exit_code": 0
+  },
+  {
+    "argv": [
+      "python",
+      "docs/software/planning/codex/V4_8_REVIEW_FIXES/read_population_profile.py",
+      "--ram-capacity-bytes",
+      "38654705664",
+      "docs/software/planning/codex/V4_8_REVIEW_FIXES/verification/diagnostic_profile_startup.jsonl",
+      "docs/software/planning/codex/V4_8_REVIEW_FIXES/verification/diagnostic_profile.jsonl"
+    ],
+    "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+    "exit_code": 0,
+    "expected_exit_code": 0,
+    "artifact": "verification/prior_resource_readback.json"
+  },
+  {
+    "argv": [
+      "python",
+      "docs/software/planning/codex/V4_8_CERTIFICATION_FOLLOWUP/prepare_resource_experiment.py",
+      "<checkout>"
+    ],
+    "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+    "exit_code": 0,
+    "expected_exit_code": 0,
+    "artifact": "phase_b_manifest.json"
+  },
+  {
+    "argv": [
+      "python",
+      "docs/software/planning/codex/V4_8_CERTIFICATION_FOLLOWUP/replay_frozen_tracking_scale.py",
+      "<checkout>"
+    ],
+    "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+    "exit_code": 0,
+    "expected_exit_code": 0,
+    "artifact": "verification/frozen_tracking_scale.json"
+  }
+]

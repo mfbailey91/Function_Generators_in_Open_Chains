@@ -1,0 +1,98 @@
+{
+  "schema_version": "v4.8.final_resource_decision.v1",
+  "stage": "C3",
+  "source_revision": "1b748e4fef21f7afafc40671b7025b7e11183364",
+  "status": "insufficient_profile",
+  "production_admitted": false,
+  "owner_review": "pending",
+  "resource_caps": {
+    "cpu_seconds": 86400.0,
+    "retained_artifact_bytes": 8589934592,
+    "ram_fraction": 0.5
+  },
+  "historical_readback": "verification/ledger.json",
+  "additional_closeout_charges": [
+    {
+      "check": "ledger",
+      "measured_cpu_seconds": 13.93,
+      "charged_cpu_seconds": 15
+    },
+    {
+      "check": "workload",
+      "measured_cpu_seconds": 13.48,
+      "charged_cpu_seconds": 14
+    },
+    {
+      "check": "costs",
+      "measured_cpu_seconds": 0.71,
+      "charged_cpu_seconds": 1
+    },
+    {
+      "check": "mixed",
+      "measured_cpu_seconds": 17.71,
+      "charged_cpu_seconds": 18
+    },
+    {
+      "check": "phase_b",
+      "measured_cpu_seconds": 0.47,
+      "charged_cpu_seconds": 1
+    },
+    {
+      "check": "native_prefix",
+      "measured_cpu_seconds": 7.3,
+      "charged_cpu_seconds": 8
+    },
+    {
+      "check": "current_fine_gate",
+      "measured_cpu_seconds": 5.11,
+      "charged_cpu_seconds": 6
+    },
+    {
+      "check": "independent_workload_reconstruction",
+      "measured_cpu_seconds": 10.28,
+      "charged_cpu_seconds": 11
+    },
+    {
+      "check": "v48_cont_dry_ledger",
+      "measured_cpu_seconds": 16.58,
+      "charged_cpu_seconds": 17
+    }
+  ],
+  "additional_closeout_cpu_seconds_charged": 91,
+  "cpu_seconds_spent_including_closeout": 78089.685608,
+  "cpu_seconds_remaining_before_reserves": 8310.314392,
+  "cpu_seconds_reserved_replay": 6200,
+  "cpu_seconds_reserved_closeout": 745,
+  "cpu_seconds_remaining_after_reserves": 1365.314392,
+  "retained_bytes_in_inherited_ledger": 5589784279,
+  "remaining_retained_bytes": 3000150313,
+  "retired_original_archive_bytes_outside_inherited_storage_ledger": 69913055,
+  "remaining_if_also_charging_retired_original_archive_bytes": 2930237258,
+  "new_diagnostic_launched": false,
+  "new_population_cells_executed": 0,
+  "remaining_planned_attempts_including_pilot_resume": 549888,
+  "remaining_distinct_scientific_cells": 506880,
+  "measured_observations": {
+    "full_native_mixed_pair": "../V4_8_PHASE_B/PHASE_C_MIXED_RETRY_RESULT.md",
+    "policy_costs": "verification/costs.json",
+    "earlier_fine_planning_censor_lower_bound_seconds": 257.5239270000002,
+    "role_of_earlier_censor": "unfinished attempt, includes preparation and provides no completed cost",
+    "completed_diagnostic_pairs": 1,
+    "required_fine_pairs": 8
+  },
+  "qualified_future_bounds": {
+    "cpu_seconds": null,
+    "retained_bytes": null,
+    "temporary_bytes": null,
+    "peak_rss_bytes": null
+  },
+  "qualified_shortfall": {
+    "cpu_seconds": null,
+    "retained_bytes": null,
+    "basis": "No scope- and runtime-matched upper bound covers all outstanding work."
+  },
+  "remaining_workload": "verification/workload.json",
+  "historical_admission_rehearsal": "verification/current_fine_gate.json",
+  "historical_admission_rehearsal_note": "Uses the earlier Phase B balance. This resource decision uses the latest reconciled debits.",
+  "owner_decision_required_before_scope_or_cap_change": true
+}

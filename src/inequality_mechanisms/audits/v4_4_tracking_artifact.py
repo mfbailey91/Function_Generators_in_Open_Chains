@@ -16,6 +16,7 @@ from numpy.typing import NDArray
 
 from inequality_mechanisms.audits.v4_4_artifact import (
     V4_4ArtifactError,
+    V4_4VerificationUnresolved,
     inventory_digest,
     read_json_text,
     sha256,
@@ -76,6 +77,9 @@ TRACKING_REFINEMENT_REPORT_SCHEMA = "v4.4.velocity.tracking.refinement_report.v1
 _FINAL_SHARD_ID = "final::manifest"
 _ATOL = 1e-9
 _RTOL = 1e-9
+# Diagnostic roundoff allowance scaled by the matrix's largest singular value.
+# The inherited rank tolerance and physical status thresholds are independent.
+_SVD_ROUNDOFF_FACTOR = 8.0
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _RESULT_FAILURE_CODES = set(FAILURE_CODES) - {
     "rate_infeasible_report_only",
@@ -557,6 +561,13 @@ def _verify_resume(
         raise V4_4ArtifactError("tracking resume journal is incomplete at finalization")
 
 
+def _svd_roundoff(scale: float, dimension: int) -> float:
+    if scale == 0.0:
+        return 0.0
+    ulp = max(math.ulp(scale), np.finfo(np.float64).eps * scale)
+    return float(_SVD_ROUNDOFF_FACTOR * dimension * ulp)
+
+
 def _rank_from_step(
     step: Mapping[str, Any], name: str, matrix: NDArray[np.float64]
 ) -> int:
@@ -579,7 +590,16 @@ def _rank_from_step(
         raise V4_4ArtifactError(
             f"invalid inherited tracking rank report {name}"
         ) from exc
-    singulars = np.linalg.svd(matrix, compute_uv=False)
+    try:
+        singulars = np.linalg.svd(matrix, compute_uv=False)
+    except np.linalg.LinAlgError as exc:
+        raise V4_4VerificationUnresolved(
+            f"tracking {name} singular values unresolved for the retained Jacobian"
+        ) from exc
+    if not np.all(np.isfinite(singulars)):
+        raise V4_4VerificationUnresolved(
+            f"tracking {name} singular values unresolved for the retained Jacobian"
+        )
     if (
         not isinstance(shape, Sequence)
         or isinstance(shape, (str, bytes))
@@ -593,39 +613,44 @@ def _rank_from_step(
         or tolerance < 0.0
         or retained_singulars.shape != singulars.shape
         or not np.all(np.isfinite(retained_singulars))
+        or not (retained_singulars[0] >= retained_singulars[1] >= 0.0)
     ):
         raise V4_4ArtifactError(f"invalid inherited tracking rank {name}")
-    _close(retained_singulars, singulars, f"tracking {name} singular values")
+    sigma_max, sigma_min = map(float, singulars)
+    bound = _svd_roundoff(sigma_max, max(matrix.shape))
+    if np.any(np.abs(retained_singulars - singulars) > bound):
+        raise V4_4ArtifactError(f"tracking {name} singular values mismatch")
     if int(np.count_nonzero(singulars > tolerance)) != rank:
         raise V4_4ArtifactError(f"tracking {name} rank/tolerance mismatch")
     if full_rank_raw != (rank == required):
         raise V4_4ArtifactError(f"tracking {name} full-rank flag mismatch")
-    expected_condition = (
-        None
-        if retained_singulars.size == 0 or float(retained_singulars[-1]) <= tolerance
-        else float(retained_singulars[0] / retained_singulars[-1])
-    )
+
     condition = report.get("condition_number")
-    if expected_condition is None:
+    if rank < required:
         if condition is not None:
             raise V4_4ArtifactError(f"tracking {name} condition availability mismatch")
-    else:
-        if condition is None:
-            raise V4_4ArtifactError(f"tracking {name} condition availability mismatch")
-        try:
-            condition_value = float(condition)
-        except (TypeError, ValueError) as exc:
-            raise V4_4ArtifactError(
-                f"tracking {name} condition number is invalid"
-            ) from exc
-        if not math.isfinite(condition_value):
-            raise V4_4ArtifactError(f"tracking {name} condition number is invalid")
-        _close(
-            condition_value,
-            expected_condition,
-            f"tracking {name} condition number",
-            atol=0.0,
+        return rank
+    if condition is None:
+        raise V4_4ArtifactError(f"tracking {name} condition availability mismatch")
+    try:
+        condition_value = float(condition)
+    except (TypeError, ValueError) as exc:
+        raise V4_4ArtifactError(f"tracking {name} condition number is invalid") from exc
+    if not math.isfinite(condition_value) or condition_value < 1.0:
+        raise V4_4ArtifactError(f"tracking {name} condition number is invalid")
+    if sigma_min <= bound:
+        raise V4_4VerificationUnresolved(
+            f"tracking {name} condition number unresolved for the retained Jacobian"
         )
+    # A normwise perturbation shifts each singular value by at most its
+    # spectral norm (Weyl). Bound their ratio using the recomputed endpoints.
+    # Compare the reciprocal condition to keep the interval finite.
+    scaled_min = sigma_min / sigma_max
+    scaled_bound = bound / sigma_max
+    lower = (scaled_min - scaled_bound) / (1.0 + scaled_bound)
+    upper = (scaled_min + scaled_bound) / (1.0 - scaled_bound)
+    if not lower <= 1.0 / condition_value <= upper:
+        raise V4_4ArtifactError(f"tracking {name} condition number mismatch")
     return rank
 
 
@@ -855,25 +880,32 @@ def _verify_live_snapshot(
     step: Mapping[str, Any],
 ) -> None:
     snapshot = plant.snapshot_at(_vector(step.get("u"), "tracking live U"))
-    for label, retained, live in (
-        ("Q", step.get("q"), snapshot.q),
-        ("X", step.get("x"), snapshot.x),
-        ("J_g", step.get("j_g"), snapshot.j_u_to_q),
-        ("J_f", step.get("j_f"), snapshot.j_q_to_x),
-        ("J_xu", step.get("j_xu"), snapshot.j_u_to_x),
-    ):
-        _close(retained, live, f"live tracking {label}")
+    _close(step.get("q"), snapshot.q, "live tracking Q")
+    _close(step.get("x"), snapshot.x, "live tracking X")
     retained_ranks = _require_mapping(step.get("rank_reports"), "tracking ranks")
-    for name, live_rank in (
-        ("u_to_q", snapshot.rank_u_to_q),
-        ("q_to_x", snapshot.rank_q_to_x),
-        ("u_to_x", snapshot.rank_u_to_x),
+    for name, field, live_j, live_rank in (
+        ("u_to_q", "j_g", snapshot.j_u_to_q, snapshot.rank_u_to_q),
+        ("q_to_x", "j_f", snapshot.j_q_to_x, snapshot.rank_q_to_x),
+        ("u_to_x", "j_xu", snapshot.j_u_to_x, snapshot.rank_u_to_x),
     ):
-        _assert_live_rank_replay(
-            _require_mapping(retained_ranks.get(name), f"tracking rank report {name}"),
-            live_rank,
-            name=name,
+        label = f"live tracking {field}"
+        retained_j = _matrix(step.get(field), label)
+        live_matrix = _matrix(live_j, label)
+        _close(retained_j, live_matrix, label)
+        retained_rank = _require_mapping(
+            retained_ranks.get(name), f"tracking rank report {name}"
         )
+        _assert_live_rank_replay(retained_rank, live_rank, name=name)
+        # Check replay using the actual matrix discrepancy. The retained report
+        # must also pass the stricter retained-matrix check in _verify_step.
+        matrix_delta = float(np.linalg.norm(retained_j - live_matrix, ord=2))
+        scale = live_rank.singular_values[0] + matrix_delta
+        bound = matrix_delta + 2.0 * _svd_roundoff(scale, max(live_matrix.shape))
+        retained_singulars = _vector(
+            retained_rank.get("singular_values"), f"tracking {name} singular values"
+        )
+        if np.any(np.abs(retained_singulars - live_rank.singular_values) > bound):
+            raise V4_4ArtifactError(f"live tracking {name} singular values mismatch")
 
 
 def _metric_values(

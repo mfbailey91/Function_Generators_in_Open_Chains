@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import signal
 from collections.abc import Mapping
+from pathlib import Path
 from types import FrameType
 from typing import Any
 
@@ -20,7 +21,13 @@ from inequality_mechanisms.experiments.v4.population_campaign import (
     run_population_campaign,
 )
 from inequality_mechanisms.experiments.v4.population_campaign_runtime import (
+    PopulationCampaignError,
     open_population_campaign,
+    read_population_json,
+)
+from inequality_mechanisms.experiments.v4.population_resource_projection import (
+    ResourceProfile,
+    parse_resource_profiles,
 )
 
 
@@ -40,15 +47,36 @@ def main() -> int:
         type=float,
         help="measured CPU charge for retained geometry authoring attempts",
     )
+    parser.add_argument(
+        "--resource-profiles",
+        type=Path,
+        help="read proposed machine-specific resource bounds for generation or resume",
+    )
     args = parser.parse_args()
     if args.generate != (args.geometry_cpu_seconds is not None):
         parser.error("--generate requires --geometry-cpu-seconds")
-    campaign = open_population_campaign(
-        CANONICAL_REPO_ROOT,
-        resume=args.resume,
-        geometry_cpu_seconds=args.geometry_cpu_seconds,
-        read_only=args.verify or args.verify_calibration,
-    )
+    if args.resource_profiles is not None and not (args.generate or args.resume):
+        parser.error("--resource-profiles requires --generate or --resume")
+    profiles: tuple[ResourceProfile, ...] = ()
+    if args.resource_profiles is not None:
+        try:
+            profiles = parse_resource_profiles(
+                read_population_json(args.resource_profiles.resolve(strict=True))
+            )
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+    try:
+        campaign = open_population_campaign(
+            CANONICAL_REPO_ROOT,
+            resume=args.resume,
+            geometry_cpu_seconds=args.geometry_cpu_seconds,
+            read_only=args.verify or args.verify_calibration,
+            resource_profiles=profiles,
+        )
+    except PopulationCampaignError as exc:
+        if args.resource_profiles is None:
+            raise
+        parser.error(str(exc))
     if args.verify_calibration:
         print(strict_json(verify_v4_7_calibration_prefix(campaign)), flush=True)
         return 0
@@ -69,7 +97,10 @@ def main() -> int:
     signal.signal(signal.SIGTERM, request_checkpoint)
     try:
         total = run_population_campaign(
-            campaign, on_progress=progress, stop_requested=lambda: stopping
+            campaign,
+            on_progress=progress,
+            stop_requested=lambda: stopping,
+            resource_profiles=profiles,
         )
     except UnknownPopulationCpuUsage as exc:
         print(
