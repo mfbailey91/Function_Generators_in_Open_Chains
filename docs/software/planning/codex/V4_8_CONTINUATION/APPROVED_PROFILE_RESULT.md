@@ -135,12 +135,134 @@ seconds, and the independent readback charged 11. With Block C
 settled, the cumulative charge was 47,680 CPU seconds and raw
 retention was 1,830,398,401 bytes plus compact receipts.
 
+## Block D — Fine refinement and interruption
+
+Both refinement pairs from the calibration inventory sealed 144
+primary cells each.
+Independent readback verified all 288 retained payloads and all 288
+fresh replay matches. D1 stopped at exactly 64 durable emissions and
+resumed the frozen suffix of 80 IDs. The retained checkpoint hash is
+`dd0e4de14e65b8880cdd250ec6fdd91672a9f17c4aaed45b8343c32ebc690260`.
+Its fresh replay reproduced the full 144-cell archive. Raw evidence
+was committed as `5026145a`.
+[Independent readback](verification/approved_profile/d.json)
+
+D1 spent 402.434 CPU seconds on initial cold preparation, 405.775 on
+the resumed evaluator's new lattice, and 403.667 on the fresh replay
+lattice. D2's primary cold lattice took 404.638 CPU seconds. D2 uses the
+same physical pair and planning grid and edge sampling as the censored
+A survey, in the prescribed three-column refinement layout. This
+supplies an observed setup cost for that pair. The original A cutoff
+and its 60 open survey cells remain in the record. D charged 3,943 CPU
+seconds and the independent readback charged 9. The raw slot retained
+80,400,644 bytes.
+
+## Block E — Reconciliation and independent review
+
+The metered reconciliation completed. Its initial independent readback
+failed because the verifier compared decoded JSON arrays against
+Python tuples. The saved reproducer found this representation mismatch
+in all 39 rows and confirmed byte-identical canonical JSON after
+serialization. The auditor-only correction in `859e04d9` normalizes
+the recomputed array representation. The frozen report, generation
+source, and numerical inputs stayed byte-identical. The failed readback
+charged 5 CPU seconds and the recovered readback charged 4. E generation
+charged 11. The successful receipt and original raw evidence were
+committed as `9241dc05`.
+[Initial readback](verification/approved_profile/e.initial_readback.json) ·
+[Failure reproducer](verification/approved_profile/e.failure_reproducer.log) ·
+[Canonical comparison](verification/approved_profile/e.representation_diff.log) ·
+[Verified reconciliation](verification/approved_profile/e.json)
+
+The retained report passed the focused readback regression. The
+regression rejected a changed phase-column order, a removed observation,
+a changed denominator, and an asserted completion bound. Its first
+adversarial invocation hit the system's temporary-path alias guard.
+The fixture now resolves its isolated directory before creating the
+mutated copies. A separate metadata audit verified the original report's
+hashes and terminal journal and reconciled every predecessor debit,
+inventory, and resource peak. A Git staging timeout in B2 was resolved
+by staging the same independently verified files again.
+[Readback regression](verification/approved_profile/e.regression_pass.log) ·
+[Initial fixture log](verification/approved_profile/e.regression_temp_alias.log) ·
+[Orchestration log](verification/approved_profile/operation.log) ·
+[Closeout checks](verification/approved_profile/approved_closeout.log)
+
+## Final settlement
+
+| Slot | Verified primary / planned | Exact replay / planned | Charged run CPU seconds | Charged successful readback CPU seconds |
+| --- | ---: | ---: | ---: | ---: |
+| A, censored | 720 / 780 | 0 / 0 | 5,553 | 21 |
+| B1 | 1,920 / 1,920 | 1,920 / 1,920 | 16,833 | 11 |
+| B2 | 1,920 / 1,920 | 1,920 / 1,920 | 16,621 | 12 |
+| C | 2,688 / 2,688 | 2,688 / 2,688 | 8,618 | 11 |
+| D | 288 / 288 | 288 / 288 | 3,943 | 9 |
+| E | 0 / 0 | 0 / 0 | 11 | 4 |
+| **Total** | **7,536 / 7,596** | **6,816 / 6,816** | **51,579** | **68** |
+
+Total charged CPU was **51,666 seconds out of 64,800** (14.35 of 18
+CPU-hours). The E review allocation carries the extra 19 seconds
+for the failed metered readback, its two diagnostic commands, the
+focused tests, both regression invocations, and the custody and
+package checks. The charge rounds each observed recovery command up
+with the existing 0.25-second margin. E used 98 of 2,800 allocated CPU
+seconds including all independent readbacks. The unused 13,134 CPU
+seconds expire with this profiling authorization.
+
+Raw slots retained 1,910,869,850 bytes. The six successful receipts
+and recovery logs brought accounted retention to 1,912,331,823 bytes
+(1.78 GiB of the 3 GiB cap). Accounted peak combined storage was
+2,671,585,851 bytes (2.49 GiB of the 6 GiB cap) and the aggregate RSS
+upper bound peaked at 865,746,944 bytes (0.81 GiB). There were zero new
+scientific campaign cells.
+
+All 2,425 repository tests passed with zero skips on the pinned
+generating source. The verifier-only correction passed the
+13 focused profiling tests, the adversarial regression, and the
+completion-package check. The package status is
+`incomplete_execution`. The pinned generating source, frozen configurations, and inherited
+evidence matched their Git baselines.
+[Source regression](verification/approved_profile/full_source_regression.json) ·
+[Recovery tests](verification/approved_profile/e.focused_recovery.log) ·
+[Final gate receipt](verification/approved_profile/approved_closeout.log)
+
 ## Admission
 
-Block A contributes zero scientific cells. Its observed reuse and
-per-pair ranges inform the cost model for the surveyed geometry and
-schedule. The censored phase has an open completion cost, and
-qualification still needs evidence or defensible bounds across all
-remaining workload keys. The [resource gate](RESOURCE_DECISION.json)
-remains `insufficient_profile`. Frozen fine calibration and C4 remain
-closed.
+The applicability inventory accounts for all 549,888 outstanding
+attempts.
+
+| Applicability | Workload keys | Planned attempts | Qualified bounds |
+| --- | ---: | ---: | ---: |
+| Same key observed on a diagnostic calibration subset | 5 | 15,360 | 0 |
+| Numerical controls and archive layout observed on calibration pairs, cohort transfer unqualified | 34 | 534,528 | 0 |
+| **Total** | **39** | **549,888** | **0** |
+
+The two full fine pairs measured 16,633–16,844 charged CPU seconds
+each for native generation, validation, fresh replay and independent
+readback. Primary cold setup was 400–438 CPU seconds per pair, with
+one cold build per evaluator. Publication and primary native
+validation took 714–733 CPU seconds. Fresh replay, including the
+streamed archive reads, took about 7,603–7,609 worker CPU seconds.
+These observations describe the chosen cases. They leave open the
+cohort transfer, production storage and retry envelopes, and
+completion bounds for censored work, including the historical
+257.523927-second fine A* lower bound. The proposal's lower to stress
+scenario range of 444–926 CPU-hours for remaining scientific work
+remains a sensitivity range. Replacing the profiling cap with the
+settled charge reduces each modeled cumulative figure by about 3.65
+CPU-hours, with no change to the uncertain scientific remainder.
+
+**Decision: `insufficient_profile`.** All 15,360 frozen fine
+calibration cells remain outstanding. The earlier planning comparison
+passed 4,680 of 6,144 regular common successes within 2% (76.17%
+against 95%), and the regular flow status flip remains open. No
+numerical configuration has been selected. Full-study admission still
+requires qualified bounds across the frozen workload and an approved
+feasibility envelope. C4 remains closed until calibration passes and
+the owner explicitly approves the full campaign budget. The existing
+deterministic travel-versus-force result remains the partial
+scientific readout. Owner review is pending.
+[Resource decision](RESOURCE_DECISION.json) ·
+[Calibration decision](CALIBRATION_DECISION.json) ·
+[Budget assumptions](RESOURCE_BUDGET_PROPOSAL.md) ·
+[Deterministic result](../V4_8_PHASE_B/CONTINUATION_DECISION.md#deterministic-result-to-retain)

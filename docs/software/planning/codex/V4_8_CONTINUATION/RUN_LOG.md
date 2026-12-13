@@ -73,3 +73,6 @@
   [Independent receipt](verification/approved_profile/d.json)
 - Profiling slot E settled as `completed` at `9241dc05`. Its invocation charged 11 CPU seconds. Independent readback charged 4 CPU seconds to the review allocation. The slot added zero scientific campaign cells.
   [Independent receipt](verification/approved_profile/e.json)
+- Settled the approved profiling scope on 2026-12-13. The raw evidence contains 7,536 of 7,596 scheduled primary cells and 6,816 exact replay matches. The final 60-cell A survey stays censored. D recovered the frozen 80-cell suffix after its 64-emission checkpoint.
+- The E reconciliation independently matched all 39 frozen workload keys. The original automated wrapper exited 1 after the tuple/array mismatch in its readback. Committed the auditor-only repair and an isolated adversarial regression, preserved the failed attempt, and verified the original E bytes without re-running generation.
+- Recorded 51,666 charged CPU seconds of the 64,800 approved, including 19 CPU seconds of E readback recovery and closeout. Exact retained bytes, slot commits, resource checks and the `insufficient_profile` disposition are in the [profiling report](APPROVED_PROFILE_RESULT.md). Frozen fine calibration and C4 remain closed. Owner review is pending.
