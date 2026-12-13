@@ -1,0 +1,51 @@
+{
+  "schema_version": "v4.6.integrated_evaluation_defaults.v1",
+  "planning": {
+    "solvers": ["dijkstra", "astar"],
+    "reference": "direct_output_linear",
+    "connectivity": "axis_aligned",
+    "edge_parameterization": "output_linear",
+    "objective": "actuator_travel_integrated",
+    "grid_ladder": [33, 65, 129],
+    "edge_sample_ladder": [32, 64],
+    "calibration_tasks_per_bank": 4,
+    "calibration_case_selection": "sorted_first_middle_last",
+    "relative_cost_change_max": 0.01,
+    "zero_cost_change_max": 1e-8
+  },
+  "tracking": {
+    "anchor": "identity_on_shared_q",
+    "mode": "common_physical",
+    "identity_isotropic_factor": 0.25,
+    "damping": 0.05,
+    "kp": 5.0,
+    "rate_policy": "uniform_scale",
+    "actuator_weight": [[1.0, 0.0], [0.0, 1.0]],
+    "rate_limits": [1.0, 1.0],
+    "dt": 0.01,
+    "duration": 1.0,
+    "refinement_dt": [0.005, 0.0025],
+    "instantaneous_request": "unit_task_direction",
+    "instantaneous_inverse_policy": "exact_report_only"
+  },
+  "force": {
+    "model": "gravity_free_static",
+    "request": "unit_task_direction",
+    "actuator_effort_limits": [1.0, 1.0]
+  },
+  "flow": {
+    "potential": "phi_x",
+    "policies": ["u_euclidean", "q_euclidean", "u_covariant_q_control"],
+    "rate_policy": "unscaled",
+    "prospective_dt": 0.01,
+    "horizon": 20.0,
+    "gain": 1.0,
+    "actuator_weight": [[1.0, 0.0], [0.0, 1.0]]
+  },
+  "ompl_demonstration": {
+    "tasks_per_bank": 8,
+    "case_selection": "sorted_first_middle_last",
+    "portfolio": "inherited_v4_2c",
+    "resolution": "decide_and_record_binding_availability_before_comparative_execution"
+  }
+}

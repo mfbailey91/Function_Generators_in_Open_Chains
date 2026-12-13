@@ -1,6 +1,7 @@
 # Version 4 Project Plan — Kinematic Transmission Geometry in Planar 2R
 
-- **Status:** V4.0–V4.2D closed; V4.3/V4.3A/V4.3B evidence frozen; V4.4 velocity/differential IK active; V4.5+ held
+- **Status:** V4.0–V4.2D closed; V4.3/V4.3A/V4.3B evidence frozen; owner-authorized V4.4–V4.8 completion attempt, starting with V4.4 corrections/tracking
+- **Execution authorization (2026-12-08):** [Codex completion package](planning/codex/V4_8_COMPLETION/README.md); internal gates advance automatically through V4.8, followed by owner review. Specifications are not completed experiments.
 - **Predecessor:** Version 3 planner-independent physical-state and motion-planning contracts
 - **Immediate dependency:** [V4.3B acceptance completion](architecture/notes/V4_3B_ACCEPTANCE_ADDENDUM.md), followed by the owner-authorized [V4.4 sprint](planning/sprints/v4/SPRINT_V4_4_VELOCITY_DIFFERENTIAL_IK.md) and [ADR-033](architecture/adr/ADR-033-normalized-velocity-and-explicit-inverse-policies.md)
 - **Initial robot:** planar 2R open chain
@@ -472,10 +473,10 @@ Cross-column reports join records by stable identifiers:
 | **V4.2D** | Optimality-reference and gearbox-control report (completed) | How do mechanism-specific achievable cost and planner discoverability differ on the frozen goal representation? |
 | **V4.3 / V4.3A / V4.3B (closed)** | Intrinsic wrench evidence retained; [acceptance addendum](architecture/notes/V4_3B_ACCEPTANCE_ADDENDUM.md) | How does that family redistribute the same normalized actuator-effort box into planar endpoint force capacity on frozen V4.2B snapshots? |
 | **V4.4 (active)** | [Velocity capability and explicit differential IK](planning/sprints/v4/SPRINT_V4_4_VELOCITY_DIFFERENTIAL_IK.md); normalized rate budgets, then separately specified tracking | How does the transmission change actuator-rate demand, conditioning, rate utilization, and trackable Cartesian velocity? |
-| **V4.5** | Potential fields and continuous flow | How does the transmission precondition descent, convergence, basins, and actuator travel under coordinate controls? |
-| **V4.6** | Application task corpus and integrated 2R report | Do the four columns tell a coherent application-conditioned story on one frozen task bank? |
-| **V4.7** | Paired mechanism population and Monte Carlo | Which transmission descriptors predict column-specific effects across a controlled mechanism population? |
-| **V4.8** | Cross-column trade space and paper-ready closeout | Which benefits are robust, which are tradeoffs, and which claims are justified before increasing DOF? |
+| **[V4.5](planning/sprints/v4/SPRINT_V4_5_POTENTIAL_FLOW.md)** | Potential fields and continuous flow; authorized after V4.4 gate | How does the transmission precondition descent, convergence, basins, and actuator travel under coordinate controls? |
+| **[V4.6](planning/sprints/v4/SPRINT_V4_6_INTEGRATED_APPLICATION_STUDY.md)** | Application task corpus and integrated 2R report; authorized after V4.5 gate | Do the four columns tell a coherent application-conditioned story on one frozen task bank? |
+| **[V4.7](planning/sprints/v4/SPRINT_V4_7_PAIRED_POPULATION.md)** | Paired mechanism population and Monte Carlo; authorized after V4.6 gate | Which transmission descriptors predict column-specific effects across a controlled mechanism population? |
+| **[V4.8](planning/sprints/v4/SPRINT_V4_8_TRADE_SPACE_CLOSEOUT.md)** | Cross-column trade space and paper-ready closeout; authorized after V4.7 gate | Which benefits are robust, which are tradeoffs, and which claims are justified before increasing DOF? |
 
 Trajectory optimization is a later synthesis layer. It is not required to establish the first four columns.
 
@@ -515,10 +516,10 @@ results/v4_review/
 ├── v4_2c_ompl_planner_portfolio/                 # canonical V4.2C closeout
 ├── v4_2c_r_frozen_data_report/                   # frozen report clarification
 ├── v4_2d_optimality_reference_report/            # closed optimality-reference report
-└── v4_3_intrinsic_static_wrench/                 # active; frozen corrected V4.2B snapshots only
+└── v4_3_intrinsic_static_wrench/                 # historical; immutable
 ```
 
-Later velocity, flow, application, and population packages are named when those sprints are drafted. They must not reuse the V4.2B closeout root.
+The [completion mission](planning/codex/V4_8_COMPLETION/mission.json) names the later corrective, tracking, flow, application, population, and synthesis sibling roots. Its frozen-tree inventory includes the retained V4.3A/B and V4.4 smoke/atlas packages. No new package may reuse a predecessor root.
 
 Version 1–3 result packages are immutable provenance. Version 4 readers may import historical data but may not rewrite historical records into a new schema in place.
 
@@ -582,7 +583,10 @@ records the bounded remaining verifier and diagnostic-view corrections.
 The owner authorized V4.4 on 2026-11-20. V4-400–V4-409 now covers
 velocity capability and explicit differential IK; the first slice provides
 instantaneous APIs and a retained-source smoke. Full-atlas and tracking gates
-remain part of that active sprint. V4.5 continuous flow remains held.
+remain part of that active sprint. On 2026-12-08 the owner additionally authorized
+the continuous completion attempt through V4.8. The [mission package](planning/codex/V4_8_COMPLETION/README.md)
+supersedes prior V4.5+ activation holds without removing internal scientific gates
+or changing frozen predecessor evidence. Owner review follows the completed attempt.
 
 V4.2B, V4.2C, V4.2C-R, and V4.2D evidence, and all V3 and V4.0–V4.2A packages,
 remain immutable provenance.

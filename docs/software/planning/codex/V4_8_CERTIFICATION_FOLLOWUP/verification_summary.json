@@ -1,0 +1,465 @@
+{
+  "schema_version": "v4.8.certification_followup_verification.v1",
+  "reviewed_base": "b3d4496cb9d8cac6bbb7fa922ed5d4188ea9d8cf",
+  "final_source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+  "environment": {
+    "python": "3.11.15",
+    "platform": "macOS-15.7.9-arm64-arm-64bit",
+    "packages": {
+      "numpy": "2.4.6",
+      "scipy": "1.17.1",
+      "threadpoolctl": "3.6.0",
+      "ompl": "2.0.1",
+      "pytest": "9.1.1",
+      "ruff": "0.17.6",
+      "mypy": "2.4.1",
+      "matplotlib": "3.11.1"
+    },
+    "configured_thread_limits": {
+      "OMP_NUM_THREADS": 1,
+      "OPENBLAS_NUM_THREADS": 1,
+      "MKL_NUM_THREADS": 1,
+      "BLIS_NUM_THREADS": 1,
+      "VECLIB_MAXIMUM_THREADS": 1
+    },
+    "library_environment": "Project Python and isolated threadpoolctl 3.6.0 overlay",
+    "tool_caches": "isolated temporary directories"
+  },
+  "gate_commands": [
+    {
+      "argv": [
+        "python",
+        "-m",
+        "pytest",
+        "-p",
+        "no:cacheprovider",
+        "-q",
+        "tests/v4/test_v4_4_artifact_f44_01.py",
+        "tests/v4/test_v4_4_velocity.py",
+        "tests/v4/test_v4_4_tracking_artifact_verifier.py",
+        "tests/v4/test_v4_7_population_campaign.py",
+        "tests/v4/test_v4_7_population_resource_projection.py",
+        "tests/v4/test_v4_8_review_corrections.py"
+      ],
+      "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "seconds": 19.109818707976956,
+      "log": "verification/focused.log"
+    },
+    {
+      "argv": [
+        "python",
+        "scripts/check_v4_4_quality.py"
+      ],
+      "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "seconds": 1.811094291973859,
+      "log": "verification/check_v4_4_quality.log"
+    },
+    {
+      "argv": [
+        "python",
+        "scripts/check_v4_7_quality.py"
+      ],
+      "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "seconds": 0.49203266599215567,
+      "log": "verification/check_v4_7_quality.log"
+    },
+    {
+      "argv": [
+        "python",
+        "scripts/check_v4_8_quality.py"
+      ],
+      "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "seconds": 0.3816833340097219,
+      "log": "verification/check_v4_8_quality.log"
+    },
+    {
+      "argv": [
+        "python",
+        "scripts/check_v4_8_completion_package.py"
+      ],
+      "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "seconds": 1.0017673340043984,
+      "log": "verification/check_v4_8_completion_package.log"
+    },
+    {
+      "argv": [
+        "python",
+        "docs/software/planning/codex/V4_8_CERTIFICATION_FOLLOWUP/verification/probes/v44_numeric_verifier_probes.py",
+        "<checkout>"
+      ],
+      "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "artifact": "verification/original_after.json"
+    },
+    {
+      "argv": [
+        "python",
+        "docs/software/planning/codex/V4_8_CERTIFICATION_FOLLOWUP/verification/probes/ray_isotropic_acceptance.py",
+        "<checkout>"
+      ],
+      "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "artifact": "verification/ray_isotropic_after.json"
+    },
+    {
+      "argv": [
+        "python",
+        "docs/software/planning/codex/V4_8_CERTIFICATION_FOLLOWUP/verification/probes/probe_resource_environment_identity.py",
+        "<checkout>",
+        "--output",
+        "<output>"
+      ],
+      "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+      "exit_code": 1,
+      "expected_exit_code": 1,
+      "artifact": "verification/resource_identity_after.json",
+      "interpretation": "The probe exits 1 when distinct active thread counts no longer share the same recorded identity."
+    },
+    {
+      "argv": [
+        "python",
+        "docs/software/planning/codex/V4_8_CERTIFICATION_FOLLOWUP/audit_phase_a_sample.py",
+        "<checkout>"
+      ],
+      "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "artifact": "retained_impact.json"
+    },
+    {
+      "argv": [
+        "python",
+        "docs/software/planning/codex/V4_8_CERTIFICATION_FOLLOWUP/downstream_recheck.py",
+        "<checkout>"
+      ],
+      "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "artifact": "verification/downstream_recheck.json"
+    },
+    {
+      "argv": [
+        "python",
+        "docs/software/planning/codex/V4_8_REVIEW_FIXES/reproduce_atlas_requested_solve.py",
+        "<checkout>"
+      ],
+      "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "artifact": "verification/archived_two_row_readback.json"
+    },
+    {
+      "argv": [
+        "python",
+        "scripts/generate_v4_8_review_corrections.py",
+        "--verify"
+      ],
+      "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "artifact": "verification/verified_derived_report.json"
+    },
+    {
+      "argv": [
+        "git",
+        "diff",
+        "--exit-code",
+        "b3d4496cb9d8cac6bbb7fa922ed5d4188ea9d8cf",
+        "HEAD",
+        "--",
+        "results",
+        "configs"
+      ],
+      "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+      "exit_code": 0,
+      "expected_exit_code": 0
+    },
+    {
+      "argv": [
+        "python",
+        "docs/software/planning/codex/V4_8_REVIEW_FIXES/read_population_profile.py",
+        "--ram-capacity-bytes",
+        "38654705664",
+        "docs/software/planning/codex/V4_8_REVIEW_FIXES/verification/diagnostic_profile_startup.jsonl",
+        "docs/software/planning/codex/V4_8_REVIEW_FIXES/verification/diagnostic_profile.jsonl"
+      ],
+      "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "artifact": "verification/prior_resource_readback.json"
+    },
+    {
+      "argv": [
+        "python",
+        "docs/software/planning/codex/V4_8_CERTIFICATION_FOLLOWUP/prepare_resource_experiment.py",
+        "<checkout>"
+      ],
+      "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "artifact": "phase_b_manifest.json"
+    },
+    {
+      "argv": [
+        "python",
+        "docs/software/planning/codex/V4_8_CERTIFICATION_FOLLOWUP/replay_frozen_tracking_scale.py",
+        "<checkout>"
+      ],
+      "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "artifact": "verification/frozen_tracking_scale.json"
+    }
+  ],
+  "verification_artifacts": [
+    {
+      "path": "verification/archived_two_row_readback.json",
+      "bytes": 3002,
+      "sha256": "70bc049342d638c9b058f6a4d5a3fa4a6e20c7201a59c63e2077d015433d5739"
+    },
+    {
+      "path": "verification/baseline.json",
+      "bytes": 1868,
+      "sha256": "e1da4dc37358d8a0c8eb64038c35cd0fbf7bc720474f2f31d6ba265b421d0aba"
+    },
+    {
+      "path": "verification/check_v4_4_quality.log",
+      "bytes": 90,
+      "sha256": "d95f911082bd952a554f52ff26d219d55e03bc15e30c00bd01622a224f96685b"
+    },
+    {
+      "path": "verification/check_v4_7_quality.log",
+      "bytes": 90,
+      "sha256": "0c436d769a46f6f1326df90d0c22f8cee6b7edaef4668beb5ae00b87874de070"
+    },
+    {
+      "path": "verification/check_v4_8_completion_package.log",
+      "bytes": 132,
+      "sha256": "c61bbdf5ee0d3c58237e36385e9a5102a5d68f6c1c18f4df74661f9a9b89cffe"
+    },
+    {
+      "path": "verification/check_v4_8_quality.log",
+      "bytes": 90,
+      "sha256": "5ada6d7708cb7499c6781a7e353e30ffc5e87936be949afb4718611b6b857444"
+    },
+    {
+      "path": "verification/downstream_recheck.json",
+      "bytes": 4243,
+      "sha256": "42348c3828761bece43a2d087b456ce5530f0f9d546384643be671713e0a032e"
+    },
+    {
+      "path": "verification/focused.log",
+      "bytes": 341,
+      "sha256": "3632afca30e33c51a5343848e2314a3f229a3e70e1c98fdd4390f77b9c39ff0f"
+    },
+    {
+      "path": "verification/frozen_tracking_scale.json",
+      "bytes": 11706,
+      "sha256": "191254b1a2068d0841e0f49346542a19277dc84f458d77c2870a7f59f3f3f30a"
+    },
+    {
+      "path": "verification/full_regression.json",
+      "bytes": 1651,
+      "sha256": "0c71e6011428a64c2436408645152cd5fc521c3dec4a8611348335b50f9d847a"
+    },
+    {
+      "path": "verification/gate_commands.json",
+      "bytes": 5773,
+      "sha256": "66ec465aeec39d9881d3d297b6f2c5562028becde8745f9019938b80a4c1c90e"
+    },
+    {
+      "path": "verification/independent_adversarial_review.json",
+      "bytes": 18071,
+      "sha256": "b616dc3c29cbb77bd14828587c10548d4032023d63aa32fff22c9be93318ff66"
+    },
+    {
+      "path": "verification/original_after.json",
+      "bytes": 2331,
+      "sha256": "4793e08a38739ccb732750f4d4c224ee698306ac0e467e85c4191ff92a0d7e46"
+    },
+    {
+      "path": "verification/original_before.json",
+      "bytes": 2331,
+      "sha256": "060309663668f36d3c163fdb015eb7deb78352d822d5d39560c176b1ef233905"
+    },
+    {
+      "path": "verification/prior_resource_readback.json",
+      "bytes": 482,
+      "sha256": "0cf4d345143f372b0636b0b2e88db0a19abe784d9bf2b2a4b551fc91ad1f2835"
+    },
+    {
+      "path": "verification/probes/independent_phase_a_probes.py",
+      "bytes": 6124,
+      "sha256": "90247af63add34455add200d00499d07e3905a49754a693079e4f96ddd37561a"
+    },
+    {
+      "path": "verification/probes/probe_resource_environment_identity.py",
+      "bytes": 3909,
+      "sha256": "7e544a9d974dfae809a5eb2a771eec55d822e518e31b7c590cb29936ad181681"
+    },
+    {
+      "path": "verification/probes/ray_isotropic_acceptance.py",
+      "bytes": 4271,
+      "sha256": "baa5229bd8c3978936a1ab8135444e4a7b9c81dee12a3bbcdc2a3a881414c956"
+    },
+    {
+      "path": "verification/probes/v44_numeric_verifier_probes.py",
+      "bytes": 6553,
+      "sha256": "fa023749ebc1a23f8fd808cc5097b8d54a70da00669ca1328d64d3dab63d89ca"
+    },
+    {
+      "path": "verification/ray_isotropic_after.json",
+      "bytes": 2621,
+      "sha256": "5383238982ae826d25c085c7211db4c17aca685f7e7184e1f253b8c50c1c2aeb"
+    },
+    {
+      "path": "verification/ray_isotropic_before.json",
+      "bytes": 2187,
+      "sha256": "fb966dd35eecc9de39b228aadedf0bbb3b81d3c06806fafbd0c2cc8ed8598b88"
+    },
+    {
+      "path": "verification/regression_file_partition.json",
+      "bytes": 11603,
+      "sha256": "c73ebcbb977a810fee304105596399ad4258e03ef830add80d6c35ac171ce244"
+    },
+    {
+      "path": "verification/resource_identity_after.json",
+      "bytes": 6091,
+      "sha256": "223985451600b61bd31acf54b11b0e7305202027f00bbf611ab89d223486ec29"
+    },
+    {
+      "path": "verification/resource_identity_after.log",
+      "bytes": 225,
+      "sha256": "f3cebbe9c6dff66702a23dd0c069381dfa661ab1b9cfddde399c73a398c7628e"
+    },
+    {
+      "path": "verification/resource_identity_before.json",
+      "bytes": 2643,
+      "sha256": "df18c0a5d4b707f6209eea45bfe6f4cd4eabf01ba2a56bc7137f3bf9f7a07280"
+    },
+    {
+      "path": "verification/verified_derived_report.json",
+      "bytes": 307,
+      "sha256": "b14925f8818a012b4b1c43fd9b5a2a560f6ab898ff2600b188b270cd67d01c8b"
+    }
+  ],
+  "full_regression": {
+    "source_revision": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+    "status": "passed",
+    "tests_collected": 2355,
+    "wall_seconds": 581.9400092499563,
+    "same_source_at_return": true,
+    "exact_unique_file_partition": true,
+    "shards": [
+      {
+        "shard": "shard-1",
+        "exit_code": 0,
+        "collected_test_ids": 8,
+        "n_test_files": 1,
+        "seconds": 111.68379491596716,
+        "tests": 8,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "shard": "shard-2",
+        "exit_code": 0,
+        "collected_test_ids": 470,
+        "n_test_files": 48,
+        "seconds": 441.756840749993,
+        "tests": 470,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "shard": "shard-3",
+        "exit_code": 0,
+        "collected_test_ids": 470,
+        "n_test_files": 48,
+        "seconds": 466.66547570895636,
+        "tests": 470,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "shard": "shard-4",
+        "exit_code": 0,
+        "collected_test_ids": 469,
+        "n_test_files": 47,
+        "seconds": 466.2130465419614,
+        "tests": 469,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "shard": "shard-5",
+        "exit_code": 0,
+        "collected_test_ids": 469,
+        "n_test_files": 47,
+        "seconds": 202.86549237498548,
+        "tests": 469,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      },
+      {
+        "shard": "shard-6",
+        "exit_code": 0,
+        "collected_test_ids": 469,
+        "n_test_files": 48,
+        "seconds": 578.7794927920331,
+        "tests": 469,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    ],
+    "collect_command": "python -m pytest --collect-only -q -p no:cacheprovider",
+    "shard_command": "python -m pytest -q -p no:cacheprovider --junitxml=<xml> --basetemp=<isolated path> <files>",
+    "file_partition": "verification/regression_file_partition.json",
+    "skipped_tests": [],
+    "warnings": [
+      {
+        "shard": "shard-1",
+        "warning": "OMPL nanobind reference-leak warning at interpreter teardown"
+      },
+      {
+        "shard": "shard-2",
+        "warning": "OMPL nanobind reference-leak warning at interpreter teardown"
+      },
+      {
+        "shard": "shard-4",
+        "warning": "OMPL nanobind reference-leak warning at interpreter teardown"
+      },
+      {
+        "shard": "shard-5",
+        "warning": "OMPL nanobind reference-leak warning at interpreter teardown"
+      },
+      {
+        "shard": "shard-6",
+        "warning": "OMPL nanobind reference-leak warning at interpreter teardown"
+      },
+      {
+        "shard": "shard-6",
+        "warning": "/Users/mikebailey/.codex/worktrees/v4_8_certification_followup/Function_Generators_in_Open_Chains/src/inequality_mechanisms/visualization/v4/ompl_planner_portfolio.py:496: UserWarning: Tight layout not applied. The bottom and top margins cannot be made large enough to accommodate all Axes decorations."
+      }
+    ]
+  },
+  "scope": "Phase A verifies the certification change and the bounded retained readback. The Phase B measurement and the population calibration are unexecuted."
+}

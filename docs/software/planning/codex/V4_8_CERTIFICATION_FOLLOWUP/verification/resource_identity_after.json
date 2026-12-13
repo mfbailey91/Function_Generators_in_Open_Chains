@@ -1,0 +1,179 @@
+{
+  "actual_blas_thread_counts": [
+    [
+      1
+    ],
+    [
+      2
+    ]
+  ],
+  "interpretation": "The recorded environment can match while the actual BLAS execution configuration differs. Future profiled bounds must pin or verify this configuration. This probe does not claim that current blocked continuation was admitted, nor measure the runtime impact.",
+  "portability_gap_reproduced": false,
+  "recorded_environment_equal": false,
+  "reviewed_commit": "5a17f9418d123c77fcbd5b9dde110e3b2f2ff5f0",
+  "runs": [
+    {
+      "actual_blas_pools": [
+        {
+          "architecture": "VORTEX",
+          "internal_api": "openblas",
+          "num_threads": 1,
+          "prefix": "libopenblas",
+          "threading_layer": "openmp",
+          "user_api": "blas",
+          "version": "0.3.34"
+        }
+      ],
+      "recorded_environment": {
+        "numerical_runtime": {
+          "dispatch": {
+            "numpy_linalg": [
+              {
+                "inspected_blas_sha256": "e165f76c33c8d4a7b020e158464e1a5ffc5834b4f788ed2d9374c58abf2c0790",
+                "library": "libopenblas.0.dylib"
+              }
+            ],
+            "numpy_matmul": [
+              {
+                "inspected_blas_sha256": "e165f76c33c8d4a7b020e158464e1a5ffc5834b4f788ed2d9374c58abf2c0790",
+                "library": "libopenblas.0.dylib"
+              }
+            ],
+            "scipy_blas": [
+              {
+                "inspected_blas_sha256": null,
+                "library": "libBLAS.dylib"
+              }
+            ],
+            "scipy_lapack": [
+              {
+                "inspected_blas_sha256": null,
+                "library": "libLAPACK.dylib"
+              }
+            ]
+          },
+          "pools": [
+            {
+              "architecture": null,
+              "internal_api": "openmp",
+              "library": "libomp.dylib",
+              "num_threads": 1,
+              "sha256": "844796bbd71a7492d78776fad75a306fbb1206e521c1d4ca593e5c1b83d338f1",
+              "threading_layer": null,
+              "user_api": "openmp",
+              "version": null
+            },
+            {
+              "architecture": "VORTEX",
+              "internal_api": "openblas",
+              "library": "libopenblas.0.dylib",
+              "num_threads": 1,
+              "sha256": "e165f76c33c8d4a7b020e158464e1a5ffc5834b4f788ed2d9374c58abf2c0790",
+              "threading_layer": "openmp",
+              "user_api": "blas",
+              "version": "0.3.34"
+            }
+          ]
+        },
+        "packages": {
+          "numpy": "2.4.6",
+          "scipy": "1.17.1"
+        },
+        "platform": "macOS-15.7.9-arm64-arm-64bit",
+        "population_ompl": "outside_frozen_primary_matrix",
+        "processor": {
+          "architecture": "arm64"
+        },
+        "python": "3.11.15 | packaged by conda-forge | (main, Jun 11 2026, 03:29:05) [Clang 19.1.7 ]",
+        "python_implementation": "CPython",
+        "schema_version": "v4.8.population_environment.v2"
+      },
+      "recorded_environment_digest": "4d67f5ceee638562c7ee716096bfe4736eb5a6c835320c65ab6bc9202a5c4131",
+      "requested_blas_threads": 1
+    },
+    {
+      "actual_blas_pools": [
+        {
+          "architecture": "VORTEX",
+          "internal_api": "openblas",
+          "num_threads": 2,
+          "prefix": "libopenblas",
+          "threading_layer": "openmp",
+          "user_api": "blas",
+          "version": "0.3.34"
+        }
+      ],
+      "recorded_environment": {
+        "numerical_runtime": {
+          "dispatch": {
+            "numpy_linalg": [
+              {
+                "inspected_blas_sha256": "e165f76c33c8d4a7b020e158464e1a5ffc5834b4f788ed2d9374c58abf2c0790",
+                "library": "libopenblas.0.dylib"
+              }
+            ],
+            "numpy_matmul": [
+              {
+                "inspected_blas_sha256": "e165f76c33c8d4a7b020e158464e1a5ffc5834b4f788ed2d9374c58abf2c0790",
+                "library": "libopenblas.0.dylib"
+              }
+            ],
+            "scipy_blas": [
+              {
+                "inspected_blas_sha256": null,
+                "library": "libBLAS.dylib"
+              }
+            ],
+            "scipy_lapack": [
+              {
+                "inspected_blas_sha256": null,
+                "library": "libLAPACK.dylib"
+              }
+            ]
+          },
+          "pools": [
+            {
+              "architecture": null,
+              "internal_api": "openmp",
+              "library": "libomp.dylib",
+              "num_threads": 2,
+              "sha256": "844796bbd71a7492d78776fad75a306fbb1206e521c1d4ca593e5c1b83d338f1",
+              "threading_layer": null,
+              "user_api": "openmp",
+              "version": null
+            },
+            {
+              "architecture": "VORTEX",
+              "internal_api": "openblas",
+              "library": "libopenblas.0.dylib",
+              "num_threads": 2,
+              "sha256": "e165f76c33c8d4a7b020e158464e1a5ffc5834b4f788ed2d9374c58abf2c0790",
+              "threading_layer": "openmp",
+              "user_api": "blas",
+              "version": "0.3.34"
+            }
+          ]
+        },
+        "packages": {
+          "numpy": "2.4.6",
+          "scipy": "1.17.1"
+        },
+        "platform": "macOS-15.7.9-arm64-arm-64bit",
+        "population_ompl": "outside_frozen_primary_matrix",
+        "processor": {
+          "architecture": "arm64"
+        },
+        "python": "3.11.15 | packaged by conda-forge | (main, Jun 11 2026, 03:29:05) [Clang 19.1.7 ]",
+        "python_implementation": "CPython",
+        "schema_version": "v4.8.population_environment.v2"
+      },
+      "recorded_environment_digest": "0db9faf97b194eea042ff379c8466588e27751c8195d7dca41f8f56b47f824ad",
+      "requested_blas_threads": 2
+    }
+  ],
+  "scope": "Deterministic environment-identity probe; no timing or scientific workload",
+  "source_paths": [
+    "src/inequality_mechanisms/experiments/v4/population_campaign_runtime.py:121-132",
+    "src/inequality_mechanisms/experiments/v4/population_campaign.py:815-820"
+  ]
+}

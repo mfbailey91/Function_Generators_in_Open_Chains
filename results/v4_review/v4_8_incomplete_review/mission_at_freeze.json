@@ -1,0 +1,198 @@
+{
+  "authorization": {
+    "historical_evidence_mutation": false,
+    "merge_to_main": false,
+    "mode": "continuous_execution_then_owner_review",
+    "new_paid_infrastructure": false,
+    "stage_transition": "automatic_after_internal_gates",
+    "supersedes": "Prior V4.5+ activation holds for this bounded mission only"
+  },
+  "base_commit": "64cdc0822b4775368f530955dc146e1ec2a29ef6",
+  "branch": "codex/v4.8-completion-drive",
+  "frozen_contracts": [
+    {
+      "baseline_git_blob": "e7b2930eed6fbdcf996761d20789953f2d7fb219",
+      "path": "configs/v4/velocity_tracking_contract_v1.json"
+    },
+    {
+      "baseline_git_blob": "ad9a7012bb0fa89bb5268368dcd4c1ac802fc78c",
+      "path": "configs/v4/velocity_tracking_task_conventions_v1.json"
+    }
+  ],
+  "mission_id": "v4_8_completion_2026_12_08",
+  "owner_instruction": "Take this current and create a codex package on a new branch to attempt to drive to V4.8 without interruption. We will rip on codex to \"completion then review\".",
+  "package_only_check": "python scripts/check_v4_8_completion_package.py",
+  "prepared_date": "2026-12-08",
+  "progress_file": "docs/software/planning/codex/V4_8_COMPLETION/progress.json",
+  "protected_roots": [
+    {
+      "baseline_git_tree": "0976d6b404ccc67ae1196add9ec515ce176a92fb",
+      "path": "results/v3_review"
+    },
+    {
+      "baseline_git_tree": "bfb61c3f83088532a4e2edfd93a5dac94d660e48",
+      "path": "results/v4_review/v4_0_kinematic_geometry_core"
+    },
+    {
+      "baseline_git_tree": "b8fea75cfcef5b7937a8e730dd1bab4628c8aeda",
+      "path": "results/v4_review/v4_1_planar2r_geometry_atlas"
+    },
+    {
+      "baseline_git_tree": "00d336808e7a8db0f0256541fbe4ede8cd96f1cd",
+      "path": "results/v4_review/v4_2_span_controlled_geometry_atlas"
+    },
+    {
+      "baseline_git_tree": "edf07cd87fd929f68b42fda2b85d7f6dc611b619",
+      "path": "results/v4_review/v4_2a_span_controlled_visual_audit"
+    },
+    {
+      "baseline_git_tree": "b048116cc90f6b37bd74ceac17dd7a07f22de1f6",
+      "path": "results/v4_review/v4_2b_span_controlled_corrective_closeout"
+    },
+    {
+      "baseline_git_tree": "7f272027120d290c2b7ca7f72a144692201f6f7c",
+      "path": "results/v4_review/v4_2c_ompl_planner_portfolio"
+    },
+    {
+      "baseline_git_tree": "eee5a41f9bf301e89e8312f19c05edbe11ecec24",
+      "path": "results/v4_review/v4_2c_r_frozen_data_report"
+    },
+    {
+      "baseline_git_tree": "5ec5cf78e1209abecb994d3233d6aff5d05b1a19",
+      "path": "results/v4_review/v4_2d_optimality_reference_report"
+    },
+    {
+      "baseline_git_tree": "641b478a3645019bacec6b0f3e0bd59684b00ea2",
+      "path": "results/v4_review/v4_3_intrinsic_static_wrench"
+    },
+    {
+      "baseline_git_tree": "fcb853823001828e3fe4d6773f41f4c524473ffd",
+      "path": "results/v4_review/v4_3_intrinsic_static_wrench_corrective"
+    },
+    {
+      "baseline_git_tree": "120e04c44d7259ed7c66ed8100b2d14e0e71d622",
+      "path": "results/v4_review/v4_3_intrinsic_static_wrench_followup"
+    },
+    {
+      "baseline_git_tree": "14b8ef3c6a1e8cc4a3b8602ebbfdd6d308de914b",
+      "path": "results/v4_review/v4_4_intrinsic_velocity_atlas"
+    },
+    {
+      "baseline_git_tree": "7e7d4042a7d701e8d62b8640549efdcc63b568b1",
+      "path": "results/v4_review/v4_4_velocity_ik_smoke"
+    }
+  ],
+  "repository": "mfbailey91/Function_Generators_in_Open_Chains",
+  "required_terminal_conditions": [
+    "all_required_implementation_and_internal_stage_gates_complete",
+    "all_required_study_matrices_executed_with_attempted_and_failed_denominators",
+    "independently_verified_artifact_digests_and_unchanged_predecessors",
+    "full_regression_on_committed_candidate_with_honest_optional_skips",
+    "report_claim_ledger_reproduction_guide_and_review_checklist_present",
+    "owner_review_pending_and_no_merge"
+  ],
+  "review_entry": "docs/software/architecture/notes/V4_8_COMPLETION_REVIEW.md",
+  "run_log": "docs/software/planning/codex/V4_8_COMPLETION/RUN_LOG.md",
+  "schema_version": 1,
+  "scope": {
+    "arms": [
+      "fourbar",
+      "span_matched_gearbox",
+      "identity_on_shared_q"
+    ],
+    "columns": [
+      "planning",
+      "velocity_differential_ik",
+      "static_force",
+      "potential_flow"
+    ],
+    "out_of_scope": [
+      "3R",
+      "6R",
+      "obstacles",
+      "dynamics",
+      "hardware",
+      "motor_sizing",
+      "mechanism_optimization",
+      "historical_campaign_restart"
+    ],
+    "primary_task_mode": "common_physical",
+    "robot": "planar_2r",
+    "secondary_task_mode": "capability_normalized_separate"
+  },
+  "stages": [
+    {
+      "depends_on": [],
+      "id": "V4.4",
+      "result_roots": [
+        "results/v4_review/v4_4_velocity_atlas_corrective",
+        "results/v4_review/v4_4_velocity_tracking_smoke",
+        "results/v4_review/v4_4_velocity_tracking_study"
+      ],
+      "sprint": "docs/software/planning/sprints/v4/SPRINT_V4_4_VELOCITY_DIFFERENTIAL_IK.md",
+      "work_packages": {
+        "first": "V4-400",
+        "last": "V4-409"
+      }
+    },
+    {
+      "depends_on": [
+        "V4.4"
+      ],
+      "id": "V4.5",
+      "result_roots": [
+        "results/v4_review/v4_5_potential_flow_smoke",
+        "results/v4_review/v4_5_potential_flow"
+      ],
+      "sprint": "docs/software/planning/sprints/v4/SPRINT_V4_5_POTENTIAL_FLOW.md",
+      "work_packages": {
+        "first": "V4-500",
+        "last": "V4-509"
+      }
+    },
+    {
+      "depends_on": [
+        "V4.5"
+      ],
+      "id": "V4.6",
+      "result_roots": [
+        "results/v4_review/v4_6_integrated_application_smoke",
+        "results/v4_review/v4_6_integrated_application_study"
+      ],
+      "sprint": "docs/software/planning/sprints/v4/SPRINT_V4_6_INTEGRATED_APPLICATION_STUDY.md",
+      "work_packages": {
+        "first": "V4-600",
+        "last": "V4-609"
+      }
+    },
+    {
+      "depends_on": [
+        "V4.6"
+      ],
+      "id": "V4.7",
+      "result_roots": [
+        "results/v4_review/v4_7_paired_population_corrective"
+      ],
+      "sprint": "docs/software/planning/sprints/v4/SPRINT_V4_7_PAIRED_POPULATION.md",
+      "work_packages": {
+        "first": "V4-700",
+        "last": "V4-709"
+      }
+    },
+    {
+      "depends_on": [
+        "V4.7"
+      ],
+      "id": "V4.8",
+      "result_roots": [
+        "results/v4_review/v4_8_trade_space_closeout"
+      ],
+      "sprint": "docs/software/planning/sprints/v4/SPRINT_V4_8_TRADE_SPACE_CLOSEOUT.md",
+      "work_packages": {
+        "first": "V4-800",
+        "last": "V4-809"
+      }
+    }
+  ],
+  "terminal_state": "ready_for_review"
+}

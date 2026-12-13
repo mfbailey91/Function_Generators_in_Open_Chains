@@ -1,0 +1,142 @@
+{
+    "schema_version": "v4.4.velocity.tracking.experiment.v1",
+    "contract": {
+        "base_path": "configs/v4/velocity_tracking_contract_v1.json",
+        "base_sha256": "1812328d1d5dca1669b6e8ae5a02ca334fa843f7424c24b16efbfb859a00fe1d",
+        "conventions_path": "configs/v4/velocity_tracking_task_conventions_v1.json",
+        "conventions_sha256": "6ca3af3d3ce0da4f096607e00bdf2e695d0e0169f276a700045dbcbcbee4d461"
+    },
+    "source": {
+        "package": "v4_2b_span_controlled_corrective_closeout",
+        "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+        "files_digest": "ce7bbea03c9ac9ea77bad761e371d5abcd96965e7aa55daf76269ee51469be9a",
+        "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+        "registry_digest": "456efd9f9472f8cee6271347e4e13bc750473bc186f752a254c526cc853296f0"
+    },
+    "outputs": {
+        "smoke": "results/v4_review/v4_4_velocity_tracking_smoke",
+        "study": "results/v4_review/v4_4_velocity_tracking_study"
+    },
+    "common": {
+        "mechanisms": ["fourbar", "span_matched_gearbox", "identity_on_shared_q"],
+        "modes": ["common_physical", "capability_normalized"],
+        "paths": ["axis_x", "axis_y", "diagonal", "circle_ccw"],
+        "base_dt": 0.01,
+        "refinement_dt": [0.005, 0.0025],
+        "duration": 1.0,
+        "kp": 5.0,
+        "policies": [
+            {"ik_policy": "exact", "rate_policy": "report_only", "damping": null},
+            {"ik_policy": "exact", "rate_policy": "uniform_scale", "damping": null},
+            {
+                "ik_policy": "minimum_norm",
+                "rate_policy": "report_only",
+                "damping": null
+            },
+            {
+                "ik_policy": "minimum_norm",
+                "rate_policy": "uniform_scale",
+                "damping": null
+            },
+            {
+                "ik_policy": "damped_least_squares",
+                "rate_policy": "report_only",
+                "damping": 0.01
+            },
+            {
+                "ik_policy": "damped_least_squares",
+                "rate_policy": "uniform_scale",
+                "damping": 0.01
+            },
+            {
+                "ik_policy": "damped_least_squares",
+                "rate_policy": "report_only",
+                "damping": 0.05
+            },
+            {
+                "ik_policy": "damped_least_squares",
+                "rate_policy": "uniform_scale",
+                "damping": 0.05
+            },
+            {
+                "ik_policy": "damped_least_squares",
+                "rate_policy": "report_only",
+                "damping": 0.2
+            },
+            {
+                "ik_policy": "damped_least_squares",
+                "rate_policy": "uniform_scale",
+                "damping": 0.2
+            }
+        ]
+    },
+    "smoke": {
+        "case_ids": [
+            "span_j1_095_j2_095",
+            "span_j1_095_j2_175",
+            "span_j1_175_j2_095",
+            "span_j1_175_j2_175"
+        ],
+        "grid_indices": [[8, 24], [16, 16]],
+        "policy_ids": [
+            "exact__report_only__damping_none",
+            "exact__uniform_scale__damping_none",
+            "minimum_norm__uniform_scale__damping_none",
+            "damped_least_squares__uniform_scale__damping_0.05"
+        ],
+        "expected_base_runs": 768
+    },
+    "study": {
+        "case_ids": [
+            "span_j1_095_j2_095",
+            "span_j1_095_j2_145",
+            "span_j1_095_j2_175",
+            "span_j1_135_j2_135",
+            "span_j1_135_j2_145",
+            "span_j1_135_j2_150",
+            "span_j1_145_j2_095",
+            "span_j1_145_j2_135",
+            "span_j1_145_j2_145",
+            "span_j1_145_j2_150",
+            "span_j1_145_j2_175",
+            "span_j1_150_j2_135",
+            "span_j1_150_j2_145",
+            "span_j1_150_j2_150",
+            "span_j1_175_j2_095",
+            "span_j1_175_j2_145",
+            "span_j1_175_j2_175"
+        ],
+        "grid_indices": [
+            [8, 8],
+            [8, 16],
+            [8, 24],
+            [16, 8],
+            [16, 16],
+            [16, 24],
+            [24, 8],
+            [24, 16],
+            [24, 24]
+        ],
+        "expected_base_runs": 36720,
+        "refinement": {
+            "grid_indices": [[8, 24]],
+            "modes": ["common_physical"],
+            "paths": ["axis_x", "axis_y", "diagonal", "circle_ccw"],
+            "policy_ids": "all",
+            "expected_additional_runs": 4080
+        }
+    },
+    "storage": {
+        "trajectory_transport": "gzip_jsonl",
+        "trajectory_shard_axes": ["case_id", "mechanism_id"],
+        "expected_trajectory_shards": {"smoke": 12, "study": 51},
+        "max_jsonl_record_bytes": 16000000,
+        "max_metadata_bytes": 5000000,
+        "max_package_entries": 2000,
+        "max_trajectory_shard_bytes": 90000000,
+        "retain_every_accepted_step": true,
+        "retain_failed_attempts": true,
+        "strict_finite_json": true
+    },
+    "selection_statement": "Starts, tasks, policies, modes, and refinement rows were fixed from retained identities before comparative tracking outcomes were generated. Boundary exits, singular policies, infeasible requests, and refinement disagreements remain attempted outcomes."
+}

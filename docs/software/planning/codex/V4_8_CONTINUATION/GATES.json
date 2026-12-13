@@ -1,0 +1,477 @@
+{
+  "schema_version": "v4_8_continuation_gate_plan.v1",
+  "plan_date": "2026-12-12",
+  "repository": "mfbailey91/Function_Generators_in_Open_Chains",
+  "reviewed_start_commit": "b3d4496cb9d8cac6bbb7fa922ed5d4188ea9d8cf",
+  "base_branch": "codex/v4.8-review-fixes",
+  "continuation_branch": "codex/v4.8-final-continuation",
+  "status": "incomplete_execution",
+  "authorization": {
+    "stage_transitions": "automatic_on_verified_gate",
+    "merge_to_main": false,
+    "increase_resource_budget": false,
+    "reduce_original_scientific_design": false,
+    "modify_frozen_evidence": false,
+    "new_paid_infrastructure": false
+  },
+  "frozen_resource_cap": {
+    "cpu_seconds": 86400,
+    "retained_artifact_bytes": 8589934592,
+    "max_ram_fraction": 0.5,
+    "reserve_cpu_seconds": 7200,
+    "diagnostic_proposal_max_additional_cpu_seconds": 1800,
+    "diagnostic_proposal_max_retained_bytes": 268435456
+  },
+  "last_recorded_resource_snapshot": {
+    "spent_cpu_seconds": 58260.685608,
+    "remaining_cpu_seconds": 28139.314392,
+    "remaining_after_reserve_cpu_seconds": 20939.314392,
+    "requires_live_reconciliation": true
+  },
+  "frozen_population": {
+    "new_candidate_pairs": 256,
+    "calibration_pairs": 8,
+    "pilot_pairs": 16,
+    "production_pairs": 128,
+    "heldout_pairs": 32,
+    "tasks_per_pair": 128,
+    "arms_per_task": 3,
+    "geometry_strata": 4,
+    "bootstrap_mechanism_pair_replicates": 10000
+  },
+  "last_recorded_scientific_remaining_cells": {
+    "fine_calibration": 15360,
+    "pilot": 43008,
+    "interrupted_pilot_replay": 43008,
+    "production": 344064,
+    "heldout": 86016,
+    "heldout_refinement": 18432,
+    "total": 549888
+  },
+  "requires_owner_decision_for": [
+    "budget increase",
+    "protocol revision",
+    "new numerical level after default ladder exhausts",
+    "reduced study presented as complete",
+    "paid infrastructure",
+    "new research scope"
+  ],
+  "stage_dependencies": {
+    "C1": [],
+    "C2": [
+      "C1"
+    ],
+    "C3": [
+      "C2"
+    ],
+    "C4": [
+      "C3 qualified resource and selected numerical gates"
+    ],
+    "C5": [
+      "C4 complete"
+    ]
+  },
+  "gates": [
+    {
+      "id": "C1-G01",
+      "stage": "C1",
+      "name": "Directional feasibility and maximality",
+      "required": "mandatory",
+      "command_hints": [
+        "pytest tests/v4/test_v4_4_artifact_f44_01.py",
+        "full public verifier mutation tests"
+      ],
+      "fail_status": "blocked",
+      "conditions": [
+        "1.73x directional mutation rejected",
+        "1.00003x near-singular demand not certified",
+        "valid near-zero positive remains certifiable",
+        "understated max rejected or demonstrably unresolved",
+        "all false-acceptance witnesses retained"
+      ],
+      "status": "passed",
+      "evidence": [
+        "verification/adversarial.json",
+        "verification/focused.log"
+      ],
+      "disposition": "Public controls reject a false maximum or retain unresolved precision."
+    },
+    {
+      "id": "C1-G02",
+      "stage": "C1",
+      "name": "Isotropic-ball containment and tightness",
+      "required": "mandatory",
+      "command_hints": [
+        "pytest tests/v4/test_v4_4_velocity.py",
+        "full public velocity artifact verifier"
+      ],
+      "fail_status": "blocked",
+      "conditions": [
+        "full-rank diag(1,1e-12) 1.73x iso radius rejected",
+        "correct iso radius certified",
+        "understatement fails claimed maximality",
+        "rank-deficient semantics preserved",
+        "signed, permuted, non-diagonal cases passed"
+      ],
+      "status": "passed",
+      "evidence": [
+        "verification/adversarial.json",
+        "verification/focused.log"
+      ],
+      "disposition": "Exact containment and maximality controls passed."
+    },
+    {
+      "id": "C1-G03",
+      "stage": "C1",
+      "name": "Active execution profile identity",
+      "required": "mandatory",
+      "command_hints": [
+        "pytest tests/v4/test_v4_7_population_resource_projection.py",
+        "active BLAS one versus two threads in separate processes"
+      ],
+      "fail_status": "blocked",
+      "conditions": [
+        "real active numerical threadpool identity discriminates settings",
+        "missing critical runtime identity blocks profile applicability",
+        "mathematical replay is not needlessly tied to host cost profile"
+      ],
+      "status": "passed",
+      "evidence": [
+        "verification/thread1.json",
+        "verification/thread2.json",
+        "verification/focused.log"
+      ],
+      "disposition": "Active BLAS and native storage govern prospective applicability."
+    },
+    {
+      "id": "C1-G04",
+      "stage": "C1",
+      "name": "Retained scientific safety and code regression",
+      "required": "mandatory",
+      "command_hints": [
+        "python scripts/check_v4_4_quality.py",
+        "python scripts/check_v4_7_quality.py",
+        "python scripts/check_v4_8_quality.py",
+        "python scripts/check_v4_8_completion_package.py",
+        "python -m pytest -q",
+        "read-only retained verification and Git tree locks"
+      ],
+      "fail_status": "blocked",
+      "conditions": [
+        "source-first evidence-second commit lineage",
+        "existing historical configs/results unchanged",
+        "authentic atlas unresolved rows preserved and classified",
+        "whole suite reports real fails/skips",
+        "new artifact never overwrites historical root"
+      ],
+      "status": "passed",
+      "evidence": [
+        "verification/retained.json",
+        "verification/full_regression.json",
+        "verification/ledger.json",
+        "verification/v44.log",
+        "verification/v47.log",
+        "verification/v48.log",
+        "verification/package.log"
+      ],
+      "disposition": "Retained scope is bounded. Old requested-solve rows remain unresolved."
+    },
+    {
+      "id": "C2-G01",
+      "stage": "C2",
+      "name": "End-to-end cost instrumentation",
+      "required": "mandatory",
+      "command_hints": [
+        "frozen cold 129-grid + full archive instrumentation",
+        "profile true fine flow 3 policies"
+      ],
+      "fail_status": "incomplete_execution",
+      "conditions": [
+        "setup/search/overlay/integration/pack/publish/validate/replay costs separately recorded",
+        "CPU and wall, RSS and temp/retained bytes retained",
+        "source, environment, cache state and numerical parameters in every observation",
+        "expensive censored runs retained"
+      ],
+      "status": "passed",
+      "evidence": [
+        "verification/costs.json",
+        "../V4_8_PHASE_B/PHASE_C_MIXED_RETRY_RESULT.md"
+      ],
+      "disposition": "The archived fine single-pair run measured end-to-end costs. New cold substage scopes were exercised on the bounded regression, with no new fine timing for the split."
+    },
+    {
+      "id": "C2-G02",
+      "stage": "C2",
+      "name": "Cache and schedule scientific equivalence",
+      "required": "mandatory",
+      "command_hints": [
+        "cache-on/off analytic and actual fixed trial matrix",
+        "interleaved/grouped and interruption/resume tests"
+      ],
+      "fail_status": "blocked",
+      "conditions": [
+        "all cell IDs, outcomes and physical tasks match",
+        "no per-mechanism U weights shared without identity",
+        "difference tolerance is inherited math roundoff bound, not arbitrary loosened gate",
+        "cache bounds satisfy RAM <=50%"
+      ],
+      "status": "passed",
+      "evidence": [
+        "verification/focused.log",
+        "../V4_8_PHASE_B/verification/phase_c_mixed_retry/readback.json"
+      ],
+      "disposition": "Fixed small-grid evaluator controls matched bit-for-bit. Native interruption and full replay are independently retained. No scheduling or cache semantics changed."
+    },
+    {
+      "id": "C2-G03",
+      "stage": "C2",
+      "name": "Profile applicability, budget charge and forecast",
+      "required": "mandatory",
+      "command_hints": [
+        "generate resolution specific ResourceProfile and independent applicability readback"
+      ],
+      "fail_status": "incomplete_execution",
+      "conditions": [
+        "additional diagnostic CPU <= min(1800, live available after reserve)",
+        "retained diagnostic <=256 MiB",
+        "all prior costs/retries/censored work counted",
+        "profile bounds derived independently, not max cheap samples",
+        "forecast does not invent exact bound for unmeasured workload"
+      ],
+      "status": "incomplete_execution",
+      "evidence": [
+        "RESOURCE_DECISION.json",
+        "verification/costs.json"
+      ],
+      "disposition": "Measured costs describe one pair. Full workload lacks qualified upper bounds."
+    },
+    {
+      "id": "C3-G01",
+      "stage": "C3",
+      "name": "Cumulative resource/campaign reconciliation",
+      "required": "mandatory",
+      "command_hints": [
+        "read-only old campaign and calibration custody",
+        "source/task/geometry bank digests, exact missing ledger IDs"
+      ],
+      "fail_status": "blocked",
+      "conditions": [
+        "live spent+remaining+reserves reconcile original 86400s and 8GiB",
+        "all 549888 initially outstanding scientific cells accounted",
+        "source/environment change cannot silently reuse old campaign shards"
+      ],
+      "status": "passed",
+      "evidence": [
+        "verification/ledger.json",
+        "verification/native_prefix.json",
+        "verification/workload.json",
+        "RESOURCE_DECISION.json"
+      ],
+      "disposition": "Exact scientific cells and repeat pilot attempts are separately counted."
+    },
+    {
+      "id": "C3-G02",
+      "stage": "C3",
+      "name": "Full continuation resource go/no-go",
+      "required": "mandatory",
+      "command_hints": [
+        "RESOURCE_DECISION.json",
+        "independent peak/temporary/archive bounds"
+      ],
+      "fail_status": "incomplete_execution",
+      "conditions": [
+        "entire mandatory campaign and verification fit CPU+storage+RSS envelope using qualified bounds",
+        "else decision blocked/incomplete with explicit deficit, no spending beyond cap",
+        "no automatic increase, shrink or cloud purchase"
+      ],
+      "status": "incomplete_execution",
+      "evidence": [
+        "RESOURCE_DECISION.json",
+        "verification/current_fine_gate.json"
+      ],
+      "disposition": "Admission remains insufficient_profile. A qualified shortfall cannot be sized."
+    },
+    {
+      "id": "C3-G03",
+      "stage": "C3",
+      "name": "Frozen numerical calibration",
+      "required": "mandatory",
+      "command_hints": [
+        "python scripts/generate_v4_7_paired_population.py --verify-calibration",
+        "calibration_1 -> calibration_2 if and only if C3-G02 qualified"
+      ],
+      "fail_status": "incomplete_execution",
+      "conditions": [
+        "coarsest adjacent level meeting 2% >=95% planning gate selected",
+        "tracking endpoint/RMS >=95% inherited gates",
+        "rank and flow event classification handled without retuning",
+        "if no level passes new prospective ladder proposal, no production"
+      ],
+      "status": "blocked",
+      "evidence": [
+        "CALIBRATION_DECISION.json"
+      ],
+      "disposition": "The retained planning and flow comparisons require fine work. The resource gate prevents its execution."
+    },
+    {
+      "id": "C4-G01",
+      "stage": "C4",
+      "name": "Pilot + resume",
+      "required": "mandatory",
+      "command_hints": [
+        "python scripts/generate_v4_7_paired_population.py --generate --geometry-cpu-seconds <actual> only on new registered root",
+        "exact --resume after identified incomplete positive root",
+        "read-only --verify"
+      ],
+      "fail_status": "incomplete_execution",
+      "conditions": [
+        "16 distinct pilot pairs complete",
+        "all tasks, arms, policies and failure codes retained",
+        "deliberate isolated interrupted pilot resumes byte-consistently",
+        "resource ledger still admits full production"
+      ],
+      "status": "blocked",
+      "evidence": [],
+      "disposition": "Required predecessor science is incomplete.",
+      "execution": "not_run"
+    },
+    {
+      "id": "C4-G02",
+      "stage": "C4",
+      "name": "Production and statistical analysis",
+      "required": "mandatory",
+      "command_hints": [
+        "run frozen production cohort for 128 pairs",
+        "pair-stratified bootstrap + independent check"
+      ],
+      "fail_status": "incomplete_execution",
+      "conditions": [
+        "128 unique independent mechanism pairs and four strata complete",
+        "all frozen cell attempts and statuses retained",
+        "10000 whole-pair bootstrap replicates",
+        "precision, eligibility, conditional and unconditional outcomes correctly reported",
+        "no post-outcome exclusion or early result-based termination"
+      ],
+      "status": "blocked",
+      "evidence": [],
+      "disposition": "Required predecessor science is incomplete.",
+      "execution": "not_run"
+    },
+    {
+      "id": "C4-G03",
+      "stage": "C4",
+      "name": "Heldout and fixed refinement",
+      "required": "mandatory",
+      "command_hints": [
+        "freeze claims/model then execute heldout",
+        "verify heldout and fixed finer subset independently"
+      ],
+      "fail_status": "incomplete_execution",
+      "conditions": [
+        "32 heldout geometry pairs sealed until production claim freeze",
+        "8 fixed refinement pairs, first 2 per stratum, no cherry picking",
+        "independent seed and task matching",
+        "no pooling heldout into production CI"
+      ],
+      "status": "blocked",
+      "evidence": [],
+      "disposition": "Required predecessor science is incomplete.",
+      "execution": "not_run"
+    },
+    {
+      "id": "C4-G04",
+      "stage": "C4",
+      "name": "V4.7 artifact and scientific audit",
+      "required": "mandatory",
+      "command_hints": [
+        "python scripts/check_v4_7_quality.py",
+        "python scripts/generate_v4_7_paired_population.py --verify",
+        "independent matrix mutation tests"
+      ],
+      "fail_status": "blocked",
+      "conditions": [
+        "all mandatory matrix cells have verified typed attempts/outcomes",
+        "no swapped, duplicate or dropped rows",
+        "CI computed from pairs not task pseudo-replicates",
+        "all stage V4-700..709 gates and manifests present"
+      ],
+      "status": "blocked",
+      "evidence": [],
+      "disposition": "Required predecessor science is incomplete.",
+      "execution": "not_run"
+    },
+    {
+      "id": "C5-G01",
+      "stage": "C5",
+      "name": "Four-column provenance and claims",
+      "required": "mandatory",
+      "command_hints": [
+        "independent effect joins and source/claim readback"
+      ],
+      "fail_status": "blocked",
+      "conditions": [
+        "all claims link to exact source and raw row digest",
+        "neutral/application and physical/capability-normalized separated",
+        "positive, null, adverse, missing statuses explicit",
+        "no universal score or unsupported population claim"
+      ],
+      "status": "blocked",
+      "evidence": [],
+      "disposition": "Required predecessor science is incomplete.",
+      "execution": "not_run"
+    },
+    {
+      "id": "C5-G02",
+      "stage": "C5",
+      "name": "Report, HTML and reproduction",
+      "required": "mandatory",
+      "command_hints": [
+        "python scripts/reproduce_v4_8.py validate --output <isolated-fresh-root>",
+        "python scripts/reproduce_v4_8.py verify-validation --root <isolated-root>",
+        "browser UI/figure/links test, not simulation"
+      ],
+      "fail_status": "blocked",
+      "conditions": [
+        "13 section research report and full machine-readable views",
+        "offline HTML inspector with actual observed UI checks",
+        "full stored evidence independently verified",
+        "exact safe resume & derived regeneration available"
+      ],
+      "status": "blocked",
+      "evidence": [],
+      "disposition": "Required predecessor science is incomplete.",
+      "execution": "not_run"
+    },
+    {
+      "id": "C5-G03",
+      "stage": "C5",
+      "name": "Final evidence, code and owner handoff",
+      "required": "mandatory",
+      "command_hints": [
+        "python scripts/check_v4_8_quality.py",
+        "python scripts/check_v4_8_completion_package.py",
+        "python -m pytest -q",
+        "Git protected-tree and manifest readback"
+      ],
+      "fail_status": "incomplete_execution",
+      "conditions": [
+        "both V4.7 and V4.8 internally complete before ready_for_review",
+        "source/evidence commits distinct and frozen",
+        "independent reviewer records agreement and dissent",
+        "draft PR, no merge or publication",
+        "owner_review remains pending"
+      ],
+      "status": "blocked",
+      "evidence": [],
+      "disposition": "Required predecessor science is incomplete.",
+      "execution": "not_run"
+    }
+  ],
+  "terminal_states": [
+    "ready_for_review",
+    "incomplete_execution",
+    "blocked"
+  ],
+  "claim_scope": "Executed gate receipts and blocked mandatory science.",
+  "execution_source_revision": "1b748e4fef21f7afafc40671b7025b7e11183364"
+}

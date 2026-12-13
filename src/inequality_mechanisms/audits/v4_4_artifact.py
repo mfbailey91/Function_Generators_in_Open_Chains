@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -45,10 +47,17 @@ POLICIES = ("exact", "minimum_norm", "damped_least_squares")
 RATE_POLICIES = ("report_only", "uniform_scale")
 RATE_TOLERANCE = 32.0 * np.finfo(float).eps
 RANGE_TOLERANCE = 64.0 * np.finfo(float).eps
-# Near-singular full-rank maps amplify inverse/product roundoff across BLAS
-# builds. Keep regular checks tight; enlarge only when inherited status is
-# near_singular and the discrepancy scales with eps * condition / rate size.
 NEAR_SINGULAR_EPS = float(np.finfo(float).eps)
+# A conservative binary64 allowance for two-term products, elimination and
+# serialization. These bounds are on dimensionless utilization or backward
+# error. Neither can be enlarged by a tiny Cartesian speed.
+SOLVE_ROUNDOFF = Fraction(64 * NEAR_SINGULAR_EPS)
+# Full-rank certificates use the inherited normalized rate feasibility budget
+# above one, and the short-solve roundoff budget for saturation below one.
+# Neither budget depends on the conditioning or the physical speed.
+_MAX_BOX_DEMAND = 1 + Fraction(RATE_TOLERANCE)
+_MIN_BOUNDARY_DEMAND = 1 - SOLVE_ROUNDOFF
+_ExactMatrix = tuple[tuple[Fraction, Fraction], tuple[Fraction, Fraction]]
 PACKAGE_FILES = frozenset(
     {
         "config.json",
@@ -66,6 +75,12 @@ class V4_4ArtifactError(ValueError):
     """Invalid V4.4 configuration, output destination, or retained evidence."""
 
     failure_code = "v4_4_artifact_invalid"
+
+
+class V4_4VerificationUnresolved(V4_4ArtifactError):
+    """Available numerical evidence cannot certify a reported property."""
+
+    failure_code = "v4_4_verification_unresolved"
 
 
 class V4_4DirtySourceError(V4_4ArtifactError):
@@ -222,59 +237,104 @@ def selection_record(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
-def aggregate_velocity_rows(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """Count availability separately from physical, solver, and budget status."""
-    physical = Counter(str(row["capability"]["status"]) for row in rows)
-    requests = [request for row in rows for request in row["ik_requests"]]
-    availability = Counter(str(request["status"]) for request in requests)
-    solver = Counter(
-        str(request["result"]["solver_status"])
-        for request in requests
-        if request["result"] is not None
-    )
-    policy_rows = []
-    for policy in POLICIES:
-        for rate_policy in RATE_POLICIES:
-            selected = [
-                request
-                for request in requests
-                if request["policy"] == policy and request["rate_policy"] == rate_policy
-            ]
-            available = [
-                item["result"] for item in selected if item["result"] is not None
-            ]
-            policy_rows.append(
-                {
-                    "policy": policy,
-                    "rate_policy": rate_policy,
-                    "n_requests": len(selected),
-                    "n_available": len(available),
-                    "n_unavailable": len(selected) - len(available),
-                    "requested_exceeding_budget": sum(
-                        not r["requested_feasible"] for r in available
-                    ),
-                    "commanded_exceeding_budget": sum(
-                        not r["commanded_feasible"] for r in available
-                    ),
-                    "scaled_commands": sum(r["applied_scale"] < 1.0 for r in available),
-                    "max_residual_norm": max(
-                        (r["residual_norm"] for r in available), default=0.0
-                    ),
-                }
+class VelocityAggregateAccumulator:
+    """Incrementally reproduce the frozen velocity aggregate exactly.
+
+    Full atlas rows contain 24 nested inverse-kinematics results apiece.  The
+    verifier must therefore reduce each row as it is checked instead of
+    retaining the complete 55,539-row object graph merely to count it later.
+    """
+
+    def __init__(self) -> None:
+        self.n_rows = 0
+        self.n_source_failures = 0
+        self.n_ik_requests = 0
+        self.pair_identities: set[tuple[str, str]] = set()
+        self.physical: Counter[str] = Counter()
+        self.availability: Counter[str] = Counter()
+        self.solver: Counter[str] = Counter()
+        self.policy: dict[tuple[str, str], dict[str, int | float]] = {
+            (policy, rate_policy): {
+                "n_requests": 0,
+                "n_available": 0,
+                "requested_exceeding_budget": 0,
+                "commanded_exceeding_budget": 0,
+                "scaled_commands": 0,
+                "max_residual_norm": 0.0,
+            }
+            for policy in POLICIES
+            for rate_policy in RATE_POLICIES
+        }
+
+    def add(self, row: Mapping[str, Any]) -> None:
+        """Reduce one already-validated scientific row."""
+        self.n_rows += 1
+        self.pair_identities.add((str(row["case_id"]), str(row["q_sample_id"])))
+        self.n_source_failures += row["source_failure_code"] is not None
+        self.physical[str(row["capability"]["status"])] += 1
+        for request in row["ik_requests"]:
+            self.n_ik_requests += 1
+            self.availability[str(request["status"])] += 1
+            key = (str(request["policy"]), str(request["rate_policy"]))
+            stats = self.policy[key]
+            stats["n_requests"] += 1
+            result = request["result"]
+            if result is None:
+                continue
+            stats["n_available"] += 1
+            stats["requested_exceeding_budget"] += not result["requested_feasible"]
+            stats["commanded_exceeding_budget"] += not result["commanded_feasible"]
+            stats["scaled_commands"] += result["applied_scale"] < 1.0
+            stats["max_residual_norm"] = max(
+                float(stats["max_residual_norm"]),
+                float(result["residual_norm"]),
             )
-    return {
-        "n_rows": len(rows),
-        "n_pairs": len({(row["case_id"], row["q_sample_id"]) for row in rows}),
-        "n_source_failures": sum(
-            row["source_failure_code"] is not None for row in rows
-        ),
-        "n_silent_drops": 0,
-        "n_ik_requests": len(requests),
-        "physical_status_counts": dict(sorted(physical.items())),
-        "ik_availability_counts": dict(sorted(availability.items())),
-        "solver_status_counts": dict(sorted(solver.items())),
-        "policy_summary": policy_rows,
-    }
+            self.solver[str(result["solver_status"])] += 1
+
+    def result(self) -> dict[str, Any]:
+        """Return the byte-for-byte compatible aggregate document."""
+        policy_rows: list[dict[str, Any]] = []
+        for policy in POLICIES:
+            for rate_policy in RATE_POLICIES:
+                stats = self.policy[(policy, rate_policy)]
+                n_requests = int(stats["n_requests"])
+                n_available = int(stats["n_available"])
+                policy_rows.append(
+                    {
+                        "policy": policy,
+                        "rate_policy": rate_policy,
+                        "n_requests": n_requests,
+                        "n_available": n_available,
+                        "n_unavailable": n_requests - n_available,
+                        "requested_exceeding_budget": int(
+                            stats["requested_exceeding_budget"]
+                        ),
+                        "commanded_exceeding_budget": int(
+                            stats["commanded_exceeding_budget"]
+                        ),
+                        "scaled_commands": int(stats["scaled_commands"]),
+                        "max_residual_norm": float(stats["max_residual_norm"]),
+                    }
+                )
+        return {
+            "n_rows": self.n_rows,
+            "n_pairs": len(self.pair_identities),
+            "n_source_failures": self.n_source_failures,
+            "n_silent_drops": 0,
+            "n_ik_requests": self.n_ik_requests,
+            "physical_status_counts": dict(sorted(self.physical.items())),
+            "ik_availability_counts": dict(sorted(self.availability.items())),
+            "solver_status_counts": dict(sorted(self.solver.items())),
+            "policy_summary": policy_rows,
+        }
+
+
+def aggregate_velocity_rows(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """Count availability separately from physical, solver, and budget status."""
+    accumulator = VelocityAggregateAccumulator()
+    for row in rows:
+        accumulator.add(row)
+    return accumulator.result()
 
 
 def _equal(actual: Any, expected: Any, label: str) -> None:
@@ -318,20 +378,306 @@ def _close(
         raise V4_4ArtifactError(f"{label} disagrees with independent algebra")
 
 
-def _close_near_singular(
+def _finite_scalar(actual: Any, label: str) -> float:
+    """Return one finite non-boolean scalar or reject the transport."""
+    if isinstance(actual, (bool, np.bool_)):
+        raise V4_4ArtifactError(f"{label} must be a finite numeric scalar")
+    try:
+        value = np.asarray(actual)
+    except (TypeError, ValueError) as exc:
+        raise V4_4ArtifactError(f"{label} must be a finite numeric scalar") from exc
+    if value.shape != () or value.dtype.kind not in "iuf":
+        raise V4_4ArtifactError(f"{label} must be a finite numeric scalar")
+    number = float(value)
+    if not np.isfinite(number):
+        raise V4_4ArtifactError(f"{label} must be a finite numeric scalar")
+    return number
+
+
+def _nonnegative_scalar(actual: Any, label: str) -> float:
+    """Reject negative physical magnitudes before any numerical comparison."""
+    value = _finite_scalar(actual, label)
+    if value < 0.0:
+        raise V4_4ArtifactError(f"{label} must be nonnegative")
+    return value
+
+
+def _unit_interval_scalar(actual: Any, label: str) -> float:
+    """Reject values outside the exact closed uniform-scale domain."""
+    value = _finite_scalar(actual, label)
+    if not 0.0 <= value <= 1.0:
+        raise V4_4ArtifactError(f"{label} must lie in [0, 1]")
+    return value
+
+
+def _finite_vector(actual: Any, label: str) -> np.ndarray:
+    """Return a finite numeric 2-vector without accepting booleans."""
+    if isinstance(actual, (bool, np.bool_)) or (
+        isinstance(actual, (tuple, list))
+        and any(isinstance(value, (bool, np.bool_)) for value in actual)
+    ):
+        raise V4_4ArtifactError(f"{label} must be a finite numeric 2-vector")
+    try:
+        value = np.asarray(actual)
+    except (TypeError, ValueError) as exc:
+        raise V4_4ArtifactError(f"{label} must be a finite numeric 2-vector") from exc
+    if (
+        value.shape != (2,)
+        or value.dtype.kind not in "iuf"
+        or not np.all(np.isfinite(value))
+    ):
+        raise V4_4ArtifactError(f"{label} must be a finite numeric 2-vector")
+    return value.astype(float, copy=False)
+
+
+def _exact_vector(values: np.ndarray) -> tuple[Fraction, Fraction]:
+    """Lift the two serialized binary64 values to exact rational arithmetic."""
+    return Fraction(float(values[0])), Fraction(float(values[1]))
+
+
+def _unit_box_corners(matrix: np.ndarray) -> np.ndarray:
+    # Each coordinate uses one correctly rounded binary64 sum or difference.
+    diagonal = matrix[:, 0] + matrix[:, 1]
+    difference = matrix[:, 0] - matrix[:, 1]
+    return np.stack((-diagonal, difference, diagonal, -difference))
+
+
+def _verify_directional_projection(
+    matrix: _ExactMatrix, direction: np.ndarray, speed: float, label: str
+) -> None:
+    """Certify the maximum projection from the two unit-box actuator terms."""
+    (a, b), (c, d) = matrix
+    x, y = _exact_vector(direction)
+    first = a * x, c * y
+    second = b * x, d * y
+    maximum = abs(first[0] + first[1]) + abs(second[0] + second[1])
+    stored = Fraction(speed)
+    if _MIN_BOUNDARY_DEMAND * maximum <= stored <= _MAX_BOX_DEMAND * maximum:
+        return
+
+    # Older producers used floating-point matrix products. Cancellation may
+    # explain a failed certificate, but never enlarge its acceptance bounds.
+    product_scale = sum(map(abs, first + second))
+    if product_scale and abs(stored - maximum) <= (
+        SOLVE_ROUNDOFF * product_scale + Fraction(math.ulp(speed))
+    ):
+        raise V4_4VerificationUnresolved(
+            f"{label} maximum projection exceeds certifiable transport precision"
+        )
+    if stored > maximum:
+        raise V4_4ArtifactError(f"{label} exceeds the maximum projection")
+    raise V4_4ArtifactError(f"{label} is below the maximum projection")
+
+
+def _verify_truncated_ray_model(
+    capability: Mapping[str, Any], reconstructed: np.ndarray
+) -> _ExactMatrix:
+    try:
+        _close(
+            capability["ray_jacobian"],
+            reconstructed,
+            "inherited ray model",
+            rtol=RANGE_TOLERANCE,
+            atol=0.0,
+        )
+    except V4_4ArtifactError:
+        # An SVD backend may round a small entry differently at the scale of
+        # the whole model. Require a new certificate in that case.
+        scale = float(np.max(np.abs(reconstructed)))
+        _close(
+            capability["ray_jacobian"],
+            reconstructed,
+            "inherited ray model",
+            rtol=0.0,
+            atol=RANGE_TOLERANCE * scale,
+        )
+        raise V4_4VerificationUnresolved(
+            "inherited ray model exceeds certifiable transport precision"
+        ) from None
+    stored = np.asarray(capability["ray_jacobian"], dtype=float)
+    _close(
+        capability["ray_velocity_corners"],
+        _unit_box_corners(stored),
+        "ray corners",
+        rtol=0.0,
+        atol=0.0,
+    )
+    return _exact_vector(reconstructed[0]), _exact_vector(reconstructed[1])
+
+
+def _verify_full_rank_ray(
+    matrix: _ExactMatrix,
+    determinant: Fraction,
+    direction: np.ndarray,
+    speed: float,
+    label: str,
+) -> None:
+    """Certify the unique rates for J u = speed * direction and their peak."""
+    if speed <= 0.0:
+        raise V4_4ArtifactError(f"{label} must be strictly positive at full rank")
+    (a, b), (c, d) = matrix
+    x, y = _exact_vector(direction)
+    # Cramer's rule certifies the directional equation exactly on the stored
+    # matrix. Because det(J) is nonzero, these are the only possible rates.
+    first_terms = (d * x, b * y)
+    second_terms = (a * y, c * x)
+    peak_numerator = max(
+        abs(first_terms[0] - first_terms[1]),
+        abs(second_terms[0] - second_terms[1]),
+    )
+    exact_speed = Fraction(speed)
+    # The peak rate and its difference from one share |det(J)| as denominator.
+    # Compare by cross multiplication so even an extreme ratio stays finite.
+    peak_times_det = exact_speed * peak_numerator
+    det_magnitude = abs(determinant)
+    exceeds_box = peak_times_det > _MAX_BOX_DEMAND * det_magnitude
+    misses_boundary = peak_times_det < _MIN_BOUNDARY_DEMAND * det_magnitude
+    if not exceeds_box and not misses_boundary:
+        return
+
+    # First-order absolute scales of the two-product differences provide
+    # a conservative bound on their roundoff, including cancellation in
+    # det(J). Speed rounding acts on the peak numerator separately.
+    determinant_scale = abs(a * d) + abs(b * c)
+    numerator_scale = max(sum(map(abs, first_terms)), sum(map(abs, second_terms)))
+    roundoff = (
+        SOLVE_ROUNDOFF * (determinant_scale + exact_speed * numerator_scale)
+        + Fraction(math.ulp(speed)) * peak_numerator
+    )
+    # A legacy solve can be backward-stable while its capacity is inaccurate.
+    # This wider estimate classifies a failed certificate; it never passes one.
+    if abs(peak_times_det - det_magnitude) <= roundoff:
+        raise V4_4VerificationUnresolved(
+            f"{label} boundary utilization exceeds certifiable transport precision"
+        )
+    if exceeds_box:
+        raise V4_4ArtifactError(f"{label} exceeds the normalized actuator rate box")
+    raise V4_4ArtifactError(f"{label} is below the maximum (rate-box boundary)")
+
+
+def _verify_full_rank_inradius(
+    matrix: _ExactMatrix, determinant: Fraction, radius: float
+) -> None:
+    """Test both containment of the disk and contact with a rate-box face."""
+    if radius <= 0.0:
+        raise V4_4ArtifactError(
+            "isotropic speed must be strictly positive at full rank"
+        )
+    (a, b), (c, d) = matrix
+    # The maximum actuator demand over a disk is its radius times the
+    # largest row norm of the inverse. Squaring removes the square root;
+    # the two row norms certify both actuator constraints simultaneously.
+    largest_row_squared = max(d * d + b * b, c * c + a * a)
+    demand_squared = Fraction(radius) ** 2 * largest_row_squared
+    det_magnitude = abs(determinant)
+    exceeds_box = demand_squared > (_MAX_BOX_DEMAND * det_magnitude) ** 2
+    misses_boundary = demand_squared < (_MIN_BOUNDARY_DEMAND * det_magnitude) ** 2
+    if not exceeds_box and not misses_boundary:
+        return
+
+    # Diagnose loss in legacy floating-point determinant/row-length
+    # calculations independently of the exact containment/maximality check.
+    det_error = SOLVE_ROUNDOFF * (abs(a * d) + abs(b * c))
+    lower_det = max(Fraction(0), det_magnitude - det_error)
+    upper_det = det_magnitude + det_error
+    if (
+        (lower_det * (1 - SOLVE_ROUNDOFF)) ** 2
+        <= demand_squared
+        <= (upper_det * (1 + SOLVE_ROUNDOFF)) ** 2
+    ):
+        raise V4_4VerificationUnresolved(
+            "isotropic speed boundary utilization exceeds transport precision"
+        )
+    if exceeds_box:
+        raise V4_4ArtifactError(
+            "isotropic speed exceeds the normalized actuator rate box"
+        )
+    raise V4_4ArtifactError("isotropic speed is below the maximum inscribed radius")
+
+
+def _verify_requested_solve(
+    matrix: _ExactMatrix,
+    direction: np.ndarray,
+    rates: np.ndarray,
+) -> None:
+    """Certify a componentwise backward error on the unscaled request.
+
+    Each row uses |J_i u - target_i| / (|J_i| |u| + |target_i|). A
+    zero denominator means the equation is exactly zero. Exact arithmetic
+    prevents overflow, underflow and cancellation in the verification itself.
+    The bound says nothing about forward rate error on ill-conditioned maps.
+    """
+    u, v = _exact_vector(rates)
+    target = _exact_vector(direction)
+    products = tuple((a * u, b * v) for a, b in matrix)
+    residuals = tuple(
+        abs(left + right - rhs)
+        for (left, right), rhs in zip(products, target, strict=True)
+    )
+    scales = tuple(
+        abs(left) + abs(right) + abs(rhs)
+        for (left, right), rhs in zip(products, target, strict=True)
+    )
+    if all(
+        error <= SOLVE_ROUNDOFF * scale
+        for error, scale in zip(residuals, scales, strict=True)
+    ):
+        return
+
+    # An observed componentwise failure can still be consistent with LU
+    # roundoff. In the nonpivot row the |L||U| bound replaces |d| by
+    # |m * b| + |d - m * b|. It only distinguishes uncertainty from a false
+    # solve, and cannot make a request pass the componentwise certificate.
+    pivot = 0 if abs(matrix[0][0]) >= abs(matrix[1][0]) else 1
+    other = 1 - pivot
+    a, b = matrix[pivot]
+    c, d = matrix[other]
+    elimination = c * b / a
+    trailing_scale = (
+        abs(c * u)
+        + (abs(elimination) + abs(d - elimination)) * abs(v)
+        + abs(target[other])
+    )
+    if (
+        residuals[pivot] <= SOLVE_ROUNDOFF * scales[pivot]
+        and residuals[other] <= SOLVE_ROUNDOFF * trailing_scale
+    ):
+        raise V4_4VerificationUnresolved(
+            "requested IK rates exceed certifiable componentwise backward precision"
+        )
+    backward_error = max(
+        error / scale if scale else Fraction(0)
+        for error, scale in zip(residuals, scales, strict=True)
+    )
+    raise V4_4ArtifactError(
+        "requested IK rates disagree with independent algebra "
+        f"(componentwise backward error {float(backward_error):.6g})"
+    )
+
+
+def _raw_product_tolerance(jacobian: np.ndarray, rates: np.ndarray) -> float:
+    """Forward-error bound for a serialized two-term raw-J product."""
+    component_scale = np.abs(jacobian) @ np.abs(rates)
+    forward_error = 16.0 * NEAR_SINGULAR_EPS * max(float(np.max(component_scale)), 1.0)
+    return max(2e-12, forward_error)
+
+
+def _close_raw_product(
     actual: Any,
     expected: Any,
     label: str,
     *,
-    condition: float | None,
-    rate_scale: float = 1.0,
+    jacobian: np.ndarray,
+    rates: np.ndarray,
 ) -> None:
-    """Compare quantities that grow with near-singular inverse amplification."""
-    cond = 1.0 if condition is None else max(float(condition), 1.0)
-    scale = max(float(rate_scale), 1.0)
-    rtol = max(2e-9, 64.0 * NEAR_SINGULAR_EPS * cond)
-    atol = max(2e-12, 64.0 * NEAR_SINGULAR_EPS * cond * scale)
-    _close(actual, expected, label, rtol=rtol, atol=atol)
+    """Check a raw-J product with a forward-roundoff, not inverse, allowance."""
+    _close(
+        actual,
+        expected,
+        label,
+        rtol=2e-9,
+        atol=_raw_product_tolerance(jacobian, rates),
+    )
 
 
 def _physical_status(report: Mapping[str, Any]) -> str:
@@ -348,11 +694,23 @@ def _directions(x: Any) -> dict[str, Any]:
     point = np.asarray(x, dtype=float)
     radius = float(np.linalg.norm(point))
     radial = None if radius <= 1e-12 else point / radius
+    tangential = None if radial is None else np.array([-radial[1], radial[0]])
+
+    # The named endpoint frame is first formed above. The capability
+    # contract then applies max-component scaling and unit normalization
+    # to each supplied direction, including the rotated tangent. Replay
+    # that convention independently before accepting the stored target.
+    def normalized(vector: np.ndarray | None) -> np.ndarray | None:
+        if vector is None:
+            return None
+        scaled = vector / np.max(np.abs(vector))
+        return np.asarray(scaled / np.linalg.norm(scaled), dtype=float)
+
     return {
         "positive_x": np.array([1.0, 0.0]),
         "positive_y": np.array([0.0, 1.0]),
-        "radial": radial,
-        "tangential": None if radial is None else np.array([-radial[1], radial[0]]),
+        "radial": normalized(radial),
+        "tangential": normalized(tangential),
     }
 
 
@@ -379,7 +737,13 @@ def verify_velocity_record(row: Mapping[str, Any]) -> None:
     """Recompute a stored row without importing the velocity/IK solver."""
     try:
         _verify_velocity_record(row)
-    except (KeyError, TypeError, IndexError, np.linalg.LinAlgError) as exc:
+    except (
+        KeyError,
+        TypeError,
+        IndexError,
+        OverflowError,
+        np.linalg.LinAlgError,
+    ) as exc:
         raise V4_4ArtifactError(f"malformed V4.4 scientific record: {exc}") from exc
 
 
@@ -392,6 +756,8 @@ def _verify_velocity_record(row: Mapping[str, Any]) -> None:
     _verify_source_fields(cap, snapshot)
     _equal(cap["schema_version"], "v4.4.velocity_capability.v1", "capability schema")
     jacobian = np.asarray(snapshot["jacobians"]["j_u_to_x"], dtype=float)
+    if jacobian.shape != (2, 2) or not np.all(np.isfinite(jacobian)):
+        raise V4_4ArtifactError("J_xu must be a finite 2-by-2 matrix")
     _close(jacobian, np.asarray(cap["j_f"]) @ np.asarray(cap["j_g"]), "J_xu")
     report = snapshot["rank_reports"]["u_to_x"]
     rank = report["rank"]
@@ -409,9 +775,16 @@ def _verify_velocity_record(row: Mapping[str, Any]) -> None:
     physical_status = _physical_status(report)
     _equal(cap["status"], physical_status, "physical status")
     corners = np.array([[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]])
-    velocity_corners = corners @ jacobian.T
-    _close(cap["actuator_corners"], corners, "actuator corners")
-    _close(cap["velocity_corners"], velocity_corners, "velocity corners")
+    velocity_corners = _unit_box_corners(jacobian)
+    raw_matrix = (_exact_vector(jacobian[0]), _exact_vector(jacobian[1]))
+    _close(cap["actuator_corners"], corners, "actuator corners", rtol=0.0, atol=0.0)
+    _close(
+        cap["velocity_corners"],
+        velocity_corners,
+        "velocity corners",
+        rtol=0.0,
+        atol=0.0,
+    )
     ray_model = (
         jacobian if rank == 2 else (left[:, :rank] * singulars[:rank]) @ right_t[:rank]
     )
@@ -425,13 +798,31 @@ def _verify_velocity_record(row: Mapping[str, Any]) -> None:
         "raw_stored_jacobian_rate_box_image",
         "support model label",
     )
-    _close(cap["ray_jacobian"], ray_model, "ray model")
-    _close(cap["ray_velocity_corners"], corners @ ray_model.T, "ray corners")
-    expected_isotropic = 0.0
-    if rank == 2:
-        inverse = np.linalg.solve(jacobian, np.eye(2))
-        expected_isotropic = float(np.min(1.0 / np.linalg.norm(inverse, axis=1)))
-    _close(cap["isotropic_speed"], expected_isotropic, "isotropic speed")
+    stored_isotropic = _nonnegative_scalar(cap["isotropic_speed"], "isotropic speed")
+    exact_jacobian = raw_matrix if rank == 2 else None
+    exact_ray_model = None
+    determinant = Fraction(0)
+    if exact_jacobian is not None:
+        # j_xu was checked as a copy of the source. At full rank the ray
+        # map is this very matrix and its corners are the same raw images.
+        _equal(cap["ray_jacobian"], cap["j_xu"], "full-rank raw ray Jacobian")
+        _close(
+            cap["ray_velocity_corners"],
+            velocity_corners,
+            "ray corners",
+            rtol=0.0,
+            atol=0.0,
+        )
+        (a, b), (c, d) = exact_jacobian
+        determinant = a * d - b * c
+        if not determinant:
+            raise V4_4VerificationUnresolved(
+                "inherited full-rank ray solve has zero stored determinant"
+            )
+        _verify_full_rank_inradius(exact_jacobian, determinant, stored_isotropic)
+    else:
+        exact_ray_model = _verify_truncated_ray_model(cap, ray_model)
+        _equal(stored_isotropic, 0.0, "rank-deficient ambient isotropic speed")
     directions = _directions(snapshot["x"])
     for field in (
         "directions",
@@ -452,40 +843,45 @@ def _verify_velocity_record(row: Mapping[str, Any]) -> None:
             cap["directions"][name],
             direction,
             name + " direction",
-            rtol=8.0 * np.finfo(float).eps,
-            atol=8.0 * np.finfo(float).eps,
+            rtol=0.0,
+            atol=0.0,
         )
-        # Algebra is checked against the actual serialized unit target. A second
-        # equivalent normalization can change its last bit, which is amplified
-        # by an explicitly near-singular full-rank inverse.
+        # Each capacity and IK entry belongs to this verified named target.
         direction = np.asarray(cap["directions"][name], dtype=float)
         directions[name] = direction
-        _close(
-            cap["directional_support"][name],
-            max(velocity_corners @ direction),
-            name + " support",
+        stored_support = _nonnegative_scalar(
+            cap["directional_support"][name], name + " support"
         )
-        if rank == 2:
-            speed = 1.0 / float(np.max(np.abs(np.linalg.solve(jacobian, direction))))
+        _verify_directional_projection(
+            raw_matrix, direction, stored_support, name + " support"
+        )
+        stored_speed = _nonnegative_scalar(
+            cap["directional_ray_speed"][name], name + " ray speed"
+        )
+        if exact_jacobian is not None:
+            _verify_full_rank_ray(
+                exact_jacobian,
+                determinant,
+                direction,
+                stored_speed,
+                name + " ray speed",
+            )
             status = "defined"
-        elif rank == 1:
+        elif rank == 1 and exact_ray_model is not None:
             off_axis = direction - (left[:, 0] @ direction) * left[:, 0]
             in_range = float(np.linalg.norm(off_axis)) <= RANGE_TOLERANCE
-            speed = float(max((corners @ ray_model.T) @ direction)) if in_range else 0.0
             status = (
                 "defined_in_inherited_range" if in_range else "outside_inherited_range"
             )
+            if in_range:
+                _verify_directional_projection(
+                    exact_ray_model, direction, stored_speed, name + " ray speed"
+                )
+            else:
+                _equal(stored_speed, 0.0, name + " outside-inherited-range ray speed")
         else:
-            speed, status = 0.0, "zero_inherited_range"
-        if physical_status == "near_singular":
-            _close_near_singular(
-                cap["directional_ray_speed"][name],
-                speed,
-                name + " ray speed",
-                condition=report.get("condition_number"),
-            )
-        else:
-            _close(cap["directional_ray_speed"][name], speed, name + " ray speed")
+            status = "zero_inherited_range"
+            _equal(stored_speed, 0.0, name + " zero-inherited-range ray speed")
         _equal(cap["direction_status"][name], status, name + " status")
     expected_keys = {
         (d, p, r) for d in DIRECTIONS for p in POLICIES for r in RATE_POLICIES
@@ -501,7 +897,7 @@ def _verify_velocity_record(row: Mapping[str, Any]) -> None:
             snapshot,
             directions[request["direction"]],
             ray_model,
-            physical_status=physical_status,
+            exact_jacobian,
         )
 
 
@@ -510,26 +906,10 @@ def _verify_ik_request(
     snapshot: Mapping[str, Any],
     direction: Any,
     rank_model: Any,
-    *,
-    physical_status: str,
+    exact_jacobian: _ExactMatrix | None,
 ) -> None:
     rank = snapshot["rank_reports"]["u_to_x"]["rank"]
-    condition = snapshot["rank_reports"]["u_to_x"].get("condition_number")
     policy, rate_policy = request["policy"], request["rate_policy"]
-
-    def compare(
-        actual: Any, expected: Any, label: str, rate_scale: float = 1.0
-    ) -> None:
-        if physical_status == "near_singular":
-            _close_near_singular(
-                actual,
-                expected,
-                label,
-                condition=condition,
-                rate_scale=rate_scale,
-            )
-        else:
-            _close(actual, expected, label)
 
     if direction is None or (policy == "exact" and rank < 2):
         _equal(request["status"], "unavailable", "IK availability")
@@ -579,6 +959,8 @@ def _verify_ik_request(
     _equal(request["target_velocity"], direction.tolist(), "request target")
     _equal(result["target_velocity"], direction.tolist(), "IK target")
     jacobian = np.asarray(result["j_xu"], dtype=float)
+    requested = _finite_vector(result["requested_rates"], "requested IK rates")
+    expected_rates = None
     if policy == "damped_least_squares":
         _equal(result["damping"], 0.05, "IK damping")
         expected_rates = np.linalg.solve(
@@ -591,7 +973,8 @@ def _verify_ik_request(
         )
     elif policy == "exact" or rank == 2:
         _equal(result["damping"], None, "undamped IK")
-        expected_rates = np.linalg.solve(jacobian, direction)
+        assert exact_jacobian is not None
+        _verify_requested_solve(exact_jacobian, direction, requested)
         model, solver_status = jacobian, "exact"
         rank_policy = (
             "raw_full_rank_exact_solve"
@@ -611,17 +994,36 @@ def _verify_ik_request(
         )
     _equal(result["solver_status"], solver_status, "IK solver status")
     _equal(result["solver_rank_policy"], rank_policy, "IK solver rank policy")
-    compare(result["solver_jacobian"], model, "IK solver Jacobian")
-    rate_scale = float(np.linalg.norm(expected_rates)) + 1.0
-    compare(result["requested_rates"], expected_rates, "requested IK rates", rate_scale)
-    requested = np.asarray(result["requested_rates"], dtype=float)
+    _close(result["solver_jacobian"], model, "IK solver Jacobian")
+    if expected_rates is not None:
+        _close(requested, expected_rates, "requested IK rates")
     peak = float(np.max(np.abs(requested)))
     scale = (
         min(1.0, 1.0 / peak) if rate_policy == "uniform_scale" and peak > 0.0 else 1.0
     )
-    compare(result["applied_scale"], scale, "uniform scale", rate_scale)
-    commanded = requested * scale
-    compare(result["commanded_rates"], commanded, "commanded IK rates", rate_scale)
+    stored_scale = _unit_interval_scalar(result["applied_scale"], "uniform scale")
+    _close(
+        stored_scale,
+        scale,
+        "uniform scale",
+        rtol=64.0 * NEAR_SINGULAR_EPS,
+        atol=64.0 * NEAR_SINGULAR_EPS,
+    )
+    expected_commanded = requested * stored_scale
+    commanded = _finite_vector(result["commanded_rates"], "commanded IK rates")
+    _close(
+        commanded,
+        expected_commanded,
+        "commanded IK rates",
+        rtol=64.0 * NEAR_SINGULAR_EPS,
+        atol=64.0 * NEAR_SINGULAR_EPS,
+    )
+    if rate_policy == "uniform_scale" and np.any(
+        np.abs(commanded) > 1.0 + RATE_TOLERANCE
+    ):
+        raise V4_4ArtifactError(
+            "uniform-scale commanded IK rates exceed the normalized rate box"
+        )
     _equal(
         result["residual_convention"],
         "target_minus_raw_stored_jacobian_command",
@@ -648,22 +1050,37 @@ def _verify_ik_request(
         achieved = jacobian @ rates
         residual = direction - achieved
         utilization = np.abs(rates)
-        compare(result[achieved_key], achieved, achieved_key, rate_scale)
-        compare(result[residual_key], residual, residual_key, rate_scale)
-        compare(result[norm_key], np.linalg.norm(residual), norm_key, rate_scale)
-        compare(result[utilization_key], utilization, utilization_key, rate_scale)
-        compare(
+        _close_raw_product(
+            result[achieved_key],
+            achieved,
+            achieved_key,
+            jacobian=jacobian,
+            rates=rates,
+        )
+        _close_raw_product(
+            result[residual_key],
+            residual,
+            residual_key,
+            jacobian=jacobian,
+            rates=rates,
+        )
+        _close(
+            result[norm_key],
+            np.linalg.norm(residual),
+            norm_key,
+            atol=_raw_product_tolerance(jacobian, rates),
+        )
+        _close(result[utilization_key], utilization, utilization_key)
+        _close(
             result[prefix + "_weighted_rate_norm"],
             np.linalg.norm(rates),
             "weighted norm",
-            rate_scale,
         )
         peak = float(np.max(utilization))
-        compare(
+        _close(
             result[prefix + "_peak_utilization"],
             peak,
             "peak utilization",
-            rate_scale,
         )
         _equal(
             result[prefix + "_feasible"],

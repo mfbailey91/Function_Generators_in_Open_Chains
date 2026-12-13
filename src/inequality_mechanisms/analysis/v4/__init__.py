@@ -26,6 +26,15 @@ from inequality_mechanisms.analysis.v4.optimality_reference import (
     reconstruct_v4_2c_problem,
     verify_source_package_digests,
 )
+from inequality_mechanisms.analysis.v4.potential_flow import (
+    PotentialFlowAnalysisError,
+    assess_retained_refinements,
+    pair_coordinate_control_outcomes,
+    pair_mechanism_flow_outcomes,
+    successful_pair_denominator,
+    summarize_flow_attempts,
+    summarize_flow_fields,
+)
 
 __all__ = [
     "CANDIDATE_GENERATOR_ID",
@@ -36,6 +45,8 @@ __all__ = [
     "SCHEMA_VERSION",
     "STAGE_C_ROW_COUNT",
     "OptimalityReferenceError",
+    "PotentialFlowAnalysisError",
+    "assess_retained_refinements",
     "build_center_ik_references",
     "candidate_key",
     "decompose_final_gaps",
@@ -46,6 +57,11 @@ __all__ = [
     "load_stage_c_records",
     "load_v4_2b_historical_references",
     "pair_mechanism_contrasts",
+    "pair_coordinate_control_outcomes",
+    "pair_mechanism_flow_outcomes",
     "reconstruct_v4_2c_problem",
     "verify_source_package_digests",
+    "successful_pair_denominator",
+    "summarize_flow_attempts",
+    "summarize_flow_fields",
 ]

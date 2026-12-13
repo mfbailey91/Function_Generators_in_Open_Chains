@@ -1,0 +1,178 @@
+{
+  "base_dt": 0.01,
+  "case_ids": [
+    "span_j1_095_j2_095",
+    "span_j1_095_j2_175",
+    "span_j1_175_j2_095",
+    "span_j1_175_j2_175"
+  ],
+  "contract": {
+    "base_path": "configs/v4/velocity_tracking_contract_v1.json",
+    "base_sha256": "1812328d1d5dca1669b6e8ae5a02ca334fa843f7424c24b16efbfb859a00fe1d",
+    "conventions_path": "configs/v4/velocity_tracking_task_conventions_v1.json",
+    "conventions_sha256": "6ca3af3d3ce0da4f096607e00bdf2e695d0e0169f276a700045dbcbcbee4d461"
+  },
+  "duration": 1.0,
+  "expected_base_runs": 768,
+  "grid_indices": [
+    [
+      8,
+      24
+    ],
+    [
+      16,
+      16
+    ]
+  ],
+  "kp": 5.0,
+  "mechanisms": [
+    "fourbar",
+    "span_matched_gearbox",
+    "identity_on_shared_q"
+  ],
+  "modes": [
+    "common_physical",
+    "capability_normalized"
+  ],
+  "paths": [
+    "axis_x",
+    "axis_y",
+    "diagonal",
+    "circle_ccw"
+  ],
+  "policies": [
+    {
+      "damping": null,
+      "ik_policy": "exact",
+      "rate_policy": "report_only"
+    },
+    {
+      "damping": null,
+      "ik_policy": "exact",
+      "rate_policy": "uniform_scale"
+    },
+    {
+      "damping": null,
+      "ik_policy": "minimum_norm",
+      "rate_policy": "report_only"
+    },
+    {
+      "damping": null,
+      "ik_policy": "minimum_norm",
+      "rate_policy": "uniform_scale"
+    },
+    {
+      "damping": 0.01,
+      "ik_policy": "damped_least_squares",
+      "rate_policy": "report_only"
+    },
+    {
+      "damping": 0.01,
+      "ik_policy": "damped_least_squares",
+      "rate_policy": "uniform_scale"
+    },
+    {
+      "damping": 0.05,
+      "ik_policy": "damped_least_squares",
+      "rate_policy": "report_only"
+    },
+    {
+      "damping": 0.05,
+      "ik_policy": "damped_least_squares",
+      "rate_policy": "uniform_scale"
+    },
+    {
+      "damping": 0.2,
+      "ik_policy": "damped_least_squares",
+      "rate_policy": "report_only"
+    },
+    {
+      "damping": 0.2,
+      "ik_policy": "damped_least_squares",
+      "rate_policy": "uniform_scale"
+    }
+  ],
+  "policy_ids": [
+    "exact__report_only__damping_none",
+    "exact__uniform_scale__damping_none",
+    "minimum_norm__uniform_scale__damping_none",
+    "damped_least_squares__uniform_scale__damping_0.05"
+  ],
+  "schema_version": "v4.4.velocity.tracking.task_bank.v1",
+  "scope": "smoke",
+  "source": {
+    "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+    "files_digest": "ce7bbea03c9ac9ea77bad761e371d5abcd96965e7aa55daf76269ee51469be9a",
+    "package": "v4_2b_span_controlled_corrective_closeout",
+    "registry_digest": "456efd9f9472f8cee6271347e4e13bc750473bc186f752a254c526cc853296f0",
+    "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80"
+  },
+  "storage": {
+    "expected_trajectory_shards": {
+      "smoke": 12,
+      "study": 51
+    },
+    "max_jsonl_record_bytes": 16000000,
+    "max_metadata_bytes": 5000000,
+    "max_package_entries": 2000,
+    "max_trajectory_shard_bytes": 90000000,
+    "retain_every_accepted_step": true,
+    "retain_failed_attempts": true,
+    "strict_finite_json": true,
+    "trajectory_shard_axes": [
+      "case_id",
+      "mechanism_id"
+    ],
+    "trajectory_transport": "gzip_jsonl"
+  },
+  "trajectory_shards": [
+    {
+      "path": "cases/span_j1_095_j2_095/mechanisms/fourbar/runs.jsonl.gz",
+      "shard_id": "case::span_j1_095_j2_095::mechanism::fourbar"
+    },
+    {
+      "path": "cases/span_j1_095_j2_095/mechanisms/identity_on_shared_q/runs.jsonl.gz",
+      "shard_id": "case::span_j1_095_j2_095::mechanism::identity_on_shared_q"
+    },
+    {
+      "path": "cases/span_j1_095_j2_095/mechanisms/span_matched_gearbox/runs.jsonl.gz",
+      "shard_id": "case::span_j1_095_j2_095::mechanism::span_matched_gearbox"
+    },
+    {
+      "path": "cases/span_j1_095_j2_175/mechanisms/fourbar/runs.jsonl.gz",
+      "shard_id": "case::span_j1_095_j2_175::mechanism::fourbar"
+    },
+    {
+      "path": "cases/span_j1_095_j2_175/mechanisms/identity_on_shared_q/runs.jsonl.gz",
+      "shard_id": "case::span_j1_095_j2_175::mechanism::identity_on_shared_q"
+    },
+    {
+      "path": "cases/span_j1_095_j2_175/mechanisms/span_matched_gearbox/runs.jsonl.gz",
+      "shard_id": "case::span_j1_095_j2_175::mechanism::span_matched_gearbox"
+    },
+    {
+      "path": "cases/span_j1_175_j2_095/mechanisms/fourbar/runs.jsonl.gz",
+      "shard_id": "case::span_j1_175_j2_095::mechanism::fourbar"
+    },
+    {
+      "path": "cases/span_j1_175_j2_095/mechanisms/identity_on_shared_q/runs.jsonl.gz",
+      "shard_id": "case::span_j1_175_j2_095::mechanism::identity_on_shared_q"
+    },
+    {
+      "path": "cases/span_j1_175_j2_095/mechanisms/span_matched_gearbox/runs.jsonl.gz",
+      "shard_id": "case::span_j1_175_j2_095::mechanism::span_matched_gearbox"
+    },
+    {
+      "path": "cases/span_j1_175_j2_175/mechanisms/fourbar/runs.jsonl.gz",
+      "shard_id": "case::span_j1_175_j2_175::mechanism::fourbar"
+    },
+    {
+      "path": "cases/span_j1_175_j2_175/mechanisms/identity_on_shared_q/runs.jsonl.gz",
+      "shard_id": "case::span_j1_175_j2_175::mechanism::identity_on_shared_q"
+    },
+    {
+      "path": "cases/span_j1_175_j2_175/mechanisms/span_matched_gearbox/runs.jsonl.gz",
+      "shard_id": "case::span_j1_175_j2_175::mechanism::span_matched_gearbox"
+    }
+  ]
+}

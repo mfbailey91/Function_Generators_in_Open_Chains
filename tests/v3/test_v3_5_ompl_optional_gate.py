@@ -53,6 +53,68 @@ def test_ompl_marked_tests_are_skippable_without_backend() -> None:
     assert hasattr(smoke, "run_ompl_parity_smoke_pack")
 
 
+def test_prm_sequential_trace_replays_only_selected_attempt() -> None:
+    from inequality_mechanisms.adapters.ompl.prm import (
+        _TraceBuffer,
+        _replay_selected_trace,
+    )
+
+    class Sink:
+        def __init__(self) -> None:
+            self.records: list[dict] = []
+
+        def record(self, **record) -> None:
+            self.records.append(record)
+
+    buffers = [_TraceBuffer(), _TraceBuffer()]
+    for index, buffer in enumerate(buffers):
+        buffer.record(
+            family="ompl",
+            phase="snapshot",
+            event_type="planner_data_final",
+            payload={"planner_data": {"vertices": index + 1}},
+        )
+    sink = Sink()
+    _replay_selected_trace(
+        buffers,
+        selected_index=1,
+        candidate_ids=["goal_a", "goal_b"],
+        trace_sink=sink,
+    )
+    assert len(sink.records) == 1
+    record = sink.records[0]
+    assert record["event_type"] == "planner_data_final"
+    assert record["payload"]["planner_data"] == {"vertices": 2}
+    assert record["payload"]["ompl_prm_sequential_selected"] is True
+    assert record["payload"]["ompl_prm_sequential_attempt_index"] == 1
+    assert record["payload"]["ompl_prm_goal_sample_id"] == "goal_b"
+
+
+def test_prm_sequential_trace_fails_closed_on_ambiguous_attempt() -> None:
+    from inequality_mechanisms.adapters.ompl.prm import (
+        _TraceBuffer,
+        _replay_selected_trace,
+    )
+
+    class Sink:
+        def record(self, **record) -> None:
+            raise AssertionError(f"ambiguous trace must not be published: {record}")
+
+    complete = _TraceBuffer()
+    complete.record(
+        family="ompl",
+        phase="snapshot",
+        event_type="planner_data_final",
+    )
+    with pytest.raises(RuntimeError, match="exactly one final snapshot"):
+        _replay_selected_trace(
+            [_TraceBuffer(), complete],
+            selected_index=1,
+            candidate_ids=["goal_a", "goal_b"],
+            trace_sink=Sink(),
+        )
+
+
 def test_solution_flags_do_not_promote_approximate_paths() -> None:
     from inequality_mechanisms.adapters.ompl.planner_base import _solution_flags
 

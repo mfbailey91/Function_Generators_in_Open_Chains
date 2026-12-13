@@ -67,7 +67,25 @@ def test_historical_closeout_does_not_reauthorize_original_work() -> None:
         for package_id in (f"V4-32{i}" for i in range(4)):
             assert package_id not in auth
     assert "v4_3_intrinsic_static_wrench" in active
-    assert "V4.5" in active and "held" in active
+    # The owner's later V4.8 mission authorizes future stages without reopening
+    # the historical force work or changing any frozen package identity.
+    mission = json.loads(
+        (ACTIVE_SPRINT.parent / "codex" / "V4_8_COMPLETION" / "mission.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert mission["prepared_date"] == "2026-12-08"
+    assert mission["authorization"]["historical_evidence_mutation"] is False
+    assert mission["authorization"]["merge_to_main"] is False
+    assert [stage["id"] for stage in mission["stages"]] == [
+        "V4.4",
+        "V4.5",
+        "V4.6",
+        "V4.7",
+        "V4.8",
+    ]
+    assert "V4-500–V4-509" in auth or "**Code authorization:** none" in auth
+    assert "2026-12-08" in active
 
 
 def test_retained_package_still_verifies() -> None:

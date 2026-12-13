@@ -1,0 +1,982 @@
+{
+  "base_dt": 0.01,
+  "case_ids": [
+    "span_j1_095_j2_095",
+    "span_j1_095_j2_175",
+    "span_j1_175_j2_095",
+    "span_j1_175_j2_175"
+  ],
+  "config_digest": "08a815f9a31c06bd5fa09cbfb2c9f4e8d832130472a8a05cad4f911d3818d9f6",
+  "duration": 1.0,
+  "expected_base_runs": 768,
+  "grid_indices": [
+    [
+      8,
+      24
+    ],
+    [
+      16,
+      16
+    ]
+  ],
+  "kp": 5.0,
+  "mechanisms": [
+    "fourbar",
+    "span_matched_gearbox",
+    "identity_on_shared_q"
+  ],
+  "modes": [
+    "common_physical",
+    "capability_normalized"
+  ],
+  "paths": [
+    "axis_x",
+    "axis_y",
+    "diagonal",
+    "circle_ccw"
+  ],
+  "policies": [
+    {
+      "damping": null,
+      "ik_policy": "exact",
+      "policy_id": "exact__report_only__damping_none",
+      "rate_policy": "report_only"
+    },
+    {
+      "damping": null,
+      "ik_policy": "exact",
+      "policy_id": "exact__uniform_scale__damping_none",
+      "rate_policy": "uniform_scale"
+    },
+    {
+      "damping": null,
+      "ik_policy": "minimum_norm",
+      "policy_id": "minimum_norm__uniform_scale__damping_none",
+      "rate_policy": "uniform_scale"
+    },
+    {
+      "damping": 0.05,
+      "ik_policy": "damped_least_squares",
+      "policy_id": "damped_least_squares__uniform_scale__damping_0.05",
+      "rate_policy": "uniform_scale"
+    }
+  ],
+  "schema_version": "v4.4.velocity.tracking.selection.v1",
+  "scope": "smoke",
+  "selection_digest": "81ea1d7deb842dfcc1f7d4a5931fec684e4db1b9aa68afd007a9773d8a48d528",
+  "selection_statement": "Starts, tasks, policies, modes, and refinement rows were fixed from retained identities before comparative tracking outcomes were generated. Boundary exits, singular policies, infeasible requests, and refinement disagreements remain attempted outcomes.",
+  "starts": [
+    {
+      "arms": {
+        "fourbar": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 0.1048609790565644,
+          "q": [
+            -0.4054490199884566,
+            0.40544901985196935
+          ],
+          "rank_u_to_x": {
+            "condition_number": 10.549639887604698,
+            "full_rank": true,
+            "rank": 2,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              0.9160959112685796,
+              0.08683669973843815
+            ],
+            "tolerance": 4.068283093821366e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_095_j2_095/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            2.80607078775375,
+            4.520126755269148
+          ],
+          "x": [
+            1.918925382218258,
+            -0.39443141612034194
+          ]
+        },
+        "identity_on_shared_q": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 0.2013387912818057,
+          "q": [
+            -0.40544901990706084,
+            0.40544901990706084
+          ],
+          "rank_u_to_x": {
+            "condition_number": 12.183299323229454,
+            "full_rank": true,
+            "rank": 2,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              2.1921395946666493,
+              0.17992988077432986
+            ],
+            "tolerance": 9.735055404765488e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_095_j2_095/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            -0.40544901990706084,
+            0.40544901990706084
+          ],
+          "x": [
+            1.918925382250363,
+            -0.394431415909058
+          ]
+        },
+        "span_matched_gearbox": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 0.08026691615910557,
+          "q": [
+            -0.40544901990706084,
+            0.40544901990706084
+          ],
+          "rank_u_to_x": {
+            "condition_number": 12.183299323229472,
+            "full_rank": true,
+            "rank": 2,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              0.8739313667969963,
+              0.07173191297456691
+            ],
+            "tolerance": 3.8810349014406335e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_095_j2_095/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            2.3508424694667003,
+            4.384871419393411
+          ],
+          "x": [
+            1.918925382250363,
+            -0.394431415909058
+          ]
+        }
+      },
+      "case_id": "span_j1_095_j2_095",
+      "grid_index": [
+        8,
+        24
+      ],
+      "q_sample_id": "span_j1_095_j2_095__q_0008_0024",
+      "schema_version": "v4.4.velocity.tracking.start.v1",
+      "shared_x": [
+        1.918925382218258,
+        -0.39443141612034194
+      ]
+    },
+    {
+      "arms": {
+        "fourbar": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 1.1257079977349665e-12,
+          "q": [
+            4.617195514811101e-12,
+            4.617195514811101e-12
+          ],
+          "rank_u_to_x": {
+            "condition_number": 1082905903929.3638,
+            "full_rank": true,
+            "rank": 2,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              1.0903413544763205,
+              1.006866201874029e-12
+            ],
+            "tolerance": 4.842088305762362e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_095_j2_095/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            3.7265066866703296,
+            3.7265066866703296
+          ],
+          "x": [
+            2.0,
+            1.3851586544433303e-11
+          ]
+        },
+        "identity_on_shared_q": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 0.0,
+          "q": [
+            0.0,
+            0.0
+          ],
+          "rank_u_to_x": {
+            "condition_number": null,
+            "full_rank": false,
+            "rank": 1,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              2.23606797749979,
+              0.0
+            ],
+            "tolerance": 9.930136612989092e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_095_j2_095/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            0.0,
+            0.0
+          ],
+          "x": [
+            2.0,
+            0.0
+          ]
+        },
+        "span_matched_gearbox": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 0.0,
+          "q": [
+            0.0,
+            0.0
+          ],
+          "rank_u_to_x": {
+            "condition_number": null,
+            "full_rank": false,
+            "rank": 1,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              0.8914441163244213,
+              0.0
+            ],
+            "tolerance": 3.9588071324399957e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_095_j2_095/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            3.3678569444300557,
+            3.3678569444300557
+          ],
+          "x": [
+            2.0,
+            0.0
+          ]
+        }
+      },
+      "case_id": "span_j1_095_j2_095",
+      "grid_index": [
+        16,
+        16
+      ],
+      "q_sample_id": "span_j1_095_j2_095__q_0016_0016",
+      "schema_version": "v4.4.velocity.tracking.start.v1",
+      "shared_x": [
+        2.0,
+        1.3851586544433303e-11
+      ]
+    },
+    {
+      "arms": {
+        "fourbar": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 0.26334076795312195,
+          "q": [
+            -0.4054490199884566,
+            0.7478114978030825
+          ],
+          "rank_u_to_x": {
+            "condition_number": 5.295143985431358,
+            "full_rank": true,
+            "rank": 2,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              1.0307525888988265,
+              0.19465997369188787
+            ],
+            "tolerance": 4.577461027549863e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_095_j2_175/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            2.80607078775375,
+            5.214453766547671
+          ],
+          "x": [
+            1.8608895617250787,
+            -0.058718019578465785
+          ]
+        },
+        "identity_on_shared_q": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 0.3652541010354153,
+          "q": [
+            -0.40544901990706084,
+            0.7478114978422938
+          ],
+          "rank_u_to_x": {
+            "condition_number": 6.41186632491217,
+            "full_rank": true,
+            "rank": 2,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              2.0881328535714236,
+              0.32566693498558347
+            ],
+            "tolerance": 9.2731726900449e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_095_j2_175/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            -0.40544901990706084,
+            0.7478114978422936
+          ],
+          "x": [
+            1.8608895617166943,
+            -0.05871801939006155
+          ]
+        },
+        "span_matched_gearbox": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 0.18167111759468912,
+          "q": [
+            -0.40544901990706084,
+            0.7478114978422938
+          ],
+          "rank_u_to_x": {
+            "condition_number": 5.746247613935475,
+            "full_rank": true,
+            "rank": 2,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              0.8802540232115575,
+              0.15318762475129252
+            ],
+            "tolerance": 3.9091131363535927e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_095_j2_175/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            2.3508424694667003,
+            4.67119286690195
+          ],
+          "x": [
+            1.8608895617166943,
+            -0.05871801939006155
+          ]
+        }
+      },
+      "case_id": "span_j1_095_j2_175",
+      "grid_index": [
+        8,
+        24
+      ],
+      "q_sample_id": "span_j1_095_j2_175__q_0008_0024",
+      "schema_version": "v4.4.velocity.tracking.start.v1",
+      "shared_x": [
+        1.8608895617250787,
+        -0.058718019578465785
+      ]
+    },
+    {
+      "arms": {
+        "fourbar": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 3.630233859740761e-12,
+          "q": [
+            4.617195514811101e-12,
+            -1.088218404277086e-11
+          ],
+          "rank_u_to_x": {
+            "condition_number": 394378901374.81744,
+            "full_rank": true,
+            "rank": 2,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              1.1816157876599351,
+              2.9961435146271384e-12
+            ],
+            "tolerance": 5.2474282148826e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_095_j2_175/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            3.7265066866703296,
+            4.177454662409554
+          ],
+          "x": [
+            2.0,
+            -1.6477930131486573e-12
+          ]
+        },
+        "identity_on_shared_q": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 0.0,
+          "q": [
+            0.0,
+            2.220446049250313e-16
+          ],
+          "rank_u_to_x": {
+            "condition_number": null,
+            "full_rank": false,
+            "rank": 1,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              2.23606797749979,
+              1.9860273225978183e-16
+            ],
+            "tolerance": 9.930136612989092e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_095_j2_175/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            0.0,
+            2.220446049250313e-16
+          ],
+          "x": [
+            2.0,
+            2.220446049250313e-16
+          ]
+        },
+        "span_matched_gearbox": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 0.0,
+          "q": [
+            0.0,
+            2.220446049250313e-16
+          ],
+          "rank_u_to_x": {
+            "condition_number": null,
+            "full_rank": false,
+            "rank": 1,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              0.939748778820401,
+              0.0
+            ],
+            "tolerance": 4.1733229264391313e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_095_j2_175/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            3.3678569444300557,
+            3.1677000717636705
+          ],
+          "x": [
+            2.0,
+            2.220446049250313e-16
+          ]
+        }
+      },
+      "case_id": "span_j1_095_j2_175",
+      "grid_index": [
+        16,
+        16
+      ],
+      "q_sample_id": "span_j1_095_j2_175__q_0016_0016",
+      "schema_version": "v4.4.velocity.tracking.start.v1",
+      "shared_x": [
+        2.0,
+        -1.6477930131486573e-12
+      ]
+    },
+    {
+      "arms": {
+        "fourbar": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 0.1048609790565644,
+          "q": [
+            -0.7478114977947163,
+            0.40544901985196935
+          ],
+          "rank_u_to_x": {
+            "condition_number": 11.222823530826677,
+            "full_rank": true,
+            "rank": 2,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              1.0158126964148102,
+              0.09051311317732046
+            ],
+            "tolerance": 4.511114577065146e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_175_j2_095/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            2.8484190757975805,
+            4.520126755269148
+          ],
+          "x": [
+            1.6751430628497845,
+            -1.0157492227564973
+          ]
+        },
+        "identity_on_shared_q": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 0.20133879128180582,
+          "q": [
+            -0.7478114978422934,
+            0.40544901990706084
+          ],
+          "rank_u_to_x": {
+            "condition_number": 12.183299323229459,
+            "full_rank": true,
+            "rank": 2,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              2.1921395946666493,
+              0.17992988077432978
+            ],
+            "tolerance": 9.735055404765488e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_175_j2_095/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            -0.7478114978422934,
+            0.40544901990706084
+          ],
+          "x": [
+            1.675143062819953,
+            -1.0157492227843015
+          ]
+        },
+        "span_matched_gearbox": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 0.08026691615910561,
+          "q": [
+            -0.7478114978422934,
+            0.40544901990706084
+          ],
+          "rank_u_to_x": {
+            "condition_number": 14.100618114671713,
+            "full_rank": true,
+            "rank": 2,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              1.0501583226857316,
+              0.07447604879058745
+            ],
+            "tolerance": 4.663639797389736e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_175_j2_095/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            1.6642072766253904,
+            4.384871419393411
+          ],
+          "x": [
+            1.675143062819953,
+            -1.0157492227843015
+          ]
+        }
+      },
+      "case_id": "span_j1_175_j2_095",
+      "grid_index": [
+        8,
+        24
+      ],
+      "q_sample_id": "span_j1_175_j2_095__q_0008_0024",
+      "schema_version": "v4.4.velocity.tracking.start.v1",
+      "shared_x": [
+        1.6751430628497845,
+        -1.0157492227564973
+      ]
+    },
+    {
+      "arms": {
+        "fourbar": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 1.1257079977349663e-12,
+          "q": [
+            -1.088218404277086e-11,
+            4.617195514811101e-12
+          ],
+          "rank_u_to_x": {
+            "condition_number": 1343652679393.4072,
+            "full_rank": true,
+            "rank": 2,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              1.4206796509928132,
+              1.0573265493238773e-12
+            ],
+            "tolerance": 6.309085036594612e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_175_j2_095/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            4.177454662409554,
+            3.7265066866703296
+          ],
+          "x": [
+            2.0,
+            -1.7147172570730618e-11
+          ]
+        },
+        "identity_on_shared_q": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 0.0,
+          "q": [
+            2.220446049250313e-16,
+            0.0
+          ],
+          "rank_u_to_x": {
+            "condition_number": null,
+            "full_rank": false,
+            "rank": 1,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              2.23606797749979,
+              0.0
+            ],
+            "tolerance": 9.930136612989092e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_175_j2_095/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            2.220446049250313e-16,
+            0.0
+          ],
+          "x": [
+            2.0,
+            4.440892098500626e-16
+          ]
+        },
+        "span_matched_gearbox": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 0.0,
+          "q": [
+            2.220446049250313e-16,
+            0.0
+          ],
+          "rank_u_to_x": {
+            "condition_number": null,
+            "full_rank": false,
+            "rank": 1,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              1.0716777648106053,
+              4.108430202211223e-17
+            ],
+            "tolerance": 4.759205317886229e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_175_j2_095/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            3.1677000717636705,
+            3.3678569444300557
+          ],
+          "x": [
+            2.0,
+            4.440892098500626e-16
+          ]
+        }
+      },
+      "case_id": "span_j1_175_j2_095",
+      "grid_index": [
+        16,
+        16
+      ],
+      "q_sample_id": "span_j1_175_j2_095__q_0016_0016",
+      "schema_version": "v4.4.velocity.tracking.start.v1",
+      "shared_x": [
+        2.0,
+        -1.7147172570730618e-11
+      ]
+    },
+    {
+      "arms": {
+        "fourbar": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 0.2782967263756153,
+          "q": [
+            -0.7478114977947163,
+            0.7478114978030825
+          ],
+          "rank_u_to_x": {
+            "condition_number": 5.30925950993107,
+            "full_rank": true,
+            "rank": 2,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              1.1096166545999608,
+              0.2089964998931399
+            ],
+            "tolerance": 4.927687833777665e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_175_j2_175/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            2.8484190757975805,
+            5.214453766547671
+          ],
+          "x": [
+            1.7331788833859756,
+            -0.6800358262220566
+          ]
+        },
+        "identity_on_shared_q": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 0.3652541010354153,
+          "q": [
+            -0.7478114978422934,
+            0.7478114978422938
+          ],
+          "rank_u_to_x": {
+            "condition_number": 6.41186632491217,
+            "full_rank": true,
+            "rank": 2,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              2.0881328535714236,
+              0.32566693498558347
+            ],
+            "tolerance": 9.2731726900449e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_175_j2_175/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            -0.7478114978422934,
+            0.7478114978422936
+          ],
+          "x": [
+            1.7331788833536215,
+            -0.6800358262653049
+          ]
+        },
+        "span_matched_gearbox": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 0.18167111759468912,
+          "q": [
+            -0.7478114978422934,
+            0.7478114978422938
+          ],
+          "rank_u_to_x": {
+            "condition_number": 6.411866324912178,
+            "full_rank": true,
+            "rank": 2,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              1.038601423280736,
+              0.16198114100498834
+            ],
+            "tolerance": 4.612316854138924e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_175_j2_175/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            1.6642072766253904,
+            4.67119286690195
+          ],
+          "x": [
+            1.7331788833536215,
+            -0.6800358262653049
+          ]
+        }
+      },
+      "case_id": "span_j1_175_j2_175",
+      "grid_index": [
+        8,
+        24
+      ],
+      "q_sample_id": "span_j1_175_j2_175__q_0008_0024",
+      "schema_version": "v4.4.velocity.tracking.start.v1",
+      "shared_x": [
+        1.7331788833859756,
+        -0.6800358262220566
+      ]
+    },
+    {
+      "arms": {
+        "fourbar": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 3.630233859740758e-12,
+          "q": [
+            -1.088218404277086e-11,
+            -1.088218404277086e-11
+          ],
+          "rank_u_to_x": {
+            "condition_number": 459469959009.28705,
+            "full_rank": true,
+            "rank": 2,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              1.4918787722569864,
+              3.2469560697151732e-12
+            ],
+            "tolerance": 6.625272651636866e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_175_j2_175/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            4.177454662409554,
+            4.177454662409554
+          ],
+          "x": [
+            2.0,
+            -3.264655212831258e-11
+          ]
+        },
+        "identity_on_shared_q": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 0.0,
+          "q": [
+            2.220446049250313e-16,
+            2.220446049250313e-16
+          ],
+          "rank_u_to_x": {
+            "condition_number": null,
+            "full_rank": false,
+            "rank": 1,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              2.23606797749979,
+              0.0
+            ],
+            "tolerance": 9.930136612989092e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_175_j2_175/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            2.220446049250313e-16,
+            2.220446049250313e-16
+          ],
+          "x": [
+            2.0,
+            6.661338147750939e-16
+          ]
+        },
+        "span_matched_gearbox": {
+          "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+          "isotropic_speed": 0.0,
+          "q": [
+            2.220446049250313e-16,
+            2.220446049250313e-16
+          ],
+          "rank_u_to_x": {
+            "condition_number": null,
+            "full_rank": false,
+            "rank": 1,
+            "required_full_rank": 2,
+            "shape": [
+              2,
+              2
+            ],
+            "singular_values": [
+              1.1121818135334085,
+              4.965068306494546e-17
+            ],
+            "tolerance": 4.939079427816611e-16
+          },
+          "source_relpath": "geometry_atlas/cases/span_j1_175_j2_175/geometry_samples.jsonl.gz",
+          "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+          "u": [
+            3.1677000717636705,
+            3.1677000717636705
+          ],
+          "x": [
+            2.0,
+            6.661338147750939e-16
+          ]
+        }
+      },
+      "case_id": "span_j1_175_j2_175",
+      "grid_index": [
+        16,
+        16
+      ],
+      "q_sample_id": "span_j1_175_j2_175__q_0016_0016",
+      "schema_version": "v4.4.velocity.tracking.start.v1",
+      "shared_x": [
+        2.0,
+        -3.264655212831258e-11
+      ]
+    }
+  ]
+}

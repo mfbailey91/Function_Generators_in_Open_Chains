@@ -1,0 +1,236 @@
+{
+  "adr": "ADR-035",
+  "common": {
+    "actuator_weight": [
+      [
+        1.0,
+        0.0
+      ],
+      [
+        0.0,
+        1.0
+      ]
+    ],
+    "gain_k": 1.0,
+    "mechanism_dependent_potential_normalization": false,
+    "potential_gradient_coordinate": "mounted_q",
+    "target_rule": "same_retained_physical_q_goal_for_every_arm_and_policy",
+    "time_units": "normalized_policy_time",
+    "x_goal_rule": "forward_kinematics_of_q_goal"
+  },
+  "convergence": {
+    "analytic_first_order_ratio_expected": 2.0,
+    "analytic_first_order_ratio_range": [
+      1.5,
+      2.5
+    ],
+    "compare": [
+      "endpoint_q",
+      "endpoint_x_over_L",
+      "path_lengths_u_q_x",
+      "event_time",
+      "potential_increase",
+      "state_realization_residual"
+    ],
+    "event_sensitive_exception_requires_explicit_classification": true,
+    "finest_q_discrepancy_max": 0.001,
+    "finest_x_over_L_discrepancy_max": 0.001,
+    "freeze_report_before_full_run": true,
+    "per_arm_tuning": false,
+    "retained_successive_discrepancies_must_decrease": true,
+    "roundoff_floor": 1e-12,
+    "success_label_discontinuity_is_not_ode_failure": true,
+    "unstable_default_action": "globally_refine_affected_policy_family"
+  },
+  "failure_codes": [
+    "success",
+    "stationary_non_goal",
+    "stalled",
+    "timeout",
+    "start_unavailable",
+    "snapshot_invalid",
+    "inverse_unavailable",
+    "integration_nonfinite",
+    "domain_boundary_exit"
+  ],
+  "field_status_codes": [
+    "available",
+    "actuator_rate_unavailable",
+    "covariance_unavailable",
+    "unsupported_covariance_shape",
+    "snapshot_invalid"
+  ],
+  "geometry": {
+    "diagnostic_near_singular_condition": 1000000.0,
+    "geometry_kernel": "transmission_geometry",
+    "link_length_normalization": "L_equals_L1_plus_L2",
+    "map": "certified_mounted_u_to_q_to_x",
+    "q_coordinate": "mounted_joint_radians",
+    "rank_tolerance_policy": {
+      "factor": 1.0,
+      "inherit_source_decisions": true,
+      "mode": "default_scale_aware",
+      "retune_for_flow": false
+    },
+    "robot": "planar_2r",
+    "x_coordinate": "planar_cartesian_length"
+  },
+  "no_inference_statement": "This prospective planar-2R contract defines normalized potential-flow policies and deterministic task banks. It is not evidence, a motor model, a continuous basin-volume estimate, or a global convergence theorem.",
+  "policies": {
+    "definitions": {
+      "q_euclidean": {
+        "actuator_rate_diagnostic": "solve J_g * u_dot = q_dot",
+        "evolution": "q_dot = -k * h",
+        "integration_coordinates": "mounted_q",
+        "rank_behavior": "q_field_remains_available_when_unique_finite_u_dot_is_unavailable",
+        "state_realization": "unique_certified_u_inverse_for_records"
+      },
+      "u_covariant_q_control": {
+        "continuous_q_evolution": "q_dot = -k * h",
+        "damped_fallback": false,
+        "evolution": "solve J_g * u_dot = -k * h",
+        "integration_coordinates": "actuator_u",
+        "pseudoinverse_fallback": false,
+        "rank_failure": "inverse_unavailable",
+        "rank_requirement": "inherited_full_rank_square_J_g"
+      },
+      "u_euclidean": {
+        "cartesian_phi_x_evolution": "x_dot = -k * J_xu * W_u^-1 * J_xu^T * (x - x_goal) / L^2",
+        "evolution": "solve W_u * u_dot = -k * J_g^T * h",
+        "integration_coordinates": "actuator_u",
+        "q_evolution": "q_dot = -k * B_Q * h",
+        "rank_behavior": "forward_field_available_at_inherited_rank_loss"
+      }
+    },
+    "explicit_matrix_inverse_required": false,
+    "ids": [
+      "q_euclidean",
+      "u_euclidean",
+      "u_covariant_q_control"
+    ],
+    "linear_system_solve_required": true
+  },
+  "potentials": {
+    "definitions": {
+      "phi_q": {
+        "coordinate": "mounted_q",
+        "gradient_q": "q - q_goal",
+        "success_measure": "norm(q - q_goal)",
+        "success_tolerance": 0.001,
+        "success_units": "radians",
+        "value": "0.5 * dot(q - q_goal, q - q_goal)"
+      },
+      "phi_x": {
+        "coordinate": "mounted_x_pulled_back_to_q",
+        "gradient_q": "J_f^T * (x - x_goal) / L^2",
+        "success_measure": "norm(x - x_goal) / L",
+        "success_tolerance": 0.001,
+        "success_units": "dimensionless",
+        "value": "dot(x - x_goal, x - x_goal) / (2 * L^2)"
+      }
+    },
+    "ids": [
+      "phi_q",
+      "phi_x"
+    ]
+  },
+  "rate_reporting": {
+    "comparison_box": [
+      1.0,
+      1.0
+    ],
+    "hardware_motor_claim": false,
+    "peak_demand": "max_abs_u_dot",
+    "primary_command": "unscaled_raw_policy_rate",
+    "supplementary_uniform_scale": {
+      "enabled_in_primary_bank": false,
+      "must_record": [
+        "raw_demand",
+        "scale",
+        "achieved_field",
+        "changed_time_parameterization"
+      ],
+      "pool_with_primary_time": false,
+      "requires_separate_policy_id": true
+    },
+    "units": "normalized_actuator_coordinate_rate"
+  },
+  "record_requirements": [
+    "source_case_arm_task_ids",
+    "potential_and_policy_ids",
+    "configuration_digest",
+    "integration_coordinates",
+    "exact_physical_start_and_goal",
+    "u_q_x_states",
+    "raw_and_commanded_rates",
+    "geometry_or_reproducible_snapshot_reference",
+    "inherited_rank",
+    "potential_and_derivative",
+    "rate_utilization",
+    "event_failure_and_numerical_validity",
+    "time_length_and_error_metrics"
+  ],
+  "reserved_outputs": {
+    "smoke": "results/v4_review/v4_5_potential_flow_smoke",
+    "study": "results/v4_review/v4_5_potential_flow"
+  },
+  "schema_version": "v4.5.potential_flow.contract.v1",
+  "source": {
+    "config_digest": "ca632445469aa024c171fbc9d266ae58aeedf659e3ca3cbca5f16d70db1b6a9d",
+    "files_digest": "ce7bbea03c9ac9ea77bad761e371d5abcd96965e7aa55daf76269ee51469be9a",
+    "grid": [
+      33,
+      33
+    ],
+    "mechanisms": [
+      "fourbar",
+      "span_matched_gearbox",
+      "identity_on_shared_q"
+    ],
+    "n_cases": 17,
+    "n_files": 23,
+    "n_geometry_rows": 55539,
+    "n_rows_per_arm": 18513,
+    "schema_version": "v4.3.intrinsic_static_wrench.source_lock.v1",
+    "source_revision": "6680d648a0dc93d33f1cf34bb81cea69d6a44e80",
+    "v3_6d_registry_digest": "456efd9f9472f8cee6271347e4e13bc750473bc186f752a254c526cc853296f0",
+    "v4_2b_package": "v4_2b_span_controlled_corrective_closeout"
+  },
+  "terminal_rules": {
+    "boundary_exit": {
+      "clip": false,
+      "rebranch": false,
+      "retain_first_attempted_exit": true,
+      "retain_time_state_bracket": true,
+      "wrap_nonperiodic": false
+    },
+    "initial_success": {
+      "duration": 0.0,
+      "invent_command": false,
+      "path_lengths": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "otherwise_at_horizon": "timeout",
+    "stall": {
+      "potential_change_rule": "1e-8 * max(1, Phi_initial)",
+      "relative_tolerance": 1e-08,
+      "requires_goal_not_reached": true,
+      "window_duration": 1.0
+    },
+    "stationary_non_goal_gradient_norm_max": 1e-10
+  },
+  "timing": {
+    "base_dt": 0.01,
+    "evaluate_fresh_certified_geometry_each_step": true,
+    "horizon": 20.0,
+    "integrator": "fixed_step_explicit_euler",
+    "nearest_field_cell_lookup": false,
+    "refinement_dt": [
+      0.005,
+      0.0025
+    ]
+  }
+}

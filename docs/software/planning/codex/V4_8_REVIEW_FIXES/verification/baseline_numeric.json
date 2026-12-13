@@ -1,0 +1,86 @@
+{
+  "review_commit": "54df6d8e3a0eb5e60a1e42689fa0b98e9c26f2fc",
+  "numpy_version": "2.4.6",
+  "synthetic_controls_only": true,
+  "repository_mutated": false,
+  "probes": [
+    {
+      "probe": "ray_exceeds_unit_rate_box",
+      "positive_control_accepted": true,
+      "jacobian": [
+        [
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          1e-12
+        ]
+      ],
+      "original_ray_speed": 1e-12,
+      "mutated_ray_speed": 1.7299999999999999e-12,
+      "actual_rate_utilization": 1.73,
+      "negative_control": {
+        "accepted": true
+      },
+      "source": "src/inequality_mechanisms/audits/v4_4_artifact.py:622-644"
+    },
+    {
+      "probe": "exact_policy_zero_command",
+      "positive_control_accepted": true,
+      "jacobian": [
+        [
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          1e-14
+        ]
+      ],
+      "condition": 100000000000000.0,
+      "expected_rates": [
+        1.0,
+        0.0
+      ],
+      "mutated_rates": [
+        0.0,
+        0.0
+      ],
+      "target_velocity": [
+        1.0,
+        0.0
+      ],
+      "achieved_velocity": [
+        0.0,
+        0.0
+      ],
+      "negative_control": {
+        "accepted": true
+      },
+      "source": "src/inequality_mechanisms/audits/v4_4_artifact.py:388-392,765-774"
+    },
+    {
+      "probe": "tracking_condition_diagnostic_1000x",
+      "jacobian": [
+        [
+          1.0,
+          0.0
+        ],
+        [
+          0.0,
+          1e-12
+        ]
+      ],
+      "original_condition": 1000000000000.0,
+      "mutated_condition": 999999999999999.9,
+      "rank_unchanged": true,
+      "status_unchanged": "near_singular",
+      "negative_control": {
+        "accepted": true
+      },
+      "scope": "rank-report algebra plus live rank/status replay helpers; not whole package verification",
+      "source": "src/inequality_mechanisms/audits/v4_4_tracking_artifact.py:598-607,681-717"
+    }
+  ]
+}

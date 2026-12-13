@@ -224,7 +224,7 @@ def test_complete_mechanism_planner_rows(bank_bundle):
                     lattice_arm=lattice[mech],
                     task=task,
                     contract=contract,
-                    capture_trace=False,
+                    capture_trace=planner == "ompl_prm",
                 )
             )
     assert len(rows) == 2 * len(cfg.planners)
@@ -242,6 +242,39 @@ def test_complete_mechanism_planner_rows(bank_bundle):
                 "unsolved",
                 "invalid",
             }
+        if r.planner == "ompl_prm" and r.skipped is None:
+            assert r.result is not None
+            ompl = r.planner_metrics["ompl"]
+            assert ompl["goal_samples_accepted"] > 1
+            assert ompl["ompl_prm_sequential_goal_states"] is True
+            assert (
+                ompl["ompl_prm_sequential_attempts"]
+                == ompl["goal_samples_accepted"]
+            )
+            assert len(ompl["ompl_prm_attempt_statuses"]) == ompl[
+                "ompl_prm_sequential_attempts"
+            ]
+            assert (
+                r.result.provenance.extras["ompl_prm_goal_samples_accepted"]
+                == ompl["goal_samples_accepted"]
+            )
+            assert "deadlock" in r.result.provenance.extras[
+                "ompl_prm_multi_goalstates_workaround"
+            ]
+            assert len(r.trace_events) == 1
+            selected_trace = r.trace_events[0]
+            assert selected_trace["event_type"] == "planner_data_final"
+            trace_payload = selected_trace["payload"]
+            selected_index = ompl["ompl_prm_selected_attempt_index"]
+            assert trace_payload["ompl_prm_sequential_selected"] is True
+            assert trace_payload["planner_data"] == ompl["planner_data"]
+            assert (
+                trace_payload["ompl_prm_sequential_attempt_index"]
+                == selected_index
+            )
+            assert trace_payload["ompl_prm_goal_sample_id"] == ompl[
+                "ompl_prm_candidate_goal_sample_ids"
+            ][selected_index]
 
 
 def test_export_mini_report_deterministic(tmp_path):

@@ -1,0 +1,56 @@
+{
+  "generating_source_revision": "0f0349e7009be1e0a126bffb332d0082dd1fe22d",
+  "regression_tested_revision": "e552a2b548921e02aa0b12570265257ce1f1146c",
+  "quality_gate_scope_update_sha256": "e64084b718bc187bdcadd23fbae6fbbfee0e99eb1f784a82f6ce3d3346db8be1",
+  "checks": [
+    {
+      "name": "v4_7_quality",
+      "command": [
+        "python",
+        "scripts/check_v4_7_quality.py"
+      ],
+      "exit_code": 0,
+      "output": "All checks passed!\n43 files already formatted\nSuccess: no issues found in 26 source files\n"
+    },
+    {
+      "name": "v4_8_quality",
+      "command": [
+        "python",
+        "scripts/check_v4_8_quality.py"
+      ],
+      "exit_code": 0,
+      "output": "All checks passed!\n26 files already formatted\nSuccess: no issues found in 13 source files\n"
+    },
+    {
+      "name": "completion_package",
+      "command": [
+        "python",
+        "scripts/check_v4_8_completion_package.py"
+      ],
+      "exit_code": 0,
+      "output": "Completion package consistent; mission state: incomplete_execution.\nScientific acceptance is not evaluated by this package checker.\n"
+    },
+    {
+      "name": "archive_readback",
+      "command": [
+        "python",
+        "docs/software/planning/codex/V4_8_PHASE_B/verify_diagnostic.py",
+        "results/v4_review/v4_7_fine_resource_qualification",
+        "| cmp against verification/readback.json"
+      ],
+      "exit_code": 0,
+      "output": ""
+    },
+    {
+      "name": "protected_diff",
+      "command": [
+        "git diff --check",
+        "git diff --exit-code e86b6e88 HEAD -- configs results (excluding the Phase B evidence root)",
+        "git diff --exit-code -- configs results",
+        "git diff --exit-code 0f0349e7 -- src tests scripts pyproject.toml (excluding the quality check source list)"
+      ],
+      "exit_code": 0,
+      "output": ""
+    }
+  ]
+}
