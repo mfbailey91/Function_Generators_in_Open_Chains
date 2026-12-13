@@ -42,6 +42,39 @@ Generation charged 5,553 CPU seconds and the separate readback charged
 combined storage peak was at least 224,581,867 bytes at interruption.
 The supervisor's aggregate RSS upper bound was 819,347,456 bytes.
 
+## Block B1 — Fine mixed archive and fresh replay
+
+The first frozen 128-task pair completed all 1,920 primary cells
+(768 planning, 1,152 flow). The fresh evaluator reproduced every
+archived input and result payload byte for byte. A separate readback
+verified the sealed archive, all 1,920 retained payloads, and the full
+replay witness. Raw evidence was committed as `95d22eaa`.
+[Independent readback](verification/approved_profile/b1.json)
+
+| Component | Primary CPU seconds | Fresh replay CPU seconds |
+| --- | ---: | ---: |
+| Cold lattice preparation | 437.530 | 396.427 |
+| Task attachments | 106.557 | 104.805 |
+| Planning search | 1,036.060 | 1,014.075 |
+| Pair ZIP publication | 281.407 | |
+| Archive readback with scientific validation | 451.418 | 449.946 |
+| Inclusive worker total for generation or replay path | 8,939.364 | 7,609.166 |
+
+The replay total combines the 7,159.220-second replay stage with
+449.946 seconds of streamed archive reads. The table includes nested
+measurements. On each evaluator, one cold build supported 768 planner
+calls with 640 warm policy accesses. The pair ZIP occupied 601,222,433
+bytes and total raw retention was 623,688,910 bytes. Slot B1 peaked at
+1,825,886,423 combined incremental bytes. With prior profiling
+retention, the peak accounted so far was 2,028,777,457 bytes. The
+aggregate worker and supervisor RSS upper bound was 810,860,544 bytes.
+
+Generation, validation and replay charged 16,833 CPU seconds. The
+independent readback charged 11 CPU seconds. The two settled slots
+charged 22,418 CPU seconds cumulatively and retained 825,819,617 raw
+bytes, plus their compact receipts. B2 uses the next preselected
+frozen pair.
+
 ## Admission
 
 Block A contributes zero scientific cells. Its observed reuse and
