@@ -49,3 +49,8 @@
   The canonical local branch retains the original raw objects, including
   the 601,217,791-byte native pair ZIP. The review is open and owner
   review remains pending.
+- The owner approved the profiling-only proposal in `51cfedac`. The
+  committed roster covers 7,596 diagnostic cells across A through D.
+  E reserves 150 aggregate CPU seconds for each of six independent
+  slot readbacks, with 1,900 CPU seconds for the final review. The
+  scientific campaign and its reserves remain separate.
