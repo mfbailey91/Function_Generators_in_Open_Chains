@@ -42,7 +42,7 @@ def main() -> None:
         unearned_bound,
     )
     with TemporaryDirectory(prefix="v48_qualification_regression_") as scratch:
-        copy_root = Path(scratch)
+        copy_root = Path(scratch).resolve()
         for mutate in mutations:
             changed = deepcopy(report)
             mutate(changed)
@@ -50,7 +50,9 @@ def main() -> None:
             try:
                 inspect(repo, copy_root, launch, auditor)
             except script["ProfileBudgetError"] as error:
-                assert str(error) == "qualification changed the workload applicability matrix"
+                assert str(error) == (
+                    "qualification changed the workload applicability matrix"
+                )
                 print(f"Rejected {mutate.__name__}.")
             else:
                 raise AssertionError(f"Readback accepted {mutate.__name__}.")
