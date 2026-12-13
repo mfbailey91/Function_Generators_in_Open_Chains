@@ -75,6 +75,41 @@ charged 22,418 CPU seconds cumulatively and retained 825,819,617 raw
 bytes, plus their compact receipts. B2 uses the next preselected
 frozen pair.
 
+## Block B2 — Low-gain fine pair
+
+The preselected low-gain pair completed all 1,920 primary cells
+(768 planning, 1,152 flow) and all 1,920 fresh replay comparisons.
+Independent archive readback verified the complete native payloads and
+the replay witness. The raw evidence commit is `bac70b3e`.
+[Independent readback](verification/approved_profile/b2.json)
+
+| Component | Primary CPU seconds | Fresh replay CPU seconds |
+| --- | ---: | ---: |
+| Cold lattice preparation | 400.124 | 400.394 |
+| Task attachments | 105.555 | 104.584 |
+| Planning search | 1,019.352 | 1,008.763 |
+| Pair ZIP publication | 276.854 | |
+| Archive readback with scientific validation | 437.162 | 445.332 |
+| Inclusive worker total for generation or replay path | 8,759.860 | 7,602.574 |
+
+As in B1, the replay total includes streamed archive reads. Each of
+the two evaluators built one cold lattice and recorded 640 warm
+accesses across 768 planner calls. Publication and archive validation
+cost 714.016 CPU seconds, compared with 732.825 in B1. The B2 pair ZIP
+occupied 607,558,868 bytes. The full slot retained 630,024,650 raw
+bytes and reached 1,844,895,028 incremental bytes with scratch and
+retention overlapping. The aggregate RSS upper bound was 865,746,944
+bytes.
+
+B2 charged 16,621 CPU seconds for generation and replay plus 12 for
+independent readback. Blocks A, B1, and B2 together charged 39,051 CPU
+seconds, retained 1,455,844,267 raw bytes plus compact receipts, and
+accounted for a combined storage peak of 2,671,585,851 bytes. The two
+128-task archives establish measured ranges for this diagnostic
+layout and these two calibration pairs. Neither resolves the separate
+A censor or supplies a completion bound for the frozen production
+cohort.
+
 ## Admission
 
 Block A contributes zero scientific cells. Its observed reuse and
