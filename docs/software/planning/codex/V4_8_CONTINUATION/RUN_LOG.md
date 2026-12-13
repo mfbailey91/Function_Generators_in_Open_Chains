@@ -62,3 +62,5 @@
   [Committed-source regression](verification/approved_profile/full_source_regression.json)
 - Profiling slot A settled as `censored` at `17bcd283`. Its invocation charged 5,553 CPU seconds. Independent readback charged 21 CPU seconds to the review allocation. The slot added zero scientific campaign cells.
   [Independent receipt](verification/approved_profile/a.json)
+- Profiling slot B1 settled as `completed` at `95d22eaa`. Its invocation charged 16,833 CPU seconds. Independent readback charged 11 CPU seconds to the review allocation. The slot added zero scientific campaign cells.
+  [Independent receipt](verification/approved_profile/b1.json)
