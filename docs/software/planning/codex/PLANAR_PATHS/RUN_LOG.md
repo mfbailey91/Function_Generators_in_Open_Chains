@@ -223,3 +223,39 @@
   reserved and its existing 3,600 aggregate CPU-second smoke
   allowance. The historical P05 audit and all inherited result
   trees retain their original Git identities.
+
+## 2026-12-16 — P03 source, topology interpretation and resource admission
+
+- The inherited V4.6 B grid is four-connected. The P00 seam record
+  specified eight neighbors. Preserve the exact B vertices, directed
+  admissions, actuator weights and task attachments. Add eight-neighbor
+  edges only when they touch an exterior vertex. Retain the same
+  expanded graph with exterior diagonals filtered out as an axial
+  sensitivity. The latter isolates the range change from additional
+  diagonal availability. Neither interpretation edits the frozen
+  P00 protocol. Exact task coordinates are stored alongside the
+  inherited chart representatives and connector weights.
+- The sampled solver minimizes peak demand and then travel. A separate
+  threshold reachability and sparse shortest-path oracle checks the
+  represented optimum. Outward trigonometric and Freudenstein
+  enclosures separately support continuous effort bounds on admitted
+  edges. Unknown upper bounds remain unresolved. Report feasible and
+  infeasible load brackets only for the represented graph. Finer
+  independent samples include local extrema candidates and both sides
+  of estimated actuator switches.
+- Developed against a grid-5 isolated integration fixture. The dual
+  solvers, nested topology checks, independently summed routes and
+  interval threshold checks accounted for all 72 fixture paths.
+  The read-only prospective grid-33 preparation profile measured
+  10,184 and 40,008 directed edges at the smallest and largest cases.
+  Cold builds used 14.37 and 14.89 CPU seconds. Cached three-direction
+  interval bounds used 0.85 and 3.44 CPU seconds. The profile
+  did no path search or registered result writes.
+  [Preparation timings](verification/p03_development_profile.json) ·
+  [Integrated fixture](verification/p03_integrated_fixture.json)
+- Reserve the existing 3,600 aggregate CPU seconds for this smoke.
+  Generation, including the supervisor, can charge up to 2,700
+  seconds, with 2,400 for the primary worker. Fresh independent
+  readback has up to 900 seconds. The 512 MiB retained, 2 GiB combined
+  and 2 GiB aggregate RSS ceilings apply. The runner verifies the
+  completed P02 receipts before creating its registered root.
