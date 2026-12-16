@@ -209,3 +209,17 @@
 - The corrected source passed 97 focused tests. Full regression on
   the corrected revision is in progress before P03.
   [Independent readback](verification/p02_readback.json)
+
+## 2026-12-16 — P02 closeout and P03 entry
+
+- Reconciled all 2,485 full-regression cases on the corrected
+  `cdc7ef75` source, with zero skips. The only failure in the
+  initial partition expected two original V4.7 receipts that are
+  absent from the public review tree. The unchanged node passed
+  with exact authenticated receipts in the isolated fixture.
+  [Regression reconciliation](verification/p02_regression.json)
+- P02 is internally complete at evidence revision `520a6daf`.
+  P03 opens for implementation, with its result root still
+  reserved and its existing 3,600 aggregate CPU-second smoke
+  allowance. The historical P05 audit and all inherited result
+  trees retain their original Git identities.
