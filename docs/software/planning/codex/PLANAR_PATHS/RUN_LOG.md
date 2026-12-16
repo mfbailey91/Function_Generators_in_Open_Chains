@@ -61,3 +61,31 @@
   first outstanding implementation stage. Every registered scientific
   run remains reserved for its prospective stage and resource gates.
   V4.7 remains incomplete at `insufficient_profile` with C4 closed.
+
+## 2026-12-16 — P01 activation and resource admission
+
+- The owner advanced the work to P01 and directed sequential execution
+  through P03. P01 is a new static-controls package. All P05 audit files
+  retain their historical Git identities.
+- Independent development readback streamed all 17 archived atlas gzip
+  files in approximately three CPU seconds and reproduced the frozen
+  status and +Y counts. A separate cold decode of the largest of those
+  archives read 1,271,247 compressed bytes and 3,267 rows in 0.078 CPU
+  seconds. These checks select no new outcomes and write no evidence to a
+  registered root.
+- Admitted one local P01 run with the 17 paired cases, both domains and
+  both goal banks. The run config freezes 173 scientific shards and a
+  600 CPU-second native ceiling plus 60 CPU seconds for independent
+  readback. The worker partitions are 510 and 60 CPU seconds, with a
+  20-second termination margin and startup headroom. Storage limits
+  are 512 MiB retained plus 16 MiB temporary. The aggregate RSS ceiling
+  is 2 GiB and requires at least twice that much host RAM. These are
+  censorable limits. The prospective roster has 2,924,544 common
+  Cartesian centers over its full grid ladder, before measuring which
+  centers admit one or two postures.
+- The runner checks the pinned P00 receipt, the clean source, the exact
+  unused output root, historical Git locks, and the one-thread runtime.
+  It records a launch and metered settlement, and publishes each shard
+  without overwriting another attempt. Any interrupted or incomplete
+  package stays in the ledger and requires a separate review before
+  proceeding.
