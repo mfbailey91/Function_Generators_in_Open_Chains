@@ -68,9 +68,11 @@ its own schema and model decision under that ADR.
 
 The shared preflight accepts exact admitted paths in
 `results/planar_paths/planar_2r_v1/<run_id>/`. The P00 registry
-reserves the scopes and protects all predecessor trees. A runner
-must commit its validated input hashes, complete shard inventory,
-source and per-run resource admission before its first write. Fresh
+reserves the scopes and protects all predecessor trees. Each run
+config binds its run ID and the frozen study protocol. The admission
+pins the case registry, task bank, and complete shard inventory.
+Before its first write, the runner verifies the stage prerequisites
+and binds the resource envelope and metering implementation. Fresh
 runs require a clean committed source and unused destination.
 Append-only resume authenticates the existing source, inputs and
 every completed shard. Independent readback precedes the separate
@@ -84,3 +86,15 @@ larger workloads after qualification of the applicable costs,
 storage, independent replay, and retries.
 [Budget estimate and ceilings](RESOURCES.md) ·
 [Machine-readable resource plan](resource_plan.json)
+
+From the attached worktree with the repository dependencies installed:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python scripts/check_planar_paths_protocol.py
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python -m pytest -q -p no:cacheprovider \
+    tests/planar_paths tests/v4/test_v4_production_guard.py
+```
+
+These checks exercise the registered study inputs, output custody,
+and frozen operation-count rosters. The P00 receipt records which
+run IDs remain reserved.

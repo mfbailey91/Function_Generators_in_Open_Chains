@@ -19,6 +19,9 @@ from pathlib import Path
 from typing import Any, Literal
 
 MISSION_REL = Path("docs/software/planning/codex/V4_8_COMPLETION/mission.json")
+PLANAR_MISSION_REL = Path("docs/software/planning/codex/PLANAR_PATHS/mission.json")
+PLANAR_RESULT_PARENT = Path("results/planar_paths/planar_2r_v1")
+_V4_RESULT_PARENT = Path("results/v4_review")
 RESUME_LEDGER_NAME = "resume.json"
 RESUME_SCHEMA = "v4.production.resume.v2"
 MAX_PRODUCTION_METADATA_BYTES = 5_000_000
@@ -26,6 +29,7 @@ MAX_PRODUCTION_PACKAGE_ENTRIES = 2_000
 MAX_PRODUCTION_SHARD_BYTES = 90_000_000
 _HEX_OBJECT = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _HEX_DIGEST = re.compile(r"[0-9a-f]{64}")
+_PLANAR_RUN_ID = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)*")
 
 
 class V4ProductionGuardError(ValueError):
@@ -341,12 +345,14 @@ def _overlap(left: Path, right: Path) -> bool:
     return left_r == right_r or left_r in right_r.parents or right_r in left_r.parents
 
 
-def _require_result_root(value: Any) -> str:
+def _require_result_root(value: Any, *, parent: Path) -> str:
     relative = _canonical_relative_path(value, label="result root")
     path = Path(relative)
-    if path.parts[:2] != ("results", "v4_review") or len(path.parts) != 3:
+    if path.parent != parent or (
+        parent == PLANAR_RESULT_PARENT and _PLANAR_RUN_ID.fullmatch(path.name) is None
+    ):
         raise MissionRegistryError(
-            "result roots must be one exact package under results/v4_review"
+            f"result roots must be one exact package under {parent.as_posix()}"
         )
     return relative
 
@@ -367,6 +373,8 @@ def load_mission_registry(
     source = repo / MISSION_REL if mission_path is None else Path(mission_path)
     if not source.is_absolute():
         source = repo / source
+    if ".." in source.parts:
+        raise MissionRegistryError("mission.json may not contain '..'")
     source = Path(os.path.abspath(source))
     try:
         source.relative_to(repo)
@@ -374,6 +382,12 @@ def load_mission_registry(
         raise MissionRegistryError(
             "mission.json must be inside the repository"
         ) from exc
+    _assert_no_symlink_components(repo, source, label="mission registry")
+    result_parent = (
+        PLANAR_RESULT_PARENT
+        if source == repo / PLANAR_MISSION_REL
+        else _V4_RESULT_PARENT
+    )
     payload = _duplicate_safe_json(source)
     if not isinstance(payload, Mapping):
         raise MissionRegistryError("mission.json must contain one JSON object")
@@ -428,10 +442,17 @@ def load_mission_registry(
             raise MissionRegistryError(
                 f"stages[{stage_index}].result_roots must be nonempty"
             )
-        roots.extend(_require_result_root(value) for value in values)
+        roots.extend(
+            _require_result_root(value, parent=result_parent) for value in values
+        )
     if len(set(roots)) != len(roots):
         raise MissionRegistryError("registered result roots must be unique")
 
+    if result_parent == PLANAR_RESULT_PARENT:
+        for value in roots:
+            _assert_no_symlink_components(
+                repo, repo / value, label="planar result root"
+            )
     root_paths = [_contained(repo, value) for value in roots]
     lock_paths = [_contained(repo, lock.path) for lock in locks]
     for index, left in enumerate(root_paths):
@@ -637,6 +658,30 @@ def _identity_from_inputs(
     )
 
 
+def _assert_planar_admission(
+    repo: Path,
+    registry: MissionRegistry,
+    registered_root: str,
+    inputs: CampaignInputs,
+    *,
+    expected_shards: Mapping[str, str] | None = None,
+) -> None:
+    if registry.mission_path != repo / PLANAR_MISSION_REL:
+        return
+    from inequality_mechanisms.audits.planar_paths import (
+        _verify_admitted_inputs,
+        inspect_planar_run,
+    )
+
+    run = inspect_planar_run(repo, Path(registered_root).name)
+    if inputs != _verify_admitted_inputs(repo, run):
+        raise ProductionSourceError("planar identity differs from admitted inputs")
+    if expected_shards is not None and dict(run.expected_shards) != dict(
+        expected_shards
+    ):
+        raise ProductionResumeError("planar resume shard roster differs from admission")
+
+
 def preflight_fresh_generation(
     repo_root: Path,
     *,
@@ -659,6 +704,7 @@ def preflight_fresh_generation(
         raise ProductionPathError(
             f"fresh production root is already occupied: {target}"
         )
+    _assert_planar_admission(repo, registry, registered_root, inputs)
     locks = verify_mission_locks(repo, registry)
     revision = _assert_source_clean(repo)
     identity = _identity_from_inputs(revision, inputs)
@@ -816,6 +862,21 @@ def preflight_resume_generation(
         raise ProductionResumeError("resume requires a regular resume.json ledger")
 
     _validate_production_identity(expected_identity)
+    if registry.mission_path == repo / PLANAR_MISSION_REL:
+        if recoverable_shards or pending_temp_sha256 is not None:
+            raise ProductionResumeError("planar resume requires absent shard targets")
+        _assert_planar_admission(
+            repo,
+            registry,
+            registered_root,
+            CampaignInputs(
+                config_digest=expected_identity.config_digest,
+                bank_digest=expected_identity.bank_digest,
+                task_digest=expected_identity.task_digest,
+                campaign_id=expected_identity.campaign_id,
+            ),
+            expected_shards=expected_shards,
+        )
     declared_shards = _shard_records(expected_shards)
     declared_by_id = dict(declared_shards)
     recovery = {} if recoverable_shards is None else dict(recoverable_shards)
@@ -1041,6 +1102,8 @@ def preflight_finalized_duplicate_cleanup(
     """Authorize cleanup of the final manifest's interrupted duplicate link."""
     repo = Path(repo_root).expanduser().resolve(strict=True)
     registry = load_mission_registry(repo, mission_path=mission_path)
+    if registry.mission_path == repo / PLANAR_MISSION_REL:
+        raise ProductionResumeError("planar runs use append-only resume preflight")
     _assert_mission_branch(repo, registry)
     root = _resolve_registered_destination(
         repo,
@@ -1094,6 +1157,8 @@ def preflight_initialization_recovery(
     """Recover an exact root interrupted before ``resume.json`` publication."""
     repo = Path(repo_root).expanduser().resolve(strict=True)
     registry = load_mission_registry(repo, mission_path=mission_path)
+    if registry.mission_path == repo / PLANAR_MISSION_REL:
+        raise ProductionResumeError("planar runs use append-only resume preflight")
     _assert_mission_branch(repo, registry)
     root = _resolve_registered_destination(
         repo,
@@ -1157,6 +1222,8 @@ __all__ = [
     "MAX_PRODUCTION_PACKAGE_ENTRIES",
     "MAX_PRODUCTION_SHARD_BYTES",
     "MISSION_REL",
+    "PLANAR_MISSION_REL",
+    "PLANAR_RESULT_PARENT",
     "MissionRegistry",
     "MissionRegistryError",
     "PendingShard",
