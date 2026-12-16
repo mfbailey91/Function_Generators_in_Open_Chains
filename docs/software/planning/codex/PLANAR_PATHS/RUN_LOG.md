@@ -259,3 +259,31 @@
   readback has up to 900 seconds. The 512 MiB retained, 2 GiB combined
   and 2 GiB aggregate RSS ceilings apply. The runner verifies the
   completed P02 receipts before creating its registered root.
+
+## 2026-12-16 — P03 scientific smoke and independent replay
+
+- Committed initial P03 source `20897a37` before generation and
+  confirmed the active branch and exact historical locks. The
+  native run completed all 12 blocks and 144 primary attempts.
+  It also completed 72 axial-sensitivity attempts. Generation
+  charged 98.336 aggregate CPU seconds through manifest publication,
+  with a 360,038,400-byte aggregate RSS upper bound.
+- Independent readback charged 104.345 CPU seconds and replayed
+  every block from the committed graph and geometry. It checked
+  all 216 sampled paths and 432 requested-load certificates.
+  The receipt authenticates 8,649,531 retained bytes and all 33
+  predecessor locks. The resource projection identity retains its
+  two unverified SciPy dispatch paths.
+- The archived edge observations contain 871,760 certified bounds,
+  34,080 unresolved crank-chart winding checks, and 19,888
+  unresolved input endpoint brackets. These are directed
+  arm-edge-task observations, with repeated static edges across
+  tasks. All unresolved cases occur in exterior edges.
+- `pytest tests/planar_paths tests/v4/test_v4_production_guard.py`
+  passed 118 focused tests. The final full regression on the same
+  source reconciled all 2,506 tests with zero skips. The inherited
+  V4.7 custody test passed in the isolated fixture using its exact
+  archived receipts. P03 is internally complete. The first review
+  is ready for the owner, with the next work at P04.
+  [Generation](verification/p03_generation.json) ·
+  [Independent readback](verification/p03_readback.json)

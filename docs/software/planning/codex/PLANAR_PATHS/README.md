@@ -187,3 +187,17 @@ every failure from the original audit in the predecessor package.
 ```sh
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python scripts/check_planar_p02.py
 ```
+
+## P03 sustained-load smoke
+
+The frozen smoke covered 72 primary cells and 36 same-stencil
+sensitivity cells. All primary load-optimal routes reached their
+start-point capacity ceiling on the sampled graph. The two
+expansion controls tied B in all 36 paired load comparisons.
+Load-aware routing improved the sampled bottleneck in 11 of 18
+application cells and one of 18 neutral cells per primary domain.
+The first review includes the continuous enclosure scope, all
+threshold outcomes, and the unresolved exterior edge certificates.
+
+- [P00–P03 first review](P03_REVIEW.md)
+- [P03 independent readback](verification/p03_readback.json)
