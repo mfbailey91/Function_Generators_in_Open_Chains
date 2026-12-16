@@ -128,3 +128,30 @@
   `89abf2ab`. Frozen P05 has tree
   `6a59175a6a566be1d2c47d53d1ff1dea2a39b00f` on both branches.
   P02 is open for implementation. Its run root is still reserved.
+
+## 2026-12-16 — P02 archive reconciliation and admission
+
+- Retained exact V4.6 planning and force records at grid 129 and 32
+  edge samples, with the inherited `resolution_limited` designation.
+  Authenticated the 374 raw planning blocks through the frozen
+  manifest. Read only the planning, force and exact attachment data
+  needed for this replay. The unused columns stay inside the
+  hash-authenticated archive.
+- Qualified a bounded full replay against nine read-only development
+  blocks. The selection uses the first block of each bank in the first,
+  middle and last smoke cases and the three largest compressed raw
+  blocks. These measure archive read, forward and inverse branch
+  checks, all same-path evaluations, common Q arc refinement, arithmetic
+  readback and gzip compression in memory. The 1,944 fixture rows were
+  successful and matched the historical force witnesses. The broadest
+  observed block was 2.04 CPU seconds including initialization. The
+  largest compressed derived path block was 56,753 bytes.
+  [Timing and coverage](verification/p02_development_profile.json)
+- One source-committed local run is admitted for 1,200 aggregate CPU
+  seconds with 1,080 worker, 80 supervisor and 30 termination-margin
+  seconds. The independent readback allowance is 180 CPU seconds.
+  Retained and temporary ceilings are 64 MiB and 4 MiB. The aggregate
+  RSS ceiling is 2 GiB. Scaling the broadest observed block over 374
+  blocks gives about 762 CPU seconds. This is a sizing scenario, with
+  independent readback and censorable hard limits. No P03 run budget
+  or V4.7 allowance is charged.
