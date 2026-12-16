@@ -1,0 +1,298 @@
+{
+  "schema_version": "planar.paths.mission.v1",
+  "mission_id": "planar_load_paths_2r_p00_p05_2026_12_16",
+  "study_id": "planar_2r_v1",
+  "branch": "codex/planar-load-paths",
+  "base_commit": "848fc6c8ece2a3daf854a05205622b42102c7f85",
+  "roadmap_baseline": "b7e2f1259d74073430f704b3cba37dbe85c5448b",
+  "owner_authorization": {
+    "date": "2026-12-16",
+    "instruction": "Return to P00 and explicitly activate the original P00–P05 implementation plan.",
+    "activated_stages": [
+      "P00",
+      "P01",
+      "P02",
+      "P03",
+      "P04",
+      "P05"
+    ],
+    "current_stage": "P00",
+    "first_review_unit": [
+      "P00",
+      "P01",
+      "P02",
+      "P03"
+    ],
+    "parallel_p04_scope_before_first_review": "synthetic_contract_and_fixtures",
+    "paid_infrastructure": false,
+    "merge_or_release": false,
+    "owner_review": "pending"
+  },
+  "historical_baseline_audit": {
+    "branch": "codex/planar-load-paths-p05",
+    "revision": "848fc6c8ece2a3daf854a05205622b42102c7f85",
+    "state": "read_only_historical_baseline",
+    "index": "docs/software/planning/codex/PLANAR_P05/index.html"
+  },
+  "source_inputs": {
+    "attached_sha256": {
+      "Codex_Planar_Implementation.md": "337f21f7ebc273cef36a948dac9c22853fe5e4c52ed56e99a97c163737a9db3d",
+      "Planar_Transmission_Roadmap.md": "0a1f3f7358a91843e23896fee7cd0a68a16945a6b8be92f28eff3d52101b0684",
+      "Force_Atlas_2R.html": "274585a3a6963b9a4b0279714d223f644a8237eaa9f1777ef543e76369200a49"
+    },
+    "local_text_snapshots": [
+      "docs/software/planning/codex/PLANAR_PATHS/inputs/Codex_Planar_Implementation.md",
+      "docs/software/planning/codex/PLANAR_PATHS/inputs/Planar_Transmission_Roadmap.md"
+    ],
+    "referenced_companions_unavailable": [
+      "proposal.json",
+      "Launch_Codex.md"
+    ],
+    "protocol_resolution": "adopt_markdown_defaults_and_record_choices_before_new_outcomes"
+  },
+  "frozen_v47_state": {
+    "progress_path": "docs/software/planning/codex/V4_8_CONTINUATION/progress.json",
+    "state": "incomplete_execution",
+    "resource_gate": "insufficient_profile",
+    "fine_calibration_cells_outstanding": 15360,
+    "C4_authorized": false,
+    "budget_transfer_cpu_seconds": 0
+  },
+  "stages": [
+    {
+      "id": "P00",
+      "title": "Freeze prospective inputs, custody, and resource gates",
+      "depends_on": [],
+      "result_roots": [
+        "results/planar_paths/planar_2r_v1/p00_preflight_v1"
+      ]
+    },
+    {
+      "id": "P01",
+      "title": "Force redistribution and conservation controls",
+      "depends_on": [
+        "P00"
+      ],
+      "result_roots": [
+        "results/planar_paths/planar_2r_v1/p01_static_controls_v1"
+      ]
+    },
+    {
+      "id": "P02",
+      "title": "Retained travel and same-physical-route cross-arm replay",
+      "depends_on": [
+        "P01"
+      ],
+      "result_roots": [
+        "results/planar_paths/planar_2r_v1/p02_travel_replay_v1"
+      ]
+    },
+    {
+      "id": "P03",
+      "title": "Sustained-load planner and load–travel frontier",
+      "depends_on": [
+        "P02"
+      ],
+      "result_roots": [
+        "results/planar_paths/planar_2r_v1/p03_load_smoke_v1"
+      ]
+    },
+    {
+      "id": "P04",
+      "title": "Quasistatic loss planner and timing sensitivity",
+      "depends_on": [
+        "P00"
+      ],
+      "result_roots": [
+        "results/planar_paths/planar_2r_v1/p04_loss_fixtures_v1"
+      ]
+    },
+    {
+      "id": "P05",
+      "title": "Finite paired 2R numerical acceptance and review",
+      "depends_on": [
+        "P01",
+        "P02",
+        "P03",
+        "P04"
+      ],
+      "result_roots": [
+        "results/planar_paths/planar_2r_v1/calibration_v1",
+        "results/planar_paths/planar_2r_v1/deterministic_v1",
+        "results/planar_paths/planar_2r_v1/p05_review_v1"
+      ]
+    }
+  ],
+  "protected_roots": [
+    {
+      "path": "configs/v2",
+      "baseline_git_tree": "fcd55cc9f30bae7b69c468584b5e54995949220f"
+    },
+    {
+      "path": "configs/v3",
+      "baseline_git_tree": "48a5bd3b0adeb49f6adcd2e09d9e73085b27053c"
+    },
+    {
+      "path": "configs/v4",
+      "baseline_git_tree": "f347a1c3ea922df93dc8df05669724f2cf385394"
+    },
+    {
+      "path": "docs/software/planning/codex/PLANAR_P05",
+      "baseline_git_tree": "6a59175a6a566be1d2c47d53d1ff1dea2a39b00f"
+    },
+    {
+      "path": "docs/software/planning/codex/V4_8_CERTIFICATION_FOLLOWUP",
+      "baseline_git_tree": "8e9f73a27286e1f42c5c3ca6e9ff608c31bd281a"
+    },
+    {
+      "path": "docs/software/planning/codex/V4_8_COMPLETION",
+      "baseline_git_tree": "4bb831724bb94b94e406024a443863d9567886c9"
+    },
+    {
+      "path": "docs/software/planning/codex/V4_8_CONTINUATION",
+      "baseline_git_tree": "76edccb4d9dc692092d73834384fdae3875fff03"
+    },
+    {
+      "path": "docs/software/planning/codex/V4_8_PHASE_B",
+      "baseline_git_tree": "932057f3bd0cfe3c6772518db10fcd930b1f9785"
+    },
+    {
+      "path": "docs/software/planning/codex/V4_8_REVIEW_FIXES",
+      "baseline_git_tree": "ca42c18b588d88abab1818f7ea9fd9ccad62fc15"
+    },
+    {
+      "path": "results/v3_review",
+      "baseline_git_tree": "0976d6b404ccc67ae1196add9ec515ce176a92fb"
+    },
+    {
+      "path": "results/v4_review",
+      "baseline_git_tree": "bf81c02c09a995f4a3716e72ed4598952763abc6"
+    }
+  ],
+  "frozen_contracts": [
+    {
+      "path": "configs/pilot.canvas.v1.yaml",
+      "baseline_git_blob": "49e79b93e5190b5e45f674086e47d83e31054813"
+    },
+    {
+      "path": "configs/pilot.cost_input.v1.yaml",
+      "baseline_git_blob": "71f56910c5fad5370b8b2abb8acab2cc2dfce54e"
+    },
+    {
+      "path": "configs/pilot.cost_uniform.v1.yaml",
+      "baseline_git_blob": "2882e07c96ff3f5a1e3fa4728a8a7b3b609a1dbf"
+    },
+    {
+      "path": "configs/pilot.equal_nodes.v1.yaml",
+      "baseline_git_blob": "893450dc045e0129ba98616fd37c7f9bfb35433e"
+    },
+    {
+      "path": "configs/pilot.v1.yaml",
+      "baseline_git_blob": "eec78949c449631e53236a3c654bfc7ac924eecd"
+    },
+    {
+      "path": "configs/sprint4.factorial.v1.yaml",
+      "baseline_git_blob": "4a5320057610d9cec0c234c63372da787b06b6ce"
+    },
+    {
+      "path": "configs/sprint4.qgrid.smoke.v1.yaml",
+      "baseline_git_blob": "e1d6716328c33d637516572b6518ad27e3af5969"
+    },
+    {
+      "path": "configs/sprint4.qgrid.v1.yaml",
+      "baseline_git_blob": "35fa1dda5600bd22181e170dc494383ce721f082"
+    },
+    {
+      "path": "configs/sprint4.smoke.v1.yaml",
+      "baseline_git_blob": "0b0d5a419e0b36c563ee967763cf4a999fd6c437"
+    },
+    {
+      "path": "configs/sprint5.factorial.v1.yaml",
+      "baseline_git_blob": "cef6a891cfa4a2c889cb06ffa53d65566ff10d2c"
+    },
+    {
+      "path": "configs/sprint5.smoke.v1.yaml",
+      "baseline_git_blob": "5e36c1bb852e3b26641d8ca23b81f9fea7bc122b"
+    },
+    {
+      "path": "configs/sprint6.equivalence.smoke.v1.yaml",
+      "baseline_git_blob": "cf32c4a01a42d7143820002d6557c35912a9e5f9"
+    },
+    {
+      "path": "configs/sprint6.resolution.smoke.v1.yaml",
+      "baseline_git_blob": "93215a7824528ceb23069a8ea1766cd8ec40a95d"
+    },
+    {
+      "path": "configs/sprint6.showcase.v1.yaml",
+      "baseline_git_blob": "3c96ab4756ae08b216e26f8c9f057842dd1360b2"
+    },
+    {
+      "path": "docs/software/architecture/adr/ADR-027-v4-kinematic-transmission-geometry.md",
+      "baseline_git_blob": "34a8dfa586a2911ecac594590e71d1d67b1d1d3c"
+    },
+    {
+      "path": "docs/software/architecture/adr/ADR-028-gravity-free-static-wrench.md",
+      "baseline_git_blob": "c25dfb9f62133348026de66d0b19c85a0ac2b94c"
+    },
+    {
+      "path": "docs/software/architecture/adr/ADR-029-mounted-output-coordinate.md",
+      "baseline_git_blob": "4ce0100a3639275a47a4a4b734cf9fea9aa66aef"
+    },
+    {
+      "path": "docs/software/architecture/adr/ADR-031-ompl-planner-geometry-contract.md",
+      "baseline_git_blob": "09288ba8aeada30cb7410cd2a46ba4d2389588cb"
+    },
+    {
+      "path": "docs/software/planning/sprints/v4/SPRINT_V4_6_INTEGRATED_APPLICATION_STUDY.md",
+      "baseline_git_blob": "3ece6ca42894b3a40e3f1ac202f858b111a60b70"
+    },
+    {
+      "path": "docs/software/planning/sprints/v4/SPRINT_V4_7_PAIRED_POPULATION.md",
+      "baseline_git_blob": "2953a5bfe6440c9e6fe8dde998bc9ff92ae4d429"
+    },
+    {
+      "path": "docs/software/planning/sprints/v4/SPRINT_V4_8_TRADE_SPACE_CLOSEOUT.md",
+      "baseline_git_blob": "d42e307d034cda4ba0beca26846d982a84bd5933"
+    },
+    {
+      "path": "results/.gitkeep",
+      "baseline_git_blob": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+    }
+  ],
+  "run_admissions": {
+    "p00_preflight_v1": {
+      "status": "reserved",
+      "reason": "P00 authoring and input verification use read-only receipts."
+    },
+    "p01_static_controls_v1": {
+      "status": "reserved",
+      "reason": "Admit after the spatial and quadrature verifier and measured local ceiling are in place."
+    },
+    "p02_travel_replay_v1": {
+      "status": "reserved",
+      "reason": "Admit after historical trace custody and independent same-curve replay controls."
+    },
+    "p03_load_smoke_v1": {
+      "status": "reserved",
+      "reason": "Admit after two independent graph oracles and a metered native smoke path pass preflight."
+    },
+    "p04_loss_fixtures_v1": {
+      "status": "reserved",
+      "reason": "Admit after the separate synthetic model contract and analytic fixtures are committed."
+    },
+    "calibration_v1": {
+      "status": "reserved",
+      "reason": "Requires native smoke measurement and separate qualified calibration envelope."
+    },
+    "deterministic_v1": {
+      "status": "reserved",
+      "reason": "Requires passed numerical gates and a qualified full-study envelope including replay."
+    },
+    "p05_review_v1": {
+      "status": "reserved",
+      "reason": "Requires independently verified P01–P04 evidence and explicit unresolved findings."
+    }
+  },
+  "progress_file": "docs/software/planning/codex/PLANAR_PATHS/progress.json",
+  "run_log": "docs/software/planning/codex/PLANAR_PATHS/RUN_LOG.md"
+}

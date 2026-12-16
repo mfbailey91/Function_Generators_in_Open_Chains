@@ -1,0 +1,86 @@
+# Planar load and loss paths — P00–P05
+
+On 2026-12-16 the owner explicitly activated the original planar 2R
+implementation sequence from **P00 through P05** and returned the work
+to **P00**. The implementation branch is `codex/planar-load-paths`.
+The dated activation applies to this branch and its independent
+scientific run registry. Owner review remains pending.
+[Mission](mission.json) · [Progress](progress.json) · [Run log](RUN_LOG.md)
+
+The original design was prepared against `b7e2f125`. The new branch
+starts from `848fc6c8`, which adds only the historical P05 audit packet.
+The frozen results, configurations, and executable source match the
+roadmap baseline. The baseline audit retains its original
+`incomplete_execution` disposition and is available on
+`codex/planar-load-paths-p05`.
+[Historical results index](../PLANAR_P05/index.html) ·
+[Original implementation plan](inputs/Codex_Planar_Implementation.md) ·
+[Original roadmap](inputs/Planar_Transmission_Roadmap.md)
+
+V4.7 remains `incomplete_execution` at `insufficient_profile`, with
+15,360 fine calibration cells and 549,888 planned attempts outstanding.
+Its resource holds, thresholds, and C4 decision still govern that
+campaign. This planar 2R study has a separate resource ledger.
+[V4.7 resource settlement](../V4_8_CONTINUATION/APPROVED_PROFILE_RESULT.md)
+
+## Activated sequence
+
+| Stage | Deliverable | Internal gate |
+| --- | --- | --- |
+| P00 | Prospective protocol, frozen inputs, independent mission, and resource estimate | Verify predecessor Git locks, exact task and case inventory, and guarded run registration. |
+| P01 | Archived force reconciliation, full-span and cropped quadrature, and spatial controls | Reproduce atlas status/counts and pass non-affine, reflected, affine, and cropped integration checks. Keep joint samples and Cartesian measures distinct. |
+| P02 | Recover retained V4.6 routes and cross-replay identical physical curves | Match archived endpoints, travel and terminal force. Recheck every evaluating arm, including failed cross-replays and the two direct references. |
+| P03 | Sustained-load planner and load–travel frontier in B and the expanded shared domain | Agree with an independent threshold-reachability oracle, verify endpoint and interior bottlenecks, and retain unresolved edge certificates. |
+| P04 | Separate quasistatic loss model, matched feasible graph and timing sensitivity | Verify signed power balance, winding and drag integrals, effort/rate limits, and exact-duration path and wait controls. |
+| P05 | Finite paired 2R acceptance and review packet | Run the declared objective-by-domain refinement gates and report typed status, all denominators, model dependence, and remaining uncertainty. |
+
+The first review unit is **P00–P03**. P04's model contract and synthetic
+fixtures can proceed in parallel after P00. Full P05 review depends on
+actual evidence through P04. P06–P08, 3R, dynamics, obstacles, and hardware
+remain outside the activated scope.
+
+## P00 protocol and provenance
+
+The preserved Markdown implements the source proposal for this
+activation. The companion names `proposal.json` and `Launch_Codex.md`
+were absent from the supplied material. The versioned protocol
+resolves the documented defaults prospectively and records the rule
+for choices the Markdown leaves open. The original offline atlas
+remains identified by its supplied SHA-256 and its historical
+independent readback.
+[Versioned protocol](../../../../../configs/planar_paths/planar_2r_v1.json) ·
+[Historical atlas receipt](../PLANAR_P05/readback.json)
+
+Keep the same mounted `U → Q → X` geometry, branch certificates,
+world-frame directions, actuator-effort normalization, and
+historical planning box B. Expand the shared certified domain by
+retaining B's graph and connectors and extending at the frozen
+physical spacing. The P04 winding and shaft-drag model is a separate
+dimensionless quasistatic contract. ADR-028 continues to govern the
+historical gravity-free wrench API. An executable P04 result needs
+its own schema and model decision under that ADR.
+[ADR-027](../../../architecture/adr/ADR-027-v4-kinematic-transmission-geometry.md) ·
+[ADR-028](../../../architecture/adr/ADR-028-gravity-free-static-wrench.md) ·
+[ADR-029](../../../architecture/adr/ADR-029-mounted-output-coordinate.md) ·
+[ADR-031](../../../architecture/adr/ADR-031-ompl-planner-geometry-contract.md)
+
+## Run registration and verification
+
+The shared preflight accepts exact admitted paths in
+`results/planar_paths/planar_2r_v1/<run_id>/`. The P00 registry
+reserves the scopes and protects all predecessor trees. A runner
+must commit its validated input hashes, complete shard inventory,
+source and per-run resource admission before its first write. Fresh
+runs require a clean committed source and unused destination.
+Append-only resume authenticates the existing source, inputs and
+every completed shard. Independent readback precedes the separate
+evidence commit. An admitted run can settle as capped, incomplete,
+or numerically unresolved.
+
+P00 verifies the activated record and protocol without creating a
+result root or launching a new solver. The first local smoke has a
+prospective censorable ceiling and measurement plan. Advance to
+larger workloads after qualification of the applicable costs,
+storage, independent replay, and retries.
+[Budget estimate and ceilings](RESOURCES.md) ·
+[Machine-readable resource plan](resource_plan.json)
