@@ -155,3 +155,28 @@
   blocks gives about 762 CPU seconds. This is a sizing scenario, with
   independent readback and censorable hard limits. No P03 run budget
   or V4.7 allowance is charged.
+
+## 2026-12-16 — P02 initial full run and corrective diagnosis
+
+- The source-`d9cf77af` run completed all 374 archive blocks and
+  78,336 replays. It charged 507.449 aggregate CPU seconds through
+  publication. Its scientific gate failed on 36 rows representing
+  three four-bar terminal states for `neutral_023`. The first
+  independent readback also stopped on a local variable collision
+  between the joined archive hash and the paired-results iterator.
+  [Generation](verification/p02_v1_generation.json) ·
+  [Readback error](verification/p02_v1_readback_error.log)
+- The capacity comparison used `math.isclose`, whose allowance is
+  the larger of absolute and relative terms. The accepted V4.6
+  verifier uses `numpy.allclose`, whose allowance is their sum.
+  The three saved residuals fall between those tests. Both operands
+  and the original 2e−9 absolute and 1e−9 relative tolerances are
+  retained. This is a correction to comparator semantics.
+- Preserve the complete initial package and all 36 adverse checks
+  under `p02_travel_replay_v1`. Prospectively derive a fresh package
+  from its authenticated bytes, rerunning the three affected blocks
+  and confirming that every scientific metric remains identical
+  apart from the terminal parity verdict. The other blocks can be
+  reused because the inherited rule accepts every finite comparison
+  accepted by the stricter rule. P03 admission remains closed until
+  the successor and final source checks pass.
