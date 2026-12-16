@@ -106,3 +106,47 @@ The P00 protocol and custody gate passed on the committed candidate.
 P01 is the first outstanding implementation stage. The P00
 verification records the successful checks and the two recovered
 inherited regression failures.
+
+## P01 force redistribution results
+
+The P01 package reproduces 18,513 historical atlas pairs. The regular
+comparison contains 17,952 pairs and retains the 561 excluded pairs
+with their complete statuses. In exact world +Y the four-bar has
+higher ray capacity in 4,053 regular pairs. The corresponding counts
+are 472 of 5,682 inside B and 3,581 of 12,270 outside B. These are
+archived joint-grid comparisons.
+
+The 17 full paired domains agree with the equal-input-area force
+polygon integral. For the same cropped B, the independently inverted
+four-bar to gearbox input area ratios range from 0.481 to 0.807,
+with per-case equalities assessed against those individual targets.
+The largest relative difference between the highest quadrature order
+and independently inverted rectangle targets is 2.31e−10. The
+largest relative discrepancy across the two highest levels and their
+targets is 8.76e−7, within the frozen 1e−6 threshold. Regular
+force polygon vertices provide a separate geometric cross-check.
+
+The package keeps uniform joint area, Cartesian area counted per
+elbow, unique Cartesian bins, and each goal bank as separate measures.
+The 64, 128 and 256 Cartesian bins per axis carry the admissible
+elbows, state statuses and raw actuator-to-tip maps. The accompanying
+figure uses exact +Y on the first sorted case. Its capacity scales
+are common across arms and domains. The ratio is centered at one
+on a logarithmic scale across the two domains. The best admissible
+elbow at each bin defines a pointwise envelope. Route connectivity
+will be measured in P03.
+
+- [Run manifest](../../../../../results/planar_paths/planar_2r_v1/p01_static_controls_v1/manifest.json)
+- [Independent P01 readback](verification/p01_readback.json)
+- [First-case spatial map](verification/p01_spatial_plus_y.png)
+
+Run the independent check with the recorded Python 3.11.15 numerical
+environment and one numerical thread. The plan's local 660 aggregate
+CPU-second allowance includes supervised generation and independent
+readback. The measurements apply to this P01 workload.
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python scripts/check_planar_p01.py
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python scripts/plot_planar_p01.py \
+    docs/software/planning/codex/PLANAR_PATHS/verification/p01_spatial_reproduction.png
+```

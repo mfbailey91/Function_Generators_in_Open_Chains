@@ -89,3 +89,26 @@
   without overwriting another attempt. Any interrupted or incomplete
   package stays in the ledger and requires a separate review before
   proceeding.
+
+## 2026-12-16 — P01 scientific run and independent readback
+
+- Source and admission were frozen in `cec6cdbb`, before generation.
+  The final source passed Ruff, strict typing on the changed numerical
+  modules, and the focused suite. The native P01 runner exited 0 under
+  Python 3.11.15, NumPy 2.4.6, SciPy 1.17.1 and one numerical thread.
+- The supervised run charged 52.372 CPU seconds and retained 80.37 MB
+  across 173 scientific shards. Maximum aggregate RSS was 818,692,096
+  bytes. The prepublication combined high water was 87,097,014 bytes.
+  A fresh, independent verification of the actual package charged
+  13.328 CPU seconds and exited 0. It regenerated the expected Q, goal
+  and analytic Cartesian elbow rosters. It also checked 708,534 exact
+  +Y best-posture selections and all 33 historical Git locks.
+- The execution record could not authenticate the loaded provider for
+  two SciPy dispatch paths. The metered observation is valid for this
+  local run. It does not qualify timings for a larger campaign.
+- A plot attempt under Python 3.14 with NumPy 2.5.1 stopped when the
+  historical seeded task-bank replay differed. It emitted no artifact.
+  Rendering with the source run's environment exited 0 and produced
+  the first sorted case's exact +Y map under both domains.
+  [Readback](verification/p01_readback.json) ·
+  [Spatial map](verification/p01_spatial_plus_y.png)
