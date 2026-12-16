@@ -150,3 +150,40 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python scripts/check_planar_p01.py
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python scripts/plot_planar_p01.py \
     docs/software/planning/codex/PLANAR_PATHS/verification/p01_spatial_reproduction.png
 ```
+
+## P02 travel and same-curve force replay
+
+P02 evaluated 78,336 rows across 17 cases, 128 physical tasks, three
+origin arms, three evaluating arms, and four route records per
+origin. The archived A* and Dijkstra paths and the archived
+output-linear reference retain their exact physical sample sequences.
+The fourth record is the certified input-linear chord. Replaying
+both direct controls and every archived path under all three arms
+isolates the transmission contrast on the same physical route.
+Each row retains endpoint effort, sampled peak demand, first weakest
+point, joint-arc-weighted force statistics, and timed controls.
+The additional arc samples preserve the original length operands.
+End-to-end arc metrics remain sampled, in the inherited 129-grid,
+32-edge-sample `resolution_limited` study.
+
+For the two paired native Dijkstra routes in B, the four-bar's
+actuator travel was shorter in 1,085 of 1,088 neutral comparisons
+and all 1,088 application comparisons. Its sampled bottleneck force
+was greater in 53 neutral and one application comparison. Those
+counts describe travel-optimized routes for the frozen tasks.
+Among equal-travel alternatives, the sampled bottleneck can vary.
+P03 tests optimization for sustained load directly.
+
+The initial P02 package retained 36 terminal comparisons rejected
+by a stricter comparator than the one used in the original V4.6
+verifier. The successor independently applied the inherited rule
+and confirmed that only those verdicts changed. It also retained
+every failure from the original audit in the predecessor package.
+
+- [P02 initial package](../../../../../results/planar_paths/planar_2r_v1/p02_travel_replay_v1/manifest.json)
+- [P02 corrected package](../../../../../results/planar_paths/planar_2r_v1/p02_travel_replay_v2/manifest.json)
+- [Independent P02 readback](verification/p02_readback.json)
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python scripts/check_planar_p02.py
+```

@@ -189,3 +189,23 @@
   Charging the initial run's observed 507.449 seconds, the complete
   original readback allowance, and both successor caps still fits
   inside the original 1,380-second stage allowance.
+
+## 2026-12-16 — P02 corrected evidence verified
+
+- Committed the inherited mixed-tolerance comparator and corrected
+  paired iterator in `cdc7ef75` before generating the successor.
+  The derived run re-executed three source blocks and corrected 36
+  verdicts. Each replayed numerical operand matched its first run.
+  The other 371 archive blocks, paired contrasts and virtual-power
+  report were reused byte for byte from the preserved first package.
+- The successor charged 20.165 CPU seconds through publication and
+  retained 19,073,895 bytes. Independent readback charged 31.699 CPU
+  seconds and checked all 78,336 replay rows, 156,672 endpoints,
+  21,760 signed contrasts, and 33 predecessor locks. It freshly
+  re-executed 1,296 rows in the six fixed witness blocks. The P02
+  scientific gate passed. Two SciPy dispatch paths remain unverified
+  as a projection identity. The resource observations are scoped to
+  the local measured workload.
+- The corrected source passed 97 focused tests. Full regression on
+  the corrected revision is in progress before P03.
+  [Independent readback](verification/p02_readback.json)
