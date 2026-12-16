@@ -98,3 +98,11 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src python -m pytest -q -p no:cacheprovider
 These checks exercise the registered study inputs, output custody,
 and frozen operation-count rosters. The P00 receipt records which
 run IDs remain reserved.
+
+- [Verified P00 protocol receipt](verification/p00_preflight.json)
+- [Full regression and replay reconciliation](verification/regression_reconciliation.json)
+
+The P00 protocol and custody gate passed on the committed candidate.
+P01 is the first outstanding implementation stage. The P00
+verification records the successful checks and the two recovered
+inherited regression failures.
