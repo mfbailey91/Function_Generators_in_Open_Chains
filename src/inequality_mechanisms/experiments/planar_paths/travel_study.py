@@ -5,7 +5,6 @@ from __future__ import annotations
 import gzip
 import json
 import math
-import time
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from hashlib import sha256
@@ -15,6 +14,10 @@ from typing import Any
 
 import numpy as np
 
+from inequality_mechanisms.audits.planar_study_package import (
+    read_object,
+    verify_study_package,
+)
 from inequality_mechanisms.audits.v4_production_guard import sha256_file
 from inequality_mechanisms.experiments.planar_paths.mounted_batch import (
     forward_mounted_u,
@@ -40,7 +43,6 @@ from inequality_mechanisms.experiments.planar_paths.travel_metrics import (
     OutputCurve,
     direct_curve,
     replay_curve,
-    virtual_power_controls,
 )
 from inequality_mechanisms.experiments.v4.controls import AtlasArm
 from inequality_mechanisms.experiments.v4.integrated_transport import (
@@ -52,16 +54,17 @@ from inequality_mechanisms.experiments.v4.span_common_physical_bank import (
 )
 from inequality_mechanisms.experiments.v4.span_controlled_atlas import arms_for_realized
 
-TRAVEL_RUN_ID = "p02_travel_replay_v1"
+TRAVEL_PREDECESSOR = "p02_travel_replay_v1"
+TRAVEL_RUN_ID = "p02_travel_replay_v2"
 TRAVEL_SCHEMA = "planar.paths.p02.replay.v1"
 POLICIES = ("dijkstra", "astar", "output_linear", "input_linear")
 _ATOL = 2e-9
 _RTOL = 1e-9
 
 
-def travel_shards(protocol: PlanarProtocol) -> dict[str, str]:
+def travel_shards(protocol: PlanarProtocol, *, derived: bool = True) -> dict[str, str]:
     """Pin the same task blocks as V4.6 and one complete summary."""
-    return {
+    shards = {
         shard.shard_id: shard.relative_path.replace("cases/", "replay/", 1)
         for shard in integrated_task_shards(protocol.task_bank, scope="study")
     } | {
@@ -69,6 +72,9 @@ def travel_shards(protocol: PlanarProtocol) -> dict[str, str]:
         "paired": "paired.jsonl.gz",
         "virtual_power": "virtual_power.json",
     }
+    if derived:
+        shards["predecessor_comparison"] = "predecessor_comparison.json"
+    return shards
 
 
 def verify_terminal(
@@ -104,15 +110,14 @@ def verify_terminal(
         cap["status"] == expected_cap["status"]
         and (finite_pair or value is expected_value)
         and (
-            not finite_pair
-            or math.isclose(value, expected_value, abs_tol=_ATOL, rel_tol=_RTOL)
+            not finite_pair or np.isclose(value, expected_value, atol=_ATOL, rtol=_RTOL)
         )
         and goal["whole_set_status"] == archived["whole_set_status"]
-        and math.isclose(
+        and np.isclose(
             goal["peak_effort"],
             archived["unit_force_peak_effort_utilization"],
-            abs_tol=_ATOL,
-            rel_tol=_RTOL,
+            atol=_ATOL,
+            rtol=_RTOL,
         )
     )
     return {
@@ -460,61 +465,115 @@ def _verify_stage_entry(repo: Path, config: Mapping[str, Any]) -> None:
         raise ValueError("P02 P01 evidence or verification identity changed")
 
 
+def _load_rows(data: bytes) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in gzip.decompress(data).splitlines()]
+
+
+def _compare_corrected_block(
+    before: Sequence[Mapping[str, Any]], after: Sequence[Mapping[str, Any]]
+) -> int:
+    changed = 0
+    if len(before) != len(after):
+        raise ValueError("P02 correction changed the block denominator")
+    for historic, corrected in zip(before, after, strict=True):
+        old_check = historic["historical_force_check"]
+        new_check = corrected["historical_force_check"]
+        previous_status = old_check["status"]
+        if (
+            previous_status not in {"matched", "terminal_mismatch"}
+            or new_check["status"] != "matched"
+            or dict(historic)
+            | {"historical_force_check": old_check | {"status": "matched"}}
+            != corrected
+        ):
+            raise ValueError(
+                "P02 correction changed a numerical operand or failed parity"
+            )
+        changed += int(previous_status == "terminal_mismatch")
+    return changed
+
+
 def run_travel_study(repo: Path) -> Path:
-    """Generate the full admitted P02 replay from the retained V4.6 archives."""
+    """Derive the corrected P02 receipt from the authenticated full native replay."""
     protocol = load_planar_protocol(repo)
+    predecessors = travel_shards(protocol, derived=False)
+    before_root, before_manifest, before_receipt = verify_study_package(
+        repo, TRAVEL_PREDECESSOR, predecessors
+    )
+    before_report = read_object(before_root / "summary.json")
+
+    def validate(config: Mapping[str, Any]) -> None:
+        _verify_stage_entry(repo, config)
+        previous = config["predecessor"]
+        if (
+            previous["manifest_sha256"] != before_receipt["manifest_sha256"]
+            or previous["run_id"] != TRAVEL_PREDECESSOR
+            or before_manifest["status"] != "completed"
+            or before_report["status"] != "incomplete_or_unresolved"
+            or before_report["mismatch_or_missing_count"] != previous["rejected_rows"]
+        ):
+            raise ValueError("P02 correction requires the exact recorded predecessor")
 
     def produce(emit: Emit) -> Iterable[tuple[str, bytes]]:
+        correction_cfg = read_object(
+            repo / f"configs/planar_paths/{TRAVEL_RUN_ID}.json"
+        )
+        predecessor = correction_cfg["predecessor"]
+        selected = tuple(predecessor["rerun_shards"])
+        rerun = dict(iter_travel_replay(repo, protocol, shard_ids=selected))
+        if set(rerun) != set(selected):
+            raise ValueError("P02 correction omitted a rejected archival block")
         counts: Counter[tuple[str, ...]] = Counter()
         total = 0
-        paired = bytearray()
-        for shard_id, rows in iter_travel_replay(repo, protocol):
+        changes = {}
+        for shard in integrated_task_shards(protocol.task_bank, scope="study"):
+            key = shard.shard_id
+            member = (before_root / predecessors[key]).read_bytes()
+            if sha256(member).hexdigest() != before_manifest["files"][key]["sha256"]:
+                raise ValueError("P02 predecessor changed after input preflight")
+            rows = _load_rows(member)
+            if key in rerun:
+                corrected = [json.loads(json_bytes(row)) for row in rerun[key]]
+                changes[key] = _compare_corrected_block(rows, corrected)
+                rows = corrected
+                member = gzip.compress(b"".join(map(json_bytes, rows)), mtime=0)
+            elif any(
+                row["historical_force_check"]["status"] != "matched" for row in rows
+            ):
+                raise ValueError("P02 predecessor has an unregistered parity failure")
             counts.update(travel_count_key(row) for row in rows)
             total += len(rows)
-            for contrast in paired_travel_contrasts(rows):
-                paired.extend(json_bytes(contrast))
-            yield shard_id, gzip.compress(b"".join(map(json_bytes, rows)), mtime=0)
-            emit(
-                {
-                    "event": "replay_block_completed",
-                    "stage_id": shard_id,
-                    "worker_cpu_seconds": time.process_time(),
-                    "rows": len(rows),
-                }
-            )
-        yield "paired", gzip.compress(paired, mtime=0)
-        summary = travel_summary(counts, total, protocol)
-        registry = load_frozen_v3_6d_registry(repo_root=repo)
-        smoke_ids = protocol.config["matrix"]["scopes"]["smoke"]["case_ids"]
-        l1, l2 = protocol.config["robot"]["links"]
-        seed = protocol.config["numerics"]["randomized_control_seed"]
-        power = {
-            case.case.case_id: {
-                arm_id: virtual_power_controls(
-                    arm,
-                    protocol.historical_domain,
-                    seed=seed,
-                )
-                for arm_id, arm in arms_for_realized(case, L1=l1, L2=l2).items()
-            }
-            for case in realize_mounted_cases(registry)
-            if case.case.case_id in smoke_ids
-        }
-        power_pass = set(power) == set(smoke_ids) and all(
-            record["passed"] for arms in power.values() for record in arms.values()
-        )
+            yield key, member
+            emit({"event": "derived_replay_block", "stage_id": key, "rows": len(rows)})
+        if sum(changes.values()) != predecessor["rejected_rows"]:
+            raise ValueError("P02 correction did not account for all prior rejections")
+        for key in ("paired", "virtual_power"):
+            data = (before_root / predecessors[key]).read_bytes()
+            if sha256(data).hexdigest() != before_manifest["files"][key]["sha256"]:
+                raise ValueError(f"P02 predecessor {key} changed")
+            yield key, data
         yield (
-            "virtual_power",
-            json_bytes({"passed": power_pass, "cases": power, "seed": seed}),
+            "predecessor_comparison",
+            json_bytes(
+                {
+                    "predecessor": predecessor["run_id"],
+                    "predecessor_manifest_sha256": before_receipt["manifest_sha256"],
+                    "predecessor_source_revision": before_receipt["source_revision"],
+                    "recomputed_shards": changes,
+                    "byte_identical_archival_blocks": len(predecessors)
+                    - 3
+                    - len(changes),
+                    "verdict_only_changes": sum(changes.values()),
+                    "predicate": "abs(replay-archive) <= 2e-9 + 1e-9 * abs(archive)",
+                }
+            ),
         )
-        if not power_pass:
-            summary["status"] = "incomplete_or_unresolved"
-        yield "summary", json_bytes(summary)
+        yield "summary", json_bytes(travel_summary(counts, total, protocol))
 
     return run_admitted_study(
         repo,
         TRAVEL_RUN_ID,
         expected=travel_shards(protocol),
-        validate=lambda config: _verify_stage_entry(repo, config),
+        validate=validate,
         produce=produce,
     )

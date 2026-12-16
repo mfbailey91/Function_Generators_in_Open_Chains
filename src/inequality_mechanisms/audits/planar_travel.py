@@ -20,8 +20,10 @@ from inequality_mechanisms.experiments.planar_paths.protocol import load_planar_
 from inequality_mechanisms.experiments.planar_paths.static_study import json_bytes
 from inequality_mechanisms.experiments.planar_paths.travel_study import (
     POLICIES,
+    TRAVEL_PREDECESSOR,
     TRAVEL_RUN_ID,
     TRAVEL_SCHEMA,
+    _compare_corrected_block,
     iter_travel_replay,
     paired_travel_contrasts,
     travel_count_key,
@@ -168,6 +170,25 @@ def verify_planar_travel(repo: Path) -> dict[str, Any]:
     if manifest["status"] != "completed":
         return receipt | {"status": "incomplete_execution"}
     summary = read_object(root / "summary.json")
+    predecessor, original_manifest, original_receipt = verify_study_package(
+        repo, TRAVEL_PREDECESSOR, travel_shards(protocol, derived=False)
+    )
+    change = read_object(root / "predecessor_comparison.json")
+    config = read_object(repo / f"configs/planar_paths/{TRAVEL_RUN_ID}.json")[
+        "predecessor"
+    ]
+    rebuilt = change["recomputed_shards"]
+    require(
+        change["predecessor"] == TRAVEL_PREDECESSOR
+        and change["predecessor_manifest_sha256"]
+        == original_receipt["manifest_sha256"]
+        == config["manifest_sha256"]
+        and change["predecessor_source_revision"] == original_receipt["source_revision"]
+        and set(rebuilt) == set(config["rerun_shards"]),
+        "P02 corrective evidence has the wrong predecessor or correction scope",
+    )
+    copied = verdict_changes = 0
+
     archive_path = repo / protocol.config["upstream"]["archived_travel"]["manifest"]
     archive = read_object(archive_path)
     hashes = {row["path"]: row["sha256"] for row in archive["files"]}
@@ -179,7 +200,7 @@ def verify_planar_travel(repo: Path) -> dict[str, Any]:
         for bank in protocol.task_bank["banks"]
         for task in bank["tasks"]
     }
-    paired = iter(_bounded_rows(root / "paired.jsonl.gz", 17 * 128 * 10))
+    paired_rows = iter(_bounded_rows(root / "paired.jsonl.gz", 17 * 128 * 10))
     paired_count = 0
     bank_digest = protocol.task_bank["sha256"]
     evaluation_digest = protocol.config["upstream"]["evaluation_digest"]
@@ -194,7 +215,7 @@ def verify_planar_travel(repo: Path) -> dict[str, Any]:
             f"P02 block omits, repeats or changes a comparison: {shard.shard_id}",
         )
         raw = hashes[shard.relative_path]
-        paired = hashes[f"joined/{shard.case_id}/{shard.bank_id}.jsonl.gz"]
+        joined_sha = hashes[f"joined/{shard.case_id}/{shard.bank_id}.jsonl.gz"]
         for row in rows:
             custody = row["route_custody"]
             task_id, origin, evaluator, policy = _row_key(row)
@@ -240,14 +261,29 @@ def verify_planar_travel(repo: Path) -> dict[str, Any]:
                 and row["domain_id"] == "historical_b"
                 and custody["shard_id"] == shard.shard_id
                 and custody["raw_sha256"] == raw
-                and custody["joined_sha256"] == paired,
+                and custody["joined_sha256"] == joined_sha,
                 f"P02 row source and task lock mismatch: {shard.shard_id}",
             )
+        if shard.shard_id in rebuilt:
+            old = list(_bounded_rows(predecessor / roster[shard.shard_id], 216))
+            correction_count = _compare_corrected_block(old, rows)
+            require(
+                correction_count == rebuilt[shard.shard_id], "Wrong P02 repair count"
+            )
+            verdict_changes += correction_count
+        else:
+            key = shard.shard_id
+            require(
+                original_manifest["files"][key]["sha256"]
+                == manifest["files"][key]["sha256"],
+                "P02 correction silently changed an unaffected source block",
+            )
+            copied += 1
         for i, value in enumerate(_check_route_metrics(rows)):
             totals[i] += value
         for contrast in paired_travel_contrasts(rows):
             require(
-                next(paired, None) == contrast,
+                next(paired_rows, None) == contrast,
                 "P02 paired comparison arithmetic changed",
             )
             paired_count += 1
@@ -257,8 +293,18 @@ def verify_planar_travel(repo: Path) -> dict[str, Any]:
             selected[shard.shard_id] = rows
 
     require(
-        next(paired, None) is None and paired_count == 17 * 128 * 10,
+        next(paired_rows, None) is None and paired_count == 17 * 128 * 10,
         "P02 paired comparison denominator changed",
+    )
+    require(
+        verdict_changes == change["verdict_only_changes"] == config["rejected_rows"]
+        and copied == change["byte_identical_archival_blocks"]
+        and all(
+            original_manifest["files"][key]["sha256"]
+            == manifest["files"][key]["sha256"]
+            for key in ("paired", "virtual_power")
+        ),
+        "P02 correction changed the recorded evidence-provenance scope",
     )
     power = read_object(root / "virtual_power.json")
     require(
@@ -294,6 +340,8 @@ def verify_planar_travel(repo: Path) -> dict[str, Any]:
         "force_endpoints_checked": totals[1],
         "unique_evaluating_goal_groups": totals[2],
         "fresh_replay_rows": repeated,
+        "corrected_terminal_verdicts": verdict_changes,
+        "authenticated_unchanged_archival_blocks": copied,
         "paired_contrasts_checked": paired_count,
         "qualified_for_resource_projection": not receipt[
             "resource_projection_identity_issues"

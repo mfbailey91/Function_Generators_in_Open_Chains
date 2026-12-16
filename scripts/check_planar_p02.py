@@ -10,7 +10,7 @@ from inequality_mechanisms.audits.planar_travel import verify_planar_travel
 
 if __name__ == "__main__":
     repo = Path(__file__).resolve().parents[1]
-    config = repo / "configs/planar_paths/p02_travel_replay_v1.json"
+    config = repo / "configs/planar_paths/p02_travel_replay_v2.json"
     cap = json.loads(config.read_bytes())["independent_readback_cpu_seconds"]
     if type(cap) is not int or not 0 < cap <= 300:
         raise ValueError("Invalid P02 independent readback CPU limit")

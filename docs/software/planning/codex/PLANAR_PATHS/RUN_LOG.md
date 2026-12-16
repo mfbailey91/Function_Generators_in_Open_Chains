@@ -180,3 +180,12 @@
   reused because the inherited rule accepts every finite comparison
   accepted by the stricter rule. P03 admission remains closed until
   the successor and final source checks pass.
+- The successor admission records the three affected blocks and the
+  predecessor manifest hash. It reuses all other authenticated block
+  bytes, checks that the reconstructed operands and paired contrasts
+  are identical, and applies the inherited predicate to the 36
+  verdicts. Its metered ceilings are 300 aggregate CPU seconds for
+  the derivation and 180 CPU seconds for independent readback.
+  Charging the initial run's observed 507.449 seconds, the complete
+  original readback allowance, and both successor caps still fits
+  inside the original 1,380-second stage allowance.
