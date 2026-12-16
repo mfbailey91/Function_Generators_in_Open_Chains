@@ -112,3 +112,19 @@
   the first sorted case's exact +Y map under both domains.
   [Readback](verification/p01_readback.json) ·
   [Spatial map](verification/p01_spatial_plus_y.png)
+
+## 2026-12-16 — P01 closeout and P02 entry
+
+- Ran the complete 2,466-test regression in ten partitions on P01
+  source `cec6cdbb`. All collected IDs are accounted for, with zero
+  skips. The initial run had four failures and two setup errors. The
+  lint gate needed writable cache directories. The historical V4.7
+  custody gate needed the same two archived raw receipts as P00. The
+  two V4.7 replay fixtures reached their inherited RSS limit in the
+  grouped process and passed at the same limit in a fresh process.
+  All six affected IDs passed targeted recovery.
+  [Regression reconciliation](verification/p01_regression.json)
+- P01 is internally complete. Its scientific evidence is committed at
+  `89abf2ab`. Frozen P05 has tree
+  `6a59175a6a566be1d2c47d53d1ff1dea2a39b00f` on both branches.
+  P02 is open for implementation. Its run root is still reserved.

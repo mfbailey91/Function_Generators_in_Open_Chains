@@ -2,7 +2,7 @@
   "schema_version": "planar.paths.progress.v1",
   "mission_id": "planar_load_paths_2r_p00_p05_2026_12_16",
   "mission_state": "active",
-  "current_stage": "P01",
+  "current_stage": "P02",
   "owner_review": "pending",
   "stages": {
     "P00": {
@@ -13,16 +13,18 @@
       "software_gate": "verification/regression_reconciliation.json"
     },
     "P01": {
-      "state": "scientific_evidence_verified_regression_pending",
+      "state": "internally_complete",
       "generated_evidence": [
         "results/planar_paths/planar_2r_v1/p01_static_controls_v1"
       ],
       "source_revision": "cec6cdbb8e42da297847769dc4985c6b037a81ca",
       "verification": "verification/p01_readback.json",
-      "manifest_sha256": "93b18d87ffc993010f0d58bef12271e4095aaf2343a74767d01d6ad6754aa4af"
+      "manifest_sha256": "93b18d87ffc993010f0d58bef12271e4095aaf2343a74767d01d6ad6754aa4af",
+      "evidence_revision": "89abf2ab",
+      "software_gate": "verification/p01_regression.json"
     },
     "P02": {
-      "state": "activated_pending_gate",
+      "state": "ready_for_implementation",
       "generated_evidence": []
     },
     "P03": {
@@ -39,7 +41,7 @@
     }
   },
   "scientific_runs_started": 1,
-  "next_ready_stage": "P01",
+  "next_ready_stage": "P02",
   "historical_audit_revision": "848fc6c8ece2a3daf854a05205622b42102c7f85",
   "protocol_sha256": "17deec184cc16863e41d1212d084b7d943dfba8ca2d4a18740bb957953850fd2",
   "remaining_run_admissions": {
