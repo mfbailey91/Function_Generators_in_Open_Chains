@@ -141,3 +141,20 @@ incumbents. Both now have dedicated regression tests and source
 corrections. Gates started on `d2b716e9` and `5f732fe7` were superseded.
 Restart acceptance on the resulting clean source revision. All five
 scientific run IDs remain reserved.
+
+Source candidate `bc0897023b3a6280ac805d73e5d88f18c6d61eae` passed all 16 maintained baseline
+behaviors and 355 focused tests. The full regression
+reconciled 2,743 unique cases with zero skips. The software
+receipt retains initial failures and isolated confirmations. Ruff,
+formatting, strict mypy and the V4.2B, V4.3A and V4.4 quality gates
+passed. Read-only P02, P04, streamed timing and historical P05
+readbacks checked all expected records. Both old P05 probes retained
+their expected censor status. All 36 predecessor locks held.
+
+Independent checks confirmed that the structural timing and omitted
+incumbent counterexamples are rejected. The separate timed-optimality
+counterexample remains open. Selected routes replay physically, but
+the calibration reader still relies on the solver for global timed
+optimality. No new scientific attempts or resource keys were verified,
+and all five reserved roots remain closed. The corrective review
+and machine-read verification receipts are in `corrective_02/`.
