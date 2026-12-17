@@ -391,11 +391,13 @@ def test_positive_duration_hold_cannot_cancel_its_copper_loss(
     )
 
     def remeasure():
-        row["loss"] = sum((step["loss"] for step in row["steps"]), 0.0)
+        loss = 0.0
         work = [0.0, 0.0, 0.0, 0.0]
         for step in row["steps"]:
+            loss += step["loss"]
             for i, part in enumerate(step["power_terms"]):
                 work[i] += part
+        row["loss"] = loss
         for field, value in zip(
             ("copper", "drag", "shaft_work", "external_work"), work, strict=True
         ):
