@@ -7,9 +7,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
-from inequality_mechanisms.experiments.planar_paths.study_run import Emit
-
 from inequality_mechanisms.experiments.planar_paths.acceptance import (
     Attempt,
     AttemptKey,
@@ -22,6 +19,8 @@ from inequality_mechanisms.experiments.planar_paths.calibration_resources import
     Scope,
     build_resource_workload,
 )
+from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
+from inequality_mechanisms.experiments.planar_paths.study_run import Emit
 
 
 @dataclass(frozen=True, slots=True)
