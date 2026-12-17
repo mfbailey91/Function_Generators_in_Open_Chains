@@ -92,3 +92,26 @@ all SHA-256 checks. Its untouched pytest reproducer exited 1 with
 the expected seven failures and two passes in 5.84 seconds.
 The v1 result tree and historical audit retained their pinned Git
 identities. P05A scientific runs remain reserved.
+
+## P05A.1 software closeout
+
+Final source `e11fcb3e8384a97a8b3fcdc0d7062b4c0816de43` passed 283 focused tests
+and the repository CI static checks. Ruff and formatting passed for 26
+changed Python files and strict mypy passed for 15 source modules.
+The full regression exercised 2,671 unique cases
+with zero skips. The single inherited V4.7 live custody failure is
+retained, with a passing isolated replay after verifying six SHA-256
+hashes. The three inherited V4.8 fixture setup errors followed
+a Git subprocess timeout. All three tests passed in a same-source
+rerun. Both raw outcomes are retained.
+
+The old P04 reader and streamed parity each verified 12 task blocks,
+432 fixed-feed and 144 timed attempts, including three and six
+unresolved optima. The original probe readers each exited 1 with a
+typed censor and zero rows. The unchanged v1 results and 36 predecessor
+locks verified. The isolated corrected preview passed desktop and
+mobile Chrome checks. All five scientific run IDs are reserved.
+Owner review is pending.
+
+[Corrective review packet](corrective_01/REVIEW.md) ·
+[Software gate](corrective_01/verification/software_gate.json)
