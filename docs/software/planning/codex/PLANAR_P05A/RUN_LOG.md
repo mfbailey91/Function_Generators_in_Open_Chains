@@ -115,3 +115,19 @@ Owner review is pending.
 
 [Corrective review packet](corrective_01/REVIEW.md) ·
 [Software gate](corrective_01/verification/software_gate.json)
+
+## P05A.2 baseline, 2026-12-17
+
+Owner authorized P05A.2 software work on draft PR #35. The five
+scientific IDs remain reserved. V4.7 C4 remains closed.
+
+The supplied checksum list verified all six payloads and the standalone
+plan matched the archive copy. The clean reviewed revision
+`834b416942548e330aafbf7609af8f9cd668e3fa` reproduced all eleven expected
+failure signatures and five passing controls with no errors or skips.
+`python -B check_p05a2_baseline.py` exited 0 after the expected pytest
+exit 1 (13.10 s). The first setup attempt exited 2 in collection because
+the inherited environment lacked threadpoolctl. Installed the pinned
+3.6.0 wheel into isolated scratch and repeated the original checker.
+Original test, review and expected JSON, environment and both logs are in
+`corrective_02/reproducer/`. Proceed with D1–D5 before the integrated gates.

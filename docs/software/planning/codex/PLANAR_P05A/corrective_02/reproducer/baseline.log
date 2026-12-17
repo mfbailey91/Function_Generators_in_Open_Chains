@@ -1,0 +1,86 @@
+/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python -B -m pytest -q -p no:cacheprovider --tb=short --junitxml=/var/folders/rf/kf7kh35n77d386z0v77w5d780000gn/T/p05a2-baseline-lzfps7vj/pytest.xml /private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py
+.FFFFFF.FF.F.F.F                                                         [100%]
+=================================== FAILURES ===================================
+______________ test_different_case_cannot_inherit_a_solved_graph _______________
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:104: in test_different_case_cannot_inherit_a_solved_graph
+    pytest.fail(
+E   Failed: Relabeled 30 results. AttemptKey(case_id='span_j1_145_j2_145', bank_id='neutral', task_id='neutral_000', arm_id='fourbar', domain_id='historical_b', objective='timed_loss') has 0.033847488013617644 versus native 0.04525356532599744. Nodes 51 versus 83.
+_____________ test_distinct_directed_edges_cannot_all_be_edge_zero _____________
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:119: in test_distinct_directed_edges_cannot_all_be_edge_zero
+    with pytest.raises(ValueError):
+E   Failed: DID NOT RAISE ValueError
+______________ test_moving_rows_cannot_claim_zero_measured_ticks _______________
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:134: in test_moving_rows_cannot_claim_zero_measured_ticks
+    pytest.fail(
+E   Failed: Zero horizon accepted for 12 moving results. Reduced rows unchanged = True
+________ test_score_must_agree_with_primary_measurement[travel-travel] _________
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:160: in test_score_must_agree_with_primary_measurement
+    assert got.value == pytest.approx(row[measurement])
+E   assert 1234.5 == 1.4700279586962504 ± 1.5e-06
+E     
+E     comparison failed
+E     Obtained: 1234.5
+E     Expected: 1.4700279586962504 ± 1.5e-06
+________ test_score_must_agree_with_primary_measurement[load-capacity] _________
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:160: in test_score_must_agree_with_primary_measurement
+    assert got.value == pytest.approx(row[measurement])
+E   assert 1234.5 == 3.213360791982162 ± 3.2e-06
+E     
+E     comparison failed
+E     Obtained: 1234.5
+E     Expected: 3.213360791982162 ± 3.2e-06
+_____________ test_fixed_feed_success_requires_valid_effort_bounds _____________
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:169: in test_fixed_feed_success_requires_valid_effort_bounds
+    with pytest.raises(ValueError):
+E   Failed: DID NOT RAISE ValueError
+________________ test_two_phase_calibration[contradictory_load] ________________
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:213: in test_two_phase_calibration
+    assert report["selected_setting"] is None and report["status"] != "pass", (
+E   AssertionError: ('pass', 2880, {'grid_n': 65, 'edge_samples': 32, 'timed_ticks': None})
+E   assert ({'grid_n': 65, 'edge_samples': 32, 'timed_ticks': None} is None)
+________________ test_two_phase_calibration[zero_moving_clock] _________________
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:213: in test_two_phase_calibration
+    assert report["selected_setting"] is None and report["status"] != "pass", (
+E   AssertionError: ('pass', 2880, {'grid_n': 65, 'edge_samples': 32, 'timed_ticks': None})
+E   assert ({'grid_n': 65, 'edge_samples': 32, 'timed_ticks': None} is None)
+________________ test_stationary_writer_and_checker_agree[0.5] _________________
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:246: in test_stationary_writer_and_checker_agree
+    _stationary(row, graph, observation, SimpleNamespace(config=cfg))
+src/inequality_mechanisms/experiments/planar_paths/p05a_operands.py:170: in _stationary
+    raise ValueError(
+E   ValueError: P05A stationary outcome disagrees with its static effort certificate
+_________________ test_sealed_verification_survives_git_clone __________________
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:279: in test_sealed_verification_survives_git_clone
+    recovery.verify_sealed_p05a(
+src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:1547: in verify_sealed_p05a
+    authenticated = _verify_shard_events(root, current)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:536: in _verify_shard_events
+    _verify_original_file(root, event)
+src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:462: in _verify_original_file
+    _require(
+src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:142: in _require
+    raise ProductionResumeError(message)
+E   inequality_mechanisms.audits.v4_production_guard.ProductionResumeError: P05A retained shard bytes changed or original inode differs
+______ test_rollback_cannot_reissue_a_charged_attempt[journal_and_ledger] ______
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:316: in test_rollback_cannot_reissue_a_charged_attempt
+    pytest.fail(
+E   Failed: Spent 0 us, meter lookups 0, issued attempt_0001, identical request = True
+=========================== short test summary info ============================
+FAILED ../../../../../../private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py::test_different_case_cannot_inherit_a_solved_graph
+FAILED ../../../../../../private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py::test_distinct_directed_edges_cannot_all_be_edge_zero
+FAILED ../../../../../../private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py::test_moving_rows_cannot_claim_zero_measured_ticks
+FAILED ../../../../../../private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py::test_score_must_agree_with_primary_measurement[travel-travel]
+FAILED ../../../../../../private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py::test_score_must_agree_with_primary_measurement[load-capacity]
+FAILED ../../../../../../private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py::test_fixed_feed_success_requires_valid_effort_bounds
+FAILED ../../../../../../private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py::test_two_phase_calibration[contradictory_load]
+FAILED ../../../../../../private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py::test_two_phase_calibration[zero_moving_clock]
+FAILED ../../../../../../private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py::test_stationary_writer_and_checker_agree[0.5]
+FAILED ../../../../../../private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py::test_sealed_verification_survives_git_clone
+FAILED ../../../../../../private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py::test_rollback_cannot_reissue_a_charged_attempt[journal_and_ledger]
+11 failed, 5 passed in 13.10s
+pytest exit 1
+BASELINE MATCH | 11 expected failures, 5 controls. Pre-fix only.
+real 13.53
+user 12.33
+sys 2.01
