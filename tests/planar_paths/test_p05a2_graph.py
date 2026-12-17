@@ -452,3 +452,133 @@ def test_all_native_moving_outcomes_require_positive_clock(
                 phase="generation",
                 resolve_graph=expected,
             )
+
+
+def test_timed_structural_reason_must_match_directed_hops(
+    graphs: NativeGraphs,
+) -> None:
+    key = AttemptKey(
+        CASE_095,
+        "neutral",
+        "neutral_000",
+        "identity_on_shared_q",
+        "historical_b",
+        "timed_loss",
+    )
+    protocol = graphs.protocol
+    config = deepcopy(protocol.config)
+    config["numerics"]["timed_ticks_ladder"] = [1, 16, 32]
+    short_protocol = replace(protocol, config=config)
+    short = run_calibration_probe(
+        REPO,
+        short_protocol,
+        key.case_id,
+        key.bank_id,
+        key.task_id,
+        grid_n=5,
+        edge_n=4,
+        ticks=1,
+        emit=lambda _: None,
+    )
+
+    def witness(observation: Mapping[str, Any]) -> dict[str, Any]:
+        return next(
+            row
+            for row in observation["timed_results"]
+            if row["arm_id"] == key.arm_id
+            and row["domain"] == key.domain_id
+            and row["policy"] == "with_waits"
+        )
+
+    def read(
+        observation: Mapping[str, Any],
+        row: Mapping[str, Any],
+        phase: str,
+        *,
+        resolve: ExpectedGraphCache,
+        protocol: PlanarProtocol,
+    ) -> Attempt:
+        status = (
+            "success" if row["status"] == "success" else "structural_resolution_failure"
+        )
+        attempt = Attempt(
+            key,
+            RefinementSetting(5, 4, row["ticks"]),
+            graphs.input_digests[key],
+            status,
+            True if status == "success" else None,
+            row["loss"],
+            reason=row["reachability"]["reason"],
+        )
+        raw = bound_raw_attempt(
+            attempt,
+            execution=execution_for_row(observation, row, key),
+            binding_sha256="1" * 64,
+            phase=phase,
+        )
+        return _read_attempt(
+            json.loads(canonical_bytes(raw)),
+            protocol=protocol,
+            bound_sha256="1" * 64,
+            phase=phase,
+            resolve_graph=resolve,
+        )
+
+    genuine = witness(graphs.reference)
+    limited = witness(short)
+    assert genuine["reachability"]["optimistic_minimum_hops"] == 3
+    assert limited["reachability"]["optimistic_minimum_hops"] == 3
+    assert genuine["ticks"] == 16 and limited["ticks"] == 1
+    native_graph = ExpectedGraphCache(REPO, protocol)
+    short_graph = ExpectedGraphCache(REPO, short_protocol)
+    for phase in ("generation", "independent_replay"):
+        neighbor = read(
+            graphs.reference, genuine, phase, resolve=native_graph, protocol=protocol
+        )
+        assert neighbor.status == "success" and neighbor.value is not None
+        actual_shortage = read(
+            short, limited, phase, resolve=short_graph, protocol=short_protocol
+        )
+        assert actual_shortage.status == "structural_resolution_failure"
+        for reason, reported_hops in (
+            ("structural_tick_shortage", 3),
+            ("structural_tick_shortage", 17),
+            ("structurally_disconnected", None),
+        ):
+            forged = deepcopy(genuine)
+            forged.update(
+                status="infeasible",
+                loss=None,
+                optimistic_loss=None,
+                attempted_relaxations=0,
+                steps=[],
+                q_vertices=[],
+                **dict.fromkeys(
+                    (
+                        "move_ticks",
+                        "wait_ticks",
+                        "move_time",
+                        "wait_time",
+                        "copper",
+                        "drag",
+                        "shaft_work",
+                        "external_work",
+                        "power_residual",
+                        "actuator_travel",
+                    )
+                ),
+            )
+            forged["reachability"].update(
+                reason=reason,
+                optimistic_minimum_hops=reported_hops,
+                certified_exact_horizon=False,
+                optimistic_exact_horizon=False,
+            )
+            with pytest.raises(ValueError, match=r"(structural|hop)"):
+                read(
+                    graphs.reference,
+                    forged,
+                    phase,
+                    resolve=native_graph,
+                    protocol=protocol,
+                )
