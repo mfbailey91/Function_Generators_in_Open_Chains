@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Mapping
+from collections.abc import Hashable, Iterable, Mapping
 from dataclasses import asdict, replace
 from typing import Any
 
@@ -23,16 +23,60 @@ from inequality_mechanisms.experiments.planar_paths.p05a_scores import (
     verify_primary_score,
     verify_timed_steps,
 )
-from inequality_mechanisms.experiments.planar_paths.protocol import (
-    HISTORICAL_DOMAIN_ID,
-    PlanarProtocol,
+from inequality_mechanisms.experiments.planar_paths.p05a_timing_proof import (
+    TimingVerifier,
 )
+from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
 from inequality_mechanisms.metrics.quasistatic_losses import LossStatus
-from inequality_mechanisms.search.timed_paths_streaming import directed_hop_bounds
 
-P05A_OBSERVATION_SCHEMA = "planar.paths.p05a.solver_observation.v3"
+P05A_OBSERVATION_SCHEMA = "planar.paths.p05a.solver_observation.v4"
 _TASK_FIELDS = ("q_start", "q_goal", "direction")
 _POLICIES = {"timed_loss": "with_waits", "timed_loss_no_wait": "no_waits"}
+_TIMED_ROUTE_FIELDS = (
+    "move_ticks",
+    "wait_ticks",
+    "move_time",
+    "wait_time",
+    "copper",
+    "drag",
+    "shaft_work",
+    "external_work",
+    "power_residual",
+    "actuator_travel",
+)
+
+
+def check_timing_pairs(
+    claims: Iterable[tuple[Hashable, Mapping[str, Any]]],
+) -> bool:
+    """Check feasible-policy inclusion, retaining missing pairs as incomplete."""
+    groups: dict[Hashable, dict[str, Mapping[str, Any]]] = {}
+    for slot, row in claims:
+        policy = row.get("policy")
+        if policy not in ("with_waits", "no_waits"):
+            raise ValueError("P05A timing pair contains an unknown policy")
+        pair = groups.setdefault(slot, {})
+        if policy in pair:
+            raise ValueError("P05A duplicate timing policy in one phase")
+        pair[policy] = row
+    for group in groups.values():
+        if len(group) == 2:
+            allowed, excluded = group["with_waits"], group["no_waits"]
+            if excluded.get("loss") is None:
+                continue
+            witness = _finite(excluded["loss"], "paired no-wait witness")
+            if allowed.get("status") == "infeasible":
+                raise ValueError(
+                    "P05A paired no-wait witness disproves wait-enabled failure"
+                )
+            if (
+                allowed.get("status") in ("success", "zero_motion")
+                and _finite(allowed.get("loss"), "paired wait-enabled score") > witness
+            ):
+                raise ValueError(
+                    "P05A wait-enabled optimum exceeds the paired no-wait witness"
+                )
+    return all(len(group) == 2 for group in groups.values())
 
 
 def canonical_bytes(value: Any) -> bytes:
@@ -209,8 +253,6 @@ def _timed_path(
         raise ValueError("P05A move and wait ticks do not sum to the measured horizon")
     vertex, elapsed, observed_waits = graph["start"], 0, 0
     q_by_vertex: dict[int, tuple[float, float]] = {vertex: points[0]}
-    losses = []
-    terms: list[tuple[float, float, float, float]] = []
     for step, q0, q1 in zip(steps, points[:-1], points[1:], strict=True):
         source = _count(step["source"], "step source")
         target = _count(step["target"], "step target")
@@ -242,17 +284,12 @@ def _timed_path(
             or q0 == q1
         ):
             raise ValueError("P05A invalid moving edge in timed witness")
-        loss = _finite(step["loss"], "step loss")
+        _finite(step["loss"], "step loss")
         components = step.get("power_terms")
         if not isinstance(components, (list, tuple)) or len(components) != 4:
             raise ValueError("P05A malformed timed power terms")
-        copper, drag = (_finite(v, "nonnegative loss term") for v in components[:2])
-        shaft, external = (
-            _finite(v, "signed work term", nonnegative=False) for v in components[2:]
-        )
-        _near(loss, copper + drag, "timed step loss")
-        _near(shaft - external, drag, "signed step work balance", nonnegative=False)
-        terms.append((copper, drag, shaft, external))
+        for index, value in enumerate(components):
+            _finite(value, "step power term", nonnegative=index < 2)
         for field, limits in (
             ("rate_upper", protocol.config["robot"]["loss_model_rate_box_each_axis"]),
             ("effort_upper", protocol.config["robot"]["effort_box_each_axis"]),
@@ -262,27 +299,12 @@ def _timed_path(
                 for v, cap in zip(_point(step[field]), limits, strict=True)
             ):
                 raise ValueError(f"P05A certified witness exceeds {field} limit")
-        losses.append(loss)
         vertex, elapsed = target, end
     if vertex != graph["goal"] or elapsed != ticks or observed_waits != waits:
         raise ValueError("P05A timed witness has inconsistent terminal counts")
-    _near(row["loss"], math.fsum(losses), "timed witness loss")
     tick_duration = _finite(row.get("tick_duration"), "physical tick duration")
     _near(row.get("move_time"), moves * tick_duration, "elapsed move time")
     _near(row.get("wait_time"), waits * tick_duration, "elapsed wait time")
-    if ticks:
-        for column, field in enumerate(
-            ("copper", "drag", "shaft_work", "external_work")
-        ):
-            _near(
-                row.get(field),
-                math.fsum(term[column] for term in terms),
-                f"aggregate {field}",
-                nonnegative=column < 2,
-            )
-        _near(
-            row.get("power_residual"), 0.0, "aggregate power balance", nonnegative=False
-        )
 
 
 def _timed_outcome(
@@ -292,6 +314,7 @@ def _timed_outcome(
     task: Mapping[str, Any],
     row: Mapping[str, Any],
     expected_graph: ExpectedGraph,
+    timing: TimingVerifier,
 ) -> Attempt:
     setting = attempt.setting
     assert setting.timed_ticks is not None and attempt.key.timed
@@ -319,18 +342,6 @@ def _timed_outcome(
         certified_reason = _stationary(
             row, graph, task, protocol, attempt.key, expected_graph
         )
-        fields = (
-            "move_ticks",
-            "wait_ticks",
-            "move_time",
-            "wait_time",
-            "copper",
-            "drag",
-            "shaft_work",
-            "external_work",
-            "power_residual",
-            "actuator_travel",
-        )
         if (
             _finite(row.get("duration"), "stationary duration") != 0.0
             or _finite(row.get("tick_duration"), "stationary tick duration") != 0.0
@@ -339,7 +350,7 @@ def _timed_outcome(
                 (_finite(row.get(name), f"stationary {name}", nonnegative=False) != 0)
                 if status == "zero_motion"
                 else row.get(name) is not None
-                for name in fields
+                for name in _TIMED_ROUTE_FIELDS
             )
             or (status != "zero_motion" and row["q_vertices"])
         ):
@@ -377,6 +388,24 @@ def _timed_outcome(
         * math.dist(task["q_goal"], task["q_start"])
         / (model["q_feed"] * setting.timed_ticks)
     )
+    topology = timing.topology(expected_graph, attempt.key, setting.timed_ticks)
+    reported_hops = reach.get("optimistic_minimum_hops")
+    if (
+        "optimistic_minimum_hops" not in reach
+        or (reported_hops is not None and type(reported_hops) is not int)
+        or reported_hops != topology.minimum_hops
+        or _count(reach.get("structurally_eligible_edges"), "eligible edges")
+        != topology.eligible_edges
+        or (
+            topology.structural_reason is not None
+            and (status != "infeasible" or reason != topology.structural_reason)
+        )
+        or (
+            reason in {"structurally_disconnected", "structural_tick_shortage"}
+            and reason != topology.structural_reason
+        )
+    ):
+        raise ValueError("P05A structural timing claim contradicts expected graph hops")
     duration = dt * setting.timed_ticks
     for name, expected, label in (
         ("duration", duration, "physical deadline"),
@@ -391,7 +420,7 @@ def _timed_outcome(
     elif (
         row.get("steps")
         or row.get("q_vertices")
-        or any(row.get(name) is not None for name in ("move_ticks", "wait_ticks"))
+        or any(row.get(name) is not None for name in _TIMED_ROUTE_FIELDS)
     ):
         raise ValueError("P05A timed solver returned a route without a certified loss")
 
@@ -404,36 +433,6 @@ def _timed_outcome(
         reduced, feasible, score = "success", True, value
     elif status == "infeasible" and value is None and bound is None:
         if reason in {"structural_tick_shortage", "structurally_disconnected"}:
-            arrays = expected_graph.arrays
-            edges = arrays["directed_edges"]
-            if attempt.key.domain_id == HISTORICAL_DOMAIN_ID:
-                edges = edges[arrays["b_edges"]]
-            node_count = len(arrays["q"])
-            goal = graph["goal"]
-            hops = int(
-                directed_hop_bounds(node_count, edges, graph["start"], goal).from_start[
-                    goal
-                ]
-            )
-            reported_hops = reach.get("optimistic_minimum_hops")
-            expected_reason = (
-                "structurally_disconnected"
-                if hops == node_count
-                else "structural_tick_shortage"
-                if hops > setting.timed_ticks
-                else None
-            )
-            if (
-                reason != expected_reason
-                or "optimistic_minimum_hops" not in reach
-                or (reported_hops is not None and type(reported_hops) is not int)
-                or reported_hops != (None if hops == node_count else hops)
-                or _count(reach.get("structurally_eligible_edges"), "eligible edges")
-                != 0
-            ):
-                raise ValueError(
-                    "P05A structural timing failure contradicts the expected graph"
-                )
             reduced, feasible, score = "structural_resolution_failure", None, None
         elif reason == "proven_constraint_failure":
             reduced, feasible, score = "infeasible", False, None
@@ -467,6 +466,22 @@ def _timed_outcome(
         raise ValueError(
             "P05A timing reachability flags contradict the witnessed outcome"
         )
+    if topology.structural_reason is None and status != "budget_exhausted":
+        proof = timing.prove(
+            expected_graph,
+            attempt.key,
+            horizon=setting.timed_ticks,
+            tick_duration=dt,
+            model=nominal_loss_model(protocol.config),
+        )
+        if not proof.complete:
+            raise ValueError(
+                f"P05A independent timing verification incomplete ({proof.reason})"
+            )
+        if value != proof.certified or bound != proof.optimistic:
+            raise ValueError(
+                "P05A timed status, witness or bound misses the independent optimum"
+            )
     return replace(
         attempt, status=reduced, feasible=feasible, value=score, reason=reason
     )
@@ -583,6 +598,7 @@ def validate_execution_operand(
     operand: Mapping[str, Any],
     *,
     expected_graph: ExpectedGraph,
+    timing: TimingVerifier | None = None,
 ) -> Attempt:
     """Derive the reduced outcome from measured, task-bound solver operands."""
     key, setting = attempt.key, attempt.setting
@@ -628,7 +644,15 @@ def validate_execution_operand(
     if row.get("arm_id") != key.arm_id or row.get("domain") != key.domain_id:
         raise ValueError("P05A solver operand has a foreign arm or domain")
     result = (
-        _timed_outcome(protocol, attempt, graph, task, row, expected_graph)
+        _timed_outcome(
+            protocol,
+            attempt,
+            graph,
+            task,
+            row,
+            expected_graph,
+            timing or TimingVerifier(),
+        )
         if key.timed
         else _primary_outcome(protocol, attempt, graph, task, row, expected_graph)
     )

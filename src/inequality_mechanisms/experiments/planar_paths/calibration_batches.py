@@ -26,10 +26,15 @@ from inequality_mechanisms.experiments.planar_paths.p05a_graph import (
 from inequality_mechanisms.experiments.planar_paths.p05a_operands import (
     P05A_OBSERVATION_SCHEMA,
     check_measured_clock,
+    check_timing_pairs,
     execution_operand,
     validate_execution_operand,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_protocol import P05A_STUDY_ID
+from inequality_mechanisms.experiments.planar_paths.p05a_timing_proof import (
+    TimingVerifier,
+    timing_proof_event,
+)
 from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
 from inequality_mechanisms.experiments.planar_paths.study_run import Emit
 
@@ -84,6 +89,12 @@ def evaluate_batch(
 ) -> Iterable[tuple[Mapping[str, Any], tuple[Attempt, ...]]]:
     """Stream complete per-task operands with their bound acceptance rows."""
     resolve_graph = ExpectedGraphCache(repo, protocol)
+    timing = TimingVerifier(
+        on_proof=lambda graph, key, horizon, proof: emit(
+            timing_proof_event(graph, key, horizon, proof)
+            | {"phase": "batch_validation"}
+        )
+    )
     for observation in iter_calibration_case(
         repo,
         protocol,
@@ -105,6 +116,7 @@ def evaluate_batch(
                     input_digests,
                     protocol=protocol,
                     resolve_graph=resolve_graph,
+                    timing=timing,
                 )
             ),
         )
@@ -117,8 +129,10 @@ def bind_batch_attempts(
     *,
     protocol: PlanarProtocol | None = None,
     resolve_graph: ResolveExpectedGraph | None = None,
+    timing: TimingVerifier | None = None,
 ) -> Iterable[Attempt]:
     """Bind actual route witnesses and keep uncertainty out of finite optima."""
+    timing = timing or TimingVerifier()
     primary_setting = RefinementSetting(batch.grid_n, batch.edge_samples)
     timed_setting = RefinementSetting(batch.grid_n, batch.edge_samples, batch.ticks)
     expected_resolution = {
@@ -149,6 +163,29 @@ def bind_batch_attempts(
             raise ValueError(
                 "P05A measured observation requires an independent expected graph"
             )
+        if current and batch.timed:
+            assert protocol is not None
+            scope = protocol.config["p04_losses"]["timed_sensitivity"]["scope"]
+            timing_scope = protocol.config["matrix"]["scopes"][scope]
+            timed = task_key[2] in timing_scope["task_ids_by_bank"].get(task_key[1], ())
+            matrix = protocol.config["matrix"]
+            expected_pairs = (
+                {
+                    (arm, domain)
+                    for arm in matrix["arm_ids"]
+                    for domain in matrix["domain_ids"]
+                }
+                if timed
+                else set()
+            )
+            timed_rows = observation["timed_results"]
+            claims = [((row["arm_id"], row["domain"]), row) for row in timed_rows]
+            if set(
+                slot for slot, _ in claims
+            ) != expected_pairs or not check_timing_pairs(claims):
+                raise ValueError(
+                    "P05A complete observation omitted a timing policy counterpart"
+                )
         if batch.primary:
             for row in observation["route_results"]:
                 objective = row["objective"]
@@ -180,7 +217,7 @@ def bind_batch_attempts(
                     value_kind="ideal_unbounded" if ideal else None,
                 )
                 yield _verified_attempt(
-                    protocol, current, attempt, observation, row, resolve_graph
+                    protocol, current, attempt, observation, row, resolve_graph, timing
                 )
         if batch.timed:
             for row in observation["timed_results"]:
@@ -216,7 +253,7 @@ def bind_batch_attempts(
                 )
 
                 yield _verified_attempt(
-                    protocol, current, attempt, observation, row, resolve_graph
+                    protocol, current, attempt, observation, row, resolve_graph, timing
                 )
 
 
@@ -240,6 +277,7 @@ def _verified_attempt(
     observation: Mapping[str, Any],
     row: Mapping[str, Any],
     resolve_graph: ResolveExpectedGraph | None,
+    timing: TimingVerifier,
 ) -> Attempt:
     if not current:
         return attempt
@@ -249,6 +287,7 @@ def _verified_attempt(
         attempt,
         execution_for_row(observation, row, attempt.key),
         expected_graph=resolve_graph(attempt.key, attempt.setting),
+        timing=timing,
     )
 
 

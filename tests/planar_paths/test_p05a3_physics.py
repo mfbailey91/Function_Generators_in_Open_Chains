@@ -8,7 +8,7 @@ from copy import deepcopy
 from dataclasses import replace
 
 import pytest
-from test_p05a2_graph import CASE_095, REPO
+from test_p05a2_graph import REPO
 from test_p05a2_graph import graphs as graphs
 
 from inequality_mechanisms.experiments.planar_paths.acceptance import (
@@ -32,7 +32,9 @@ from inequality_mechanisms.experiments.planar_paths.p05a_operands import (
     canonical_bytes,
     digest_operands,
 )
-from inequality_mechanisms.experiments.planar_paths.p05a_protocol import load_p05a_protocol
+from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
+    load_p05a_protocol,
+)
 
 _BINDING = "3" * 64
 
@@ -68,7 +70,10 @@ def _native_key(observation, row):
 
 def _round_trip(protocol, resolver, attempt, execution):
     row = bound_raw_attempt(
-        attempt, execution=execution, binding_sha256=_BINDING, phase="independent_replay"
+        attempt,
+        execution=execution,
+        binding_sha256=_BINDING,
+        phase="independent_replay",
     )
     return _read_attempt(
         json.loads(canonical_bytes(row)),
@@ -115,6 +120,14 @@ def test_application_work_round_trips_on_native_small_graph(
     independent = ExpectedGraphCache(REPO, small_protocol)
     for attempt in bound:
         row = recorded[attempt.key]
+        if (span, task, samples) == ("145", "application_000", 4) and (
+            attempt.key.arm_id,
+            attempt.key.domain_id,
+            attempt.key.objective,
+        ) == ("fourbar", "historical_b", "timed_loss"):
+            assert attempt.status == "certified_incumbent" and attempt.value is None
+            assert row["loss"] == pytest.approx(0.6580081502688258)
+            assert row["optimistic_loss"] == pytest.approx(0.567768462428502)
         execution = execution_for_row(observation, row, attempt.key)
         assert _round_trip(small_protocol, independent, attempt, execution) == attempt
         if row["status"] == "success":
@@ -123,18 +136,14 @@ def test_application_work_round_trips_on_native_small_graph(
             assert attempt.value is None
             if row["loss" if attempt.key.timed else "value"] is not None:
                 assert attempt.status == "certified_incumbent"
-    witnessed_steps = [
-        s for row in observation["timed_results"] for s in row["steps"]
-    ]
+    witnessed_steps = [s for row in observation["timed_results"] for s in row["steps"]]
     assert witnessed_steps
 
 
 @pytest.fixture(scope="module")
 def native_reference(graphs):
     observation = graphs.reference
-    bound = {
-        attempt.key: attempt for attempt in graphs.bind(observation)
-    }
+    bound = {attempt.key: attempt for attempt in graphs.bind(observation)}
     return graphs.protocol, observation, bound
 
 
@@ -172,8 +181,7 @@ def test_work_residual_is_recomputed_even_with_a_valid_digest(native_reference):
     row = next(
         item
         for item in observation["timed_results"]
-        if item["status"] == "success"
-        and abs(item["power_residual"]) < 1e-13
+        if item["status"] == "success" and abs(item["power_residual"]) < 1e-13
     )
     key = _native_key(observation, row)
     resolver = ExpectedGraphCache(REPO, protocol)
@@ -188,3 +196,27 @@ def test_work_residual_is_recomputed_even_with_a_valid_digest(native_reference):
     bad["witness_sha256"] = digest_operands(bad["witness"])
     with pytest.raises(ValueError, match="timed power_residual"):
         _round_trip(protocol, resolver, bound[key], bad)
+
+
+@pytest.mark.parametrize(
+    ("drag", "external", "difference", "balanced"),
+    [
+        (0.0, 0.0, 2e-9, True),
+        (0.0, 0.0, math.nextafter(2e-9, math.inf), False),
+        (0.25, -1.25, 2.95e-9, True),
+        (0.25, -1.25, 3.05e-9, False),
+    ],
+)
+def test_signed_work_uses_frozen_absolute_plus_relative_criterion(
+    drag, external, difference, balanced
+):
+    from inequality_mechanisms.experiments.planar_paths.p05a_scores import (
+        _verify_signed_step_balance,
+    )
+
+    shaft = (external + drag) + difference
+    if balanced:
+        _verify_signed_step_balance(drag, shaft, external)
+    else:
+        with pytest.raises(ValueError, match="signed step work balance"):
+            _verify_signed_step_balance(drag, shaft, external)

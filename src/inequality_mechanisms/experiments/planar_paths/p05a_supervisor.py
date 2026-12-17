@@ -12,10 +12,20 @@ from typing import Literal, Protocol
 
 
 @dataclass(frozen=True, slots=True)
+class SupervisorKey:
+    """One stable admission slot and its exact source-bound contract."""
+
+    admission_sha256: str
+    contract_sha256: str
+
+
+@dataclass(frozen=True, slots=True)
 class SupervisorEvent:
     """One canonical reservation, measured settlement, or terminal binding."""
 
-    kind: Literal["reserve", "settle", "seal", "link", "finalize"]
+    kind: Literal[
+        "reserve", "publication", "revalidate", "settle", "seal", "link", "finalize"
+    ]
     record: bytes
 
 
@@ -26,18 +36,21 @@ class RunSupervisor(Protocol):
     """Trusted history keyed by a checkout-independent admitted run digest.
 
     Stores must retain immutable events, report them in durable order and
-    provide atomic expected-history comparison. An unsuccessful append
+    provide atomic expected-history comparison. The first reservation must
+    also atomically claim the stable admission slot for its contract. A
+    conflicting contract or unmapped legacy history is unavailable, never
+    verified empty. An unsuccessful append
     must never reserve permission to start work. A successful append must
     survive process death before the caller's next local checkpoint.
     """
 
-    def history(self, run_identity: str) -> SupervisorHistory | None:
+    def history(self, key: SupervisorKey) -> SupervisorHistory | None:
         """Return a verified history, including verified empty, or unavailable."""
         ...
 
     def compare_and_append(
         self,
-        run_identity: str,
+        key: SupervisorKey,
         expected: SupervisorHistory,
         event: SupervisorEvent,
     ) -> bool:

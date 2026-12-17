@@ -42,6 +42,8 @@ from inequality_mechanisms.metrics.edge_force_bounds import (
 
 Indices = NDArray[np.int64]
 AxisPair = tuple[float, float]
+WORK_BALANCE_ATOL = 2e-9
+WORK_BALANCE_RTOL = 1e-9
 
 
 class LossStatus(IntEnum):
@@ -297,7 +299,10 @@ class LossConstraints:
             total = copper + drag_loss
             residual = shaft_work - (external_work + drag_loss)
             balanced = np.isclose(
-                shaft_work, external_work + drag_loss, atol=2e-9, rtol=1e-9
+                shaft_work,
+                external_work + drag_loss,
+                atol=WORK_BALANCE_ATOL,
+                rtol=WORK_BALANCE_RTOL,
             )
             finite = np.isfinite(total) & np.isfinite(residual)
             status[(status == LossStatus.CERTIFIED_FEASIBLE) & ~(balanced & finite)] = (

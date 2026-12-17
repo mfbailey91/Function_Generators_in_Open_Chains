@@ -169,3 +169,11 @@ exited 0 after pytest reproduced 11 failures and eight passing
 controls. The separate fixture check returned one failure and one
 pass. Raw logs and original inputs are in `corrective_03/reproducer/`.
 All five science IDs remain reserved.
+
+The corrected one-edge controls passed both policies and the full
+synthetic comparison. The independent timing proof matched all 24
+native schedules. Batch and phase readback now check policy consistency,
+exact-horizon costs and signed work. Recovery uses authoritative
+publication and settlement history and retains original publishers.
+Start the final software gates on the committed integrated candidate.
+Scientific work remains reserved.

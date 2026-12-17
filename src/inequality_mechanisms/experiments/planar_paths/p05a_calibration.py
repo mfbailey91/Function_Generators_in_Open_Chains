@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Hashable, Iterable, Iterator, Mapping
 from dataclasses import asdict
 from typing import Any
 
@@ -23,6 +23,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_operands import (
     canonical_bytes as canonical_bytes,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_operands import (
+    check_timing_pairs,
     digest_operands,
     validate_execution_operand,
 )
@@ -30,10 +31,15 @@ from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
     P05A_PROTOCOL_SHA256,
     P05A_STUDY_ID,
 )
+from inequality_mechanisms.experiments.planar_paths.p05a_timing_proof import (
+    TimingVerifier,
+    timing_proof_event,
+)
 from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
+from inequality_mechanisms.experiments.planar_paths.study_run import Emit
 
-P05A_REFINEMENT_SCHEMA = "planar.paths.p05a.refinement.v3"
-P05A_RAW_ATTEMPT_SCHEMA = "planar.paths.p05a.raw_attempt.v3"
+P05A_REFINEMENT_SCHEMA = "planar.paths.p05a.refinement.v4"
+P05A_RAW_ATTEMPT_SCHEMA = "planar.paths.p05a.raw_attempt.v4"
 _MEASURED_PHASES = frozenset({"generation", "independent_replay"})
 _BINDING_FIELDS = frozenset(
     {
@@ -124,6 +130,7 @@ def _read_attempt(
     bound_sha256: str,
     phase: str,
     resolve_graph: ResolveExpectedGraph,
+    timing: TimingVerifier | None = None,
 ) -> Attempt:
     if (
         set(row)
@@ -142,6 +149,7 @@ def _read_attempt(
         stated,
         row["execution"],
         expected_graph=resolve_graph(stated.key, stated.setting),
+        timing=timing,
     )
     if stated != observed:
         raise ValueError(
@@ -158,6 +166,7 @@ def reconcile_calibration(
     *,
     generation_graph: ResolveExpectedGraph,
     replay_graph: ResolveExpectedGraph,
+    emit_timing: Emit | None = None,
 ) -> dict[str, Any]:
     """Recompute all groups from raw attempts, independent of any asserted verdict.
 
@@ -174,15 +183,54 @@ def reconcile_calibration(
         rows: Iterable[Mapping[str, Any]],
         phase: str,
         resolve_graph: ResolveExpectedGraph,
-    ) -> dict[tuple[AttemptKey, RefinementSetting], tuple[Attempt, str]]:
+    ) -> tuple[dict[tuple[AttemptKey, RefinementSetting], tuple[Attempt, str]], bool]:
+        materialized = tuple(rows)
+        timing = TimingVerifier(
+            on_proof=(
+                lambda graph, key, horizon, proof: emit_timing(
+                    timing_proof_event(graph, key, horizon, proof) | {"phase": phase}
+                )
+            )
+            if emit_timing is not None
+            else None
+        )
+
+        def paired_claims() -> Iterator[tuple[Hashable, Mapping[str, Any]]]:
+            for raw in materialized:
+                if (
+                    raw.get("schema_version") != P05A_RAW_ATTEMPT_SCHEMA
+                    or raw.get("phase") != phase
+                    or raw.get("binding_sha256") != identity
+                ):
+                    raise ValueError(
+                        "P05A raw row has a legacy schema or foreign replay identity"
+                    )
+                key = AttemptKey(**raw["attempt"]["key"])
+                if key.timed:
+                    setting = RefinementSetting(**raw["attempt"]["setting"])
+                    execution = raw["execution"]
+                    slot = (
+                        key.case_id,
+                        key.bank_id,
+                        key.task_id,
+                        key.arm_id,
+                        key.domain_id,
+                        setting,
+                        execution["graph"]["sha256"],
+                    )
+                    yield slot, execution["witness"]
+
+        paired = check_timing_pairs(paired_claims())
         found = {}
-        for row in rows:
+
+        for row in materialized:
             attempt = _read_attempt(
                 row,
                 protocol=protocol,
                 bound_sha256=identity,
                 phase=phase,
                 resolve_graph=resolve_graph,
+                timing=timing,
             )
             key = (attempt.key, attempt.setting)
             if key in found:
@@ -190,10 +238,12 @@ def reconcile_calibration(
             if inputs.get(attempt.key) != attempt.input_sha256:
                 raise ValueError(f"P05A changed frozen {phase} operands")
             found[key] = attempt, digest_operands(row["execution"])
-        return found
+        return found, paired
 
-    original = index(generation, "generation", generation_graph)
-    replayed = index(independent_replay, "independent_replay", replay_graph)
+    original, generation_paired = index(generation, "generation", generation_graph)
+    replayed, replay_paired = index(
+        independent_replay, "independent_replay", replay_graph
+    )
     if original != replayed:
         raise ValueError(
             "P05A independent replay changed or omitted a calibration slot"
@@ -216,6 +266,9 @@ def reconcile_calibration(
         raise ValueError(
             "P05A deterministic setting differs from the frozen primary anchor"
         )
+    paired = generation_paired and replay_paired
+    if result["status"] == "pass" and not paired:
+        result["status"] = "incomplete_execution"
     complete = result["status"] == "pass" and selected in settings
     rows_digest = digest_operands(
         [
@@ -233,6 +286,7 @@ def reconcile_calibration(
     )
     return result | {
         "schema_version": P05A_REFINEMENT_SCHEMA,
+        "timing_policy_pairs_complete": paired,
         "binding": dict(binding),
         "binding_sha256": identity,
         "raw_scientific_rows_sha256": rows_digest,

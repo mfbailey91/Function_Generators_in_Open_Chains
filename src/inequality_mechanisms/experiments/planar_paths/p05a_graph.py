@@ -258,7 +258,15 @@ class ExpectedGraph:
             if not isinstance(path, Mapping):
                 raise ValueError("P05A primary graph witness is malformed")
             points = _sequence(path.get("q_vertices"), "vertices")
-            nodes = _sequence(path.get("nodes", path.get("path")), "node indices")
+            required, alias = (
+                ("path", "nodes") if key.objective == "loss" else ("nodes", "path")
+            )
+            if required not in path or alias in path:
+                raise ValueError(
+                    f"P05A {key.objective} witness requires the objective-specific "
+                    f"route field {required!r} without the {alias!r} alias"
+                )
+            nodes = _sequence(path[required], "node indices")
             edges = _sequence(path.get("edge_indices"), "edge indices")
             sources = nodes[:-1]
         if not nodes or len(nodes) != len(points) or len(edges) != len(nodes) - 1:

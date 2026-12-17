@@ -160,6 +160,12 @@ def _meter(request: recovery.AttemptRequest) -> recovery.MeterReceipt:
         200,
         10_000,
         hashlib.sha256(request.attempt_id.encode()).hexdigest(),
+        custody_event_count=request.custody_event_count
+        if isinstance(request, recovery.SettlementRequest)
+        else 0,
+        custody_sha256=request.custody_sha256
+        if isinstance(request, recovery.SettlementRequest)
+        else hashlib.sha256(b"[]\n").hexdigest(),
     )
 
 
@@ -486,7 +492,10 @@ def test_sigkill_charge_from_actual_wait4_receipt(
     attempt = recovery.AttemptRequest(**ledger["p05a"]["attempts"][0]["request"])
     charge = math.ceil(1_000_000 * (usage.ru_utime + usage.ru_stime))
     rss = usage.ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+    published = recovery._settlement_request(attempt, ledger["p05a"])
     reading = {
+        "custody_event_count": published.custody_event_count,
+        "custody_sha256": published.custody_sha256,
         "attempt": attempt.attempt_id,
         "binding": attempt.binding_sha256,
         "signal": status,
@@ -503,10 +512,14 @@ def test_sigkill_charge_from_actual_wait4_receipt(
         0,
         rss,
         hashlib.sha256(json.dumps(reading, sort_keys=True).encode()).hexdigest(),
+        custody_event_count=published.custody_event_count,
+        custody_sha256=published.custody_sha256,
     )
 
-    def actual_meter(request: recovery.AttemptRequest) -> recovery.MeterReceipt | None:
-        return receipt if request == attempt else None
+    def actual_meter(
+        request: recovery.SettlementRequest,
+    ) -> recovery.MeterReceipt | None:
+        return receipt if request == published else None
 
     with recovery.open_p05a_writer(
         repo,
@@ -840,6 +853,16 @@ def test_early_kill_and_journal_checkpoint_gaps_fail_closed(
 
     _child(act)
     before = _snapshot(root)
+    if window == "settlement":
+        with recovery.open_p05a_writer(
+            repo,
+            _RUN,
+            read_meter=_meter,
+            supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
+            expected_identity=identity,
+        ) as writer:
+            assert writer.spent_cpu_microseconds == 100
+        return
     with (
         pytest.raises(
             guard.ProductionResumeError,

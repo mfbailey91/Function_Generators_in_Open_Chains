@@ -42,6 +42,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_supervisor import RunSupervisor
 from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
+from inequality_mechanisms.experiments.planar_paths.study_run import Emit
 from inequality_mechanisms.experiments.v4.population_execution_identity import (
     execution_identity_issues,
 )
@@ -208,6 +209,7 @@ def verify_p05a_calibration(
     read_phase_proof: ReadPhaseProof | None = None,
     supervisor: RunSupervisor | None = None,
     expected_source_revision: str | None = None,
+    emit_timing: Emit | None = None,
 ) -> dict[str, Any]:
     """Recompute the full numerical receipt from both exact metered raw phases.
 
@@ -304,7 +306,7 @@ def verify_p05a_calibration(
                 require(
                     set(batch) == {"schema_version", "shard_id", "rows"}
                     and batch["schema_version"]
-                    == "planar.paths.p05a.calibration_batch.v3"
+                    == "planar.paths.p05a.calibration_batch.v4"
                     and batch["shard_id"] == shard_id
                     and isinstance(batch["rows"], list),
                     "P05A calibration batch has a stale or malformed identity",
@@ -339,6 +341,7 @@ def verify_p05a_calibration(
         rows("independent_replay"),
         generation_graph=ExpectedGraphCache(repo, protocol),
         replay_graph=ExpectedGraphCache(repo, protocol),
+        emit_timing=emit_timing,
     )
     require(
         read("refinement") == report,

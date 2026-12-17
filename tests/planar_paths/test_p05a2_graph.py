@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, replace
@@ -387,20 +386,53 @@ def test_positive_duration_hold_cannot_cancel_its_copper_loss(
         step["arrival_tick"] += 1
     row["steps"].insert(0, hold)
     row["q_vertices"] = q[[start, *(step["target"] for step in row["steps"])]].tolist()
-    row["status"] = "unresolved"
-    row["reachability"]["reason"] = "certified_incumbent"
-    row["optimistic_loss"] *= 0.5
-    row["loss"] = math.fsum(step["loss"] for step in row["steps"])
-    row["copper"] = math.fsum(step["power_terms"][0] for step in row["steps"])
-    incumbent = next(attempt for attempt in graphs.bind(changed) if attempt.key == key)
-    assert incumbent.status == "certified_incumbent"
-    assert incumbent.value is None
+    from inequality_mechanisms.experiments.planar_paths.p05a_scores import (
+        verify_timed_steps,
+    )
+
+    def remeasure():
+        row["loss"] = sum((step["loss"] for step in row["steps"]), 0.0)
+        work = [0.0, 0.0, 0.0, 0.0]
+        for step in row["steps"]:
+            for i, part in enumerate(step["power_terms"]):
+                work[i] += part
+        for field, value in zip(
+            ("copper", "drag", "shaft_work", "external_work"), work, strict=True
+        ):
+            row[field] = value
+        row["power_residual"] = (work[2] - work[3]) - work[1]
+
+    remeasure()
+    verify_timed_steps(graphs.protocol, trusted, key, row, row["tick_duration"])
+    row["optimistic_loss"] = row["loss"]
+    claimed = Attempt(
+        key,
+        RefinementSetting(5, 4, 16),
+        graphs.input_digests[key],
+        "success",
+        True,
+        row["loss"],
+        reason="certified_optimum",
+    )
+    raw = bound_raw_attempt(
+        claimed,
+        execution=execution_for_row(changed, row, key),
+        binding_sha256="e" * 64,
+        phase="independent_replay",
+    )
+    with pytest.raises(ValueError, match="misses the independent optimum"):
+        _read_attempt(
+            json.loads(canonical_bytes(raw)),
+            protocol=graphs.protocol,
+            bound_sha256="e" * 64,
+            phase="independent_replay",
+            resolve_graph=ExpectedGraphCache(REPO, graphs.protocol),
+        )
 
     hold["loss"] = hold["power_terms"][0] = 0.0
-    row["loss"] = math.fsum(step["loss"] for step in row["steps"])
-    row["copper"] = math.fsum(step["power_terms"][0] for step in row["steps"])
-    with pytest.raises(ValueError, match=r"timed.*(replay|measured arm)"):
-        graphs.bind(changed)
+    remeasure()
+    with pytest.raises(ValueError, match=r"timed step power terms"):
+        verify_timed_steps(graphs.protocol, trusted, key, row, row["tick_duration"])
 
 
 @pytest.mark.parametrize("certificate", ["absent", "null", "fabricated"])

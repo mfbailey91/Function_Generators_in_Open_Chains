@@ -20,6 +20,9 @@ from inequality_mechanisms.experiments.planar_paths.loss_study import (
 )
 from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
 from inequality_mechanisms.metrics.quasistatic_losses import (
+    WORK_BALANCE_ATOL,
+    WORK_BALANCE_RTOL,
+    LossEvaluation,
     prepare_loss_constraints,
 )
 from inequality_mechanisms.metrics.wrench_directions import DIRECTION_EPS
@@ -238,7 +241,7 @@ def timed_route_operands(
     key: AttemptKey,
     steps: Sequence[Mapping[str, Any]],
     tick_duration: float,
-) -> tuple[Any, float]:
+) -> tuple[LossEvaluation, float]:
     """Replay only the selected directed moves and positive-duration holds."""
     q = graph.arrays["q"]
     source = [step["source"] for step in steps]
@@ -266,6 +269,15 @@ def timed_route_operands(
     return evaluation, travel
 
 
+def _verify_signed_step_balance(drag: float, shaft: float, external: float) -> None:
+    # The model conditions on the signed reference E_external + E_drag.
+    # This physical test is separate from exact equality of recorded fields.
+    if not np.isclose(
+        shaft, external + drag, atol=WORK_BALANCE_ATOL, rtol=WORK_BALANCE_RTOL
+    ):
+        raise ValueError("P05A inconsistent signed step work balance")
+
+
 def verify_timed_steps(
     protocol: PlanarProtocol,
     graph: ExpectedGraph,
@@ -273,16 +285,18 @@ def verify_timed_steps(
     row: Mapping[str, Any],
     tick_duration: float,
 ) -> None:
+    """Replay the signed work and chronological binary64 route aggregates."""
     steps = row["steps"]
     evaluation, travel = timed_route_operands(
         protocol, graph, key, steps, tick_duration
     )
     _equal(row.get("actuator_travel"), travel, "timed actuator travel")
+    fields = ("copper", "drag", "shaft_work", "external_work")
+    sums = dict.fromkeys(fields, 0.0)
+    loss = 0.0
     for index, step in enumerate(steps):
-        components = [
-            float(getattr(evaluation, field)[index])
-            for field in ("copper", "drag", "shaft_work", "external_work")
-        ]
+        components = [float(getattr(evaluation, field)[index]) for field in fields]
+        _verify_signed_step_balance(*step["power_terms"][1:])
         _equal(step["power_terms"], components, "timed step power terms")
         _equal(
             step["rate_upper"],
@@ -294,7 +308,16 @@ def verify_timed_steps(
             evaluation.effort_upper[index].tolist(),
             "timed step effort bound",
         )
-        if not math.isclose(
-            step["loss"], float(evaluation.total[index]), rel_tol=1e-12
-        ):
-            raise ValueError("P05A timed step loss differs from the physical replay")
+        step_loss = float(evaluation.total[index])
+        _equal(step["loss"], step_loss, "timed step loss")
+        loss += step_loss
+        for field, value in zip(fields, components, strict=True):
+            sums[field] += value
+
+    # The forward search and the witness writer add each term in step order.
+    # The serialized residual uses the writer's two subtractions.
+    _equal(row.get("loss"), loss, "timed total loss")
+    for field, value in sums.items():
+        _equal(row.get(field), value, f"timed {field}")
+    residual = sums["shaft_work"] - sums["external_work"] - sums["drag"]
+    _equal(row.get("power_residual"), residual, "timed power_residual")

@@ -51,9 +51,15 @@ from inequality_mechanisms.experiments.planar_paths.p05a_supervisor import (
     RunSupervisor,
     SupervisorEvent,
     SupervisorHistory,
+    SupervisorKey,
 )
 
-_RECEIPT_SCHEMA = "planar.paths.package.p05a.v2"
+_LEGACY_RECEIPT_SCHEMA = "planar.paths.package.p05a.v2"
+_RECEIPT_SCHEMA = "planar.paths.package.p05a.v3"
+_CUSTODY_PROTOCOL = "planar.paths.p05a.publication.v1"
+# Keep the original namespace for discovery, including every v2 reservation.
+_SUPERVISOR_NAMESPACE = "planar.paths.p05a.supervisor.v2"
+_EMPTY_CUSTODY_SHA256 = hashlib.sha256(b"[]\n").hexdigest()
 _NEXT = Path(".v4_pending/resume.json.next")
 _STAGED_SHARD = Path(".v4_pending/shard.partial")
 _STAGED_MANIFEST = Path(".v4_pending/manifest.json.partial")
@@ -104,6 +110,14 @@ class AttemptRequest:
 
 
 @dataclass(frozen=True, slots=True)
+class SettlementRequest(AttemptRequest):
+    """Expected custody a meter must authenticate along with spending."""
+
+    custody_event_count: int = 0
+    custody_sha256: str = _EMPTY_CUSTODY_SHA256
+
+
+@dataclass(frozen=True, slots=True)
 class MeterReceipt:
     """Verified external meter output, with CPU rounded upward to microseconds."""
 
@@ -117,6 +131,8 @@ class MeterReceipt:
     rss_bytes: int
     journal_sha256: str
     revalidated_shards: tuple[tuple[str, str], ...] = ()
+    custody_event_count: int = 0
+    custody_sha256: str = _EMPTY_CUSTODY_SHA256
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,7 +148,7 @@ class RetainedVerification:
     inode: tuple[int, int]
 
 
-ReadMeter = Callable[[AttemptRequest], MeterReceipt | None]
+ReadMeter = Callable[[SettlementRequest], MeterReceipt | None]
 
 
 def _bytes(payload: object) -> bytes:
@@ -217,22 +233,34 @@ def _binding(payload: Mapping[str, Any]) -> str:
             "expected_shards",
         )
     }
-    contract["supervisor_protocol"] = "planar.paths.p05a.supervisor.v2"
+    contract["supervisor_protocol"] = _SUPERVISOR_NAMESPACE
     contract["limits"] = payload["p05a"]["limits"]
     contract["phase_caps"] = payload["p05a"]["phase_caps"]
     return hashlib.sha256(_bytes(contract)).hexdigest()
+
+
+def _supervisor_key(genesis: Mapping[str, Any]) -> SupervisorKey:
+    slot = {
+        "mission_id": genesis["mission_id"],
+        "registered_root": genesis["registered_root"],
+    }
+    return SupervisorKey(hashlib.sha256(_bytes(slot)).hexdigest(), _binding(genesis))
 
 
 def _journal_record(kind: str, record: Any) -> dict[str, Any]:
     return {"kind": kind, "record": record}
 
 
-def _journal_header(payload: Mapping[str, Any]) -> dict[str, Any]:
-    return _journal_record("run", {"binding_sha256": _binding(payload)})
+def _journal_header(
+    payload: Mapping[str, Any], run_binding: str | None = None
+) -> dict[str, Any]:
+    return _journal_record("run", {"binding_sha256": run_binding or _binding(payload)})
 
 
-def _create_attempt_journal(root: Path, payload: Mapping[str, Any]) -> None:
-    data = _bytes(_journal_header(payload))
+def _create_attempt_journal(
+    root: Path, payload: Mapping[str, Any], run_binding: str
+) -> None:
+    data = _bytes(_journal_header(payload, run_binding))
     _write_shard_payload(_create_file(root / _JOURNAL), data)
     _sync_dir(root)
 
@@ -248,12 +276,18 @@ def _append_attempt_event(root: Path, event: Mapping[str, Any]) -> None:
 class _JournalPosition:
     sha256: str
     reservations: int
+    tail_present: bool = False
 
 
-def _check_journal(root: Path, payload: Mapping[str, Any]) -> _JournalPosition:
+def _check_journal(
+    root: Path,
+    payload: Mapping[str, Any],
+    run_binding: str,
+    permitted_tail: Mapping[str, Any] | None = None,
+) -> _JournalPosition:
     """The local journal fences every ledger checkpoint inside the package."""
     try:
-        records = _journal_records(payload)
+        records = _journal_records(payload, run_binding)
     except (KeyError, TypeError, AttributeError) as exc:
         raise ProductionResumeError(
             "P05A durable attempt journal ledger is invalid"
@@ -264,20 +298,27 @@ def _check_journal(root: Path, payload: Mapping[str, Any]) -> _JournalPosition:
     _require_single_link(path)
     with path.open("rb") as stream:
         data = stream.read(MAX_PRODUCTION_METADATA_BYTES + 1)
+    prefix = b"".join(map(_bytes, records))
+    tail_present = permitted_tail is not None and data == prefix + _bytes(
+        permitted_tail
+    )
     _require(
-        len(data) <= MAX_PRODUCTION_METADATA_BYTES
-        and data == b"".join(map(_bytes, records)),
+        len(data) <= MAX_PRODUCTION_METADATA_BYTES and (data == prefix or tail_present),
         "P05A durable attempt journal disagrees with the ledger; spending is held",
     )
     reservations = sum(
         line.startswith(b'{"kind":"reserve",') for line in data.splitlines()
     )
-    return _JournalPosition(hashlib.sha256(data).hexdigest(), reservations)
+    return _JournalPosition(
+        hashlib.sha256(data).hexdigest(), reservations, tail_present
+    )
 
 
-def _journal_records(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
+def _journal_records(
+    payload: Mapping[str, Any], run_binding: str | None = None
+) -> list[dict[str, Any]]:
     state = payload["p05a"]
-    records = [_journal_header(payload)]
+    records = [_journal_header(payload, run_binding)]
     events: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in state["shard_events"]:
         events[row["record"]["attempt_id"]].append(row)
@@ -296,18 +337,25 @@ def _journal_records(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 
 def _local_supervisor_history(payload: Mapping[str, Any]) -> SupervisorHistory:
-    events: list[SupervisorEvent] = []
-    for entry in payload["p05a"]["attempts"]:
-        events.append(SupervisorEvent("reserve", _bytes(entry["request"])))
-        if entry["receipt"] is not None:
-            events.append(SupervisorEvent("settle", _bytes(entry["receipt"])))
+    modern = payload["p05a"].get("custody_protocol") == _CUSTODY_PROTOCOL
+    events = []
+    for entry in _journal_records(payload)[1:]:
+        kind = entry["kind"]
+        if kind == "reserve":
+            events.append(SupervisorEvent("reserve", _bytes(entry["record"])))
+        elif kind == "settle":
+            events.append(SupervisorEvent("settle", _bytes(entry["record"])))
+        elif modern and kind == "publication":
+            events.append(SupervisorEvent("publication", _bytes(entry["record"])))
+        elif modern and kind == "revalidate":
+            events.append(SupervisorEvent("revalidate", _bytes(entry["record"])))
     return tuple(events)
 
 
 def _authoritative_history(
-    supervisor: RunSupervisor, payload: Mapping[str, Any]
+    supervisor: RunSupervisor, key: SupervisorKey
 ) -> SupervisorHistory:
-    history = supervisor.history(_binding(payload))
+    history = supervisor.history(key)
     _require(
         history is not None,
         "P05A supervisor history is unavailable; spending is unknown",
@@ -318,27 +366,28 @@ def _authoritative_history(
 
 def _check_supervisor(
     supervisor: RunSupervisor,
+    key: SupervisorKey,
     payload: Mapping[str, Any],
     allowed_tail: SupervisorEvent | None = None,
 ) -> SupervisorHistory:
     expected = _local_supervisor_history(payload)
-    actual = _authoritative_history(supervisor, payload)
+    actual = _authoritative_history(supervisor, key)
     _require(
         actual == expected
         or (allowed_tail is not None and actual == (*expected, allowed_tail)),
-        "P05A supervisor history conflicts with local reservation, spending or seal",
+        "P05A supervisor history conflicts with local reservation, custody or spending",
     )
     return actual
 
 
 def _append_supervisor(
     supervisor: RunSupervisor,
-    payload: Mapping[str, Any],
+    key: SupervisorKey,
     expected: SupervisorHistory,
     event: SupervisorEvent,
 ) -> None:
     _require(
-        supervisor.compare_and_append(_binding(payload), expected, event),
+        supervisor.compare_and_append(key, expected, event),
         "P05A supervisor history changed or is unavailable; operation was held",
     )
 
@@ -358,10 +407,13 @@ class _SealingCheckpoint:
 
 
 def _check_seal_history(
-    supervisor: RunSupervisor, payload: Mapping[str, Any], intent: SupervisorEvent
+    supervisor: RunSupervisor,
+    key: SupervisorKey,
+    payload: Mapping[str, Any],
+    intent: SupervisorEvent,
 ) -> _SealingCheckpoint:
     expected = _local_supervisor_history(payload)
-    history = _authoritative_history(supervisor, payload)
+    history = _authoritative_history(supervisor, key)
     tail = history[len(expected) :]
     _require(
         history[: len(expected)] == expected
@@ -460,13 +512,38 @@ def _staged_revalidations(
     )
 
 
+def _settlement_request(
+    request: AttemptRequest, state: Mapping[str, Any]
+) -> SettlementRequest:
+    if state.get("custody_protocol") != _CUSTODY_PROTOCOL:
+        return SettlementRequest(**asdict(request))
+    events = [
+        event
+        for event in state["shard_events"]
+        if event["record"]["attempt_id"] == request.attempt_id
+    ]
+    return SettlementRequest(
+        **asdict(request),
+        custody_event_count=len(events),
+        custody_sha256=hashlib.sha256(_bytes(events)).hexdigest(),
+    )
+
+
+def _receipt_record(receipt: MeterReceipt, state: Mapping[str, Any]) -> dict[str, Any]:
+    record = asdict(receipt)
+    if state.get("custody_protocol") != _CUSTODY_PROTOCOL:
+        del record["custody_event_count"]
+        del record["custody_sha256"]
+    return record
+
+
 def _verified_charge(
     entry: Mapping[str, Any],
     read_meter: ReadMeter,
     limits: RecoveryLimits,
     state: Mapping[str, Any],
 ) -> MeterReceipt:
-    request = AttemptRequest(**entry["request"])
+    request = _settlement_request(AttemptRequest(**entry["request"]), state)
     receipt = read_meter(request)
     _require(
         receipt is not None, f"P05A attempt {request.attempt_id} spending is unknown"
@@ -500,9 +577,15 @@ def _verified_charge(
         == (expected if receipt.status == "completed" else ()),
         "P05A retry metering does not authenticate the exact regenerated bytes",
     )
+    _require(
+        type(receipt.custody_event_count) is int
+        and receipt.custody_event_count == request.custody_event_count
+        and receipt.custody_sha256 == request.custody_sha256,
+        "P05A meter settlement custody differs from authenticated publication history",
+    )
     if entry["receipt"] is not None:
         _require(
-            _bytes(entry["receipt"]) == _bytes(asdict(receipt)),
+            _bytes(entry["receipt"]) == _bytes(_receipt_record(receipt, state)),
             "P05A recorded meter receipt changed",
         )
     return receipt
@@ -604,13 +687,14 @@ def _verify_original_file(root: Path, original: Mapping[str, Any]) -> None:
 
 
 def _verify_shard_events(
-    root: Path, payload: Mapping[str, Any], *, sealed: bool = False
+    root: Path, payload: Mapping[str, Any], run_binding: str, *, sealed: bool = False
 ) -> tuple[RetainedVerification, ...]:
     """Reconcile durable original publishers and completed retry proof."""
     state = payload["p05a"]
     requests = _requests(state)
     receipts = _settled_receipts(state)
     original: dict[str, Mapping[str, Any]] = {}
+    modern = state.get("custody_protocol") == _CUSTODY_PROTOCOL
     seen_checks: set[tuple[str, str]] = set()
     for row in state["shard_events"]:
         item, kind = row["record"], row["kind"]
@@ -619,7 +703,17 @@ def _verify_shard_events(
         if kind == "publication":
             _require(
                 set(item)
-                == {"attempt_id", "shard_id", "path", "sha256", "inode", "size_bytes"}
+                == (
+                    {"attempt_id", "shard_id", "path", "sha256", "inode", "size_bytes"}
+                    | ({"binding_sha256", "phase"} if modern else set())
+                )
+                and (
+                    not modern
+                    or item["binding_sha256"] == run_binding
+                    and item["phase"] == request.phase
+                )
+                and isinstance(item["sha256"], str)
+                and _SHA256.fullmatch(item["sha256"])
                 and isinstance(item["inode"], list)
                 and len(item["inode"]) == 2
                 and all(type(value) is int and value >= 0 for value in item["inode"])
@@ -652,7 +746,7 @@ def _verify_shard_events(
             and publisher is not None
             and request.kind == "retry"
             and request.phase == publisher.phase == item["phase"]
-            and _binding(payload) == item["binding_sha256"]
+            and run_binding == item["binding_sha256"]
             and stored["attempt_id"] == publisher.attempt_id
             and stored["inode"] == item["inode"]
             and stored["sha256"] == item["sha256"]
@@ -737,7 +831,10 @@ class RecoveryWriter:
         limits: RecoveryLimits,
         read_meter: ReadMeter,
         supervisor: RunSupervisor,
+        supervisor_key: SupervisorKey,
     ) -> None:
+        self._supervisor_key = supervisor_key
+        self._run_binding = supervisor_key.contract_sha256
         self._root, self._fd, self._payload = root, fd, payload
         self._limits, self._read_meter = limits, read_meter
         self._supervisor = supervisor
@@ -848,10 +945,14 @@ class RecoveryWriter:
         self._assert_locked_root()
         _require(not self._state["terminal"], "P05A terminal attempt cannot run")
         _require(self._active() is None, "P05A attempt has unsettled spending")
-        journal = _check_journal(self._root, self._payload)
-        history = _check_supervisor(self._supervisor, self._payload)
-        _check_accounting(self._payload, self._limits, self._read_meter)
-        _verify_shard_events(self._root, self._payload)
+        journal = _check_journal(self._root, self._payload, self._run_binding)
+        history = _check_supervisor(
+            self._supervisor, self._supervisor_key, self._payload
+        )
+        _check_accounting(
+            self._payload, self._limits, self._read_meter, self._run_binding
+        )
+        _verify_shard_events(self._root, self._payload, self._run_binding)
         _require(
             phase in {"generation", "independent_replay"},
             "P05A attempt phase is invalid",
@@ -880,7 +981,7 @@ class RecoveryWriter:
         request = AttemptRequest(
             attempt_id,
             _request_binding(
-                _binding(self._payload), attempt_id, cpu_cap_microseconds, phase, kind
+                self._run_binding, attempt_id, cpu_cap_microseconds, phase, kind
             ),
             cpu_cap_microseconds,
             phase,
@@ -895,7 +996,7 @@ class RecoveryWriter:
         record = asdict(request)
         _append_supervisor(
             self._supervisor,
-            self._payload,
+            self._supervisor_key,
             history,
             SupervisorEvent("reserve", _bytes(record)),
         )
@@ -906,7 +1007,12 @@ class RecoveryWriter:
 
     def revalidate_retained(self, shard_id: str, regenerated: bytes) -> None:
         """Check separately regenerated bytes without replacing the retained file."""
-        _check_supervisor(self._supervisor, self._payload)
+        self._assert_locked_root()
+        _check_journal(self._root, self._payload, self._run_binding)
+        history = _check_supervisor(
+            self._supervisor, self._supervisor_key, self._payload
+        )
+        _verify_shard_events(self._root, self._payload, self._run_binding)
         active = self._active()
         _require(
             active is not None, "P05A revalidation needs a metered same phase retry"
@@ -941,19 +1047,30 @@ class RecoveryWriter:
         )
         record = {
             "attempt_id": request.attempt_id,
-            "binding_sha256": _binding(self._payload),
+            "binding_sha256": self._run_binding,
             "phase": request.phase,
             "shard_id": shard_id,
             "sha256": digest,
             "publisher_attempt_id": publisher.attempt_id,
             "inode": original["inode"],
         }
+        _append_supervisor(
+            self._supervisor,
+            self._supervisor_key,
+            history,
+            SupervisorEvent("revalidate", _bytes(record)),
+        )
         self._state["shard_events"].append(self._append("revalidate", record))
         self._checkpoint()
 
     def publish(self, shard_id: str, data: bytes) -> None:
         """Record an in-flight file, sync its exact bytes, and publish once."""
-        _check_supervisor(self._supervisor, self._payload)
+        self._assert_locked_root()
+        _check_journal(self._root, self._payload, self._run_binding)
+        history = _check_supervisor(
+            self._supervisor, self._supervisor_key, self._payload
+        )
+        _verify_shard_events(self._root, self._payload, self._run_binding)
         active = self._active()
         _require(active is not None, "P05A shard needs an active metered attempt")
         assert active is not None
@@ -999,12 +1116,20 @@ class RecoveryWriter:
         digest = sha256_file(temp, max_bytes=MAX_PRODUCTION_SHARD_BYTES)
         record = {
             "attempt_id": request.attempt_id,
+            "binding_sha256": self._run_binding,
+            "phase": request.phase,
             "shard_id": shard_id,
             "path": paths[shard_id],
             "sha256": digest,
             "inode": self._state["pending_inode"],
             "size_bytes": len(data),
         }
+        _append_supervisor(
+            self._supervisor,
+            self._supervisor_key,
+            history,
+            SupervisorEvent("publication", _bytes(record)),
+        )
         self._state["shard_events"].append(self._append("publication", record))
         self._state["pending_sha256"] = digest
         self._checkpoint()
@@ -1023,13 +1148,21 @@ class RecoveryWriter:
         active = self._active()
         _require(active is not None, "P05A has no active attempt to settle")
         assert active is not None
-        _check_journal(self._root, self._payload)
+        _check_journal(self._root, self._payload, self._run_binding)
+        _check_supervisor(self._supervisor, self._supervisor_key, self._payload)
+        _verify_shard_events(self._root, self._payload, self._run_binding)
+        _require(
+            self._payload["pending_shard"] is None,
+            "P05A cannot settle while a shard publication is pending",
+        )
         receipt = _verified_charge(active, self._read_meter, self._limits, self._state)
         self._record_receipt(active, receipt)
         self._checkpoint()
         return receipt
 
-    def _record_receipt(self, entry: dict[str, Any], receipt: MeterReceipt) -> None:
+    def _record_receipt(
+        self, entry: dict[str, Any], receipt: MeterReceipt, *, journaled: bool = False
+    ) -> None:
         _require(
             all(
                 prior["receipt"] is None
@@ -1046,17 +1179,21 @@ class RecoveryWriter:
             <= self._state["phase_caps"][bucket],
             "P05A settled phase CPU exceeds the registered partition",
         )
-        event = SupervisorEvent("settle", _bytes(asdict(receipt)))
-        history = _check_supervisor(self._supervisor, self._payload, event)
+        record = _receipt_record(receipt, self._state)
+        event = SupervisorEvent("settle", _bytes(record))
+        history = _check_supervisor(
+            self._supervisor, self._supervisor_key, self._payload, event
+        )
         if not history or history[-1] != event:
-            _append_supervisor(self._supervisor, self._payload, history, event)
-        self._append("settle", asdict(receipt))
+            _append_supervisor(self._supervisor, self._supervisor_key, history, event)
+        if not journaled:
+            self._append("settle", record)
         self._state["spent_cpu_microseconds"] += receipt.cpu_microseconds
         for name in _PEAK_FIELDS:
             self._state["peak_metered"][name] = max(
                 self._state["peak_metered"][name], getattr(receipt, name)
             )
-        entry["receipt"] = asdict(receipt)
+        entry["receipt"] = record
         if receipt.status == "censored":
             self._state["terminal"] = {"status": "censored", "reason": "metered censor"}
 
@@ -1070,14 +1207,18 @@ class RecoveryWriter:
         _require(
             self._payload["pending_shard"] is None, "P05A cannot seal pending writes"
         )
-        journal = _check_journal(self._root, self._payload)
-        _check_accounting(self._payload, self._limits, self._read_meter)
-        _verify_shard_events(self._root, self._payload)
+        journal = _check_journal(self._root, self._payload, self._run_binding)
+        _check_accounting(
+            self._payload, self._limits, self._read_meter, self._run_binding
+        )
+        _verify_shard_events(self._root, self._payload, self._run_binding)
         candidate = _local_seal_event(self._root, self._payload, journal)
         if candidate is None:
-            _check_supervisor(self._supervisor, self._payload)
+            _check_supervisor(self._supervisor, self._supervisor_key, self._payload)
         else:
-            checkpoint = _check_seal_history(self._supervisor, self._payload, candidate)
+            checkpoint = _check_seal_history(
+                self._supervisor, self._supervisor_key, self._payload, candidate
+            )
             _require(
                 not checkpoint.finalized, "P05A supervisor seal is already finalized"
             )
@@ -1116,7 +1257,7 @@ class RecoveryWriter:
             self._payload,
             terminal,
             sha256_file(self._root / _LEDGER),
-            _check_journal(self._root, self._payload).sha256,
+            _check_journal(self._root, self._payload, self._run_binding).sha256,
             self.missing_shards,
         )
         data = _bytes(manifest)
@@ -1124,19 +1265,21 @@ class RecoveryWriter:
             len(data) <= MAX_PRODUCTION_METADATA_BYTES, "P05A manifest is too large"
         )
         intent = _seal_event(data)
-        checkpoint = _check_seal_history(self._supervisor, self._payload, intent)
+        checkpoint = _check_seal_history(
+            self._supervisor, self._supervisor_key, self._payload, intent
+        )
         self._budget_growth(
             retained=len(data), temporary=len(data) if checkpoint.inode is None else 0
         )
         history = checkpoint.history
         _require(not checkpoint.finalized, "P05A supervisor seal is already finalized")
         if not checkpoint.authorized:
-            _append_supervisor(self._supervisor, self._payload, history, intent)
+            _append_supervisor(self._supervisor, self._supervisor_key, history, intent)
             history = (*history, intent)
         if checkpoint.inode is None:
             _write_manifest_draft(draft, data)
             event = _seal_link(intent, _inode(draft))
-            _append_supervisor(self._supervisor, self._payload, history, event)
+            _append_supervisor(self._supervisor, self._supervisor_key, history, event)
             history = (*history, event)
         else:
             _check_manifest_draft(self._root, intent, checkpoint.inode)
@@ -1145,7 +1288,7 @@ class RecoveryWriter:
         _sync_dir(draft.parent)
         _append_supervisor(
             self._supervisor,
-            self._payload,
+            self._supervisor_key,
             history,
             SupervisorEvent("finalize", intent.record),
         )
@@ -1159,7 +1302,11 @@ def _final_payload(
     missing: tuple[str, ...],
 ) -> dict[str, Any]:
     return dict(payload) | {
-        "schema_version": _RECEIPT_SCHEMA,
+        "schema_version": (
+            _RECEIPT_SCHEMA
+            if payload["p05a"].get("custody_protocol") == _CUSTODY_PROTOCOL
+            else _LEGACY_RECEIPT_SCHEMA
+        ),
         "package_status": terminal["status"],
         "status": terminal["status"],
         "reason": terminal["reason"],
@@ -1205,8 +1352,14 @@ def _admitted_recovery_limits(
         and hashlib.sha256(raw_config).hexdigest() == config.sha256,
         "P05A recovery config differs from its admitted digest",
     )
-    configuration = json.loads(raw_config)
+
+    def unique_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        values = dict(pairs)
+        _require(len(pairs) == len(values), "duplicate field in P05A recovery config")
+        return values
+
     try:
+        configuration = json.loads(raw_config, object_pairs_hook=unique_keys)
         limits = RecoveryLimits(**configuration["recovery_limits"])
         seconds = {
             phase: configuration["allowance"][key]
@@ -1222,7 +1375,7 @@ def _admitted_recovery_limits(
             "P05A aggregate CPU exceeds the registered phase allowances",
         )
         return limits, phase_caps
-    except (TypeError, KeyError) as exc:
+    except (TypeError, KeyError, ValueError) as exc:
         raise ProductionResumeError("P05A recovery limits were not registered") from exc
 
 
@@ -1247,6 +1400,7 @@ def _new_payload(
         "completed_shards": [],
         "pending_shard": None,
         "p05a": {
+            "custody_protocol": _CUSTODY_PROTOCOL,
             "limits": asdict(limits),
             "phase_caps": phase_caps,
             "attempts": [],
@@ -1264,27 +1418,34 @@ def _new_payload(
 
 
 def _check_accounting(
-    payload: dict[str, Any], limits: RecoveryLimits, read_meter: ReadMeter
+    payload: dict[str, Any],
+    limits: RecoveryLimits,
+    read_meter: ReadMeter,
+    run_binding: str,
 ) -> tuple[dict[str, Any], MeterReceipt] | None:
     state = payload["p05a"]
     _require(
         isinstance(state, dict)
         and set(state)
-        == {
-            "limits",
-            "phase_caps",
-            "attempts",
-            "shard_events",
-            "seal_requested",
-            "spent_cpu_microseconds",
-            "peak_metered",
-            "shard_attempts",
-            "pending_sha256",
-            "pending_inode",
-            "pending_published",
-            "terminal",
-        }
-        and state["limits"] == asdict(limits)
+        == (
+            {
+                "limits",
+                "phase_caps",
+                "attempts",
+                "shard_events",
+                "seal_requested",
+                "spent_cpu_microseconds",
+                "peak_metered",
+                "shard_attempts",
+                "pending_sha256",
+                "pending_inode",
+                "pending_published",
+                "terminal",
+            }
+            | ({"custody_protocol"} if "custody_protocol" in state else set())
+        )
+        and _bytes(state["limits"]) == _bytes(asdict(limits))
+        and state.get("custody_protocol", _CUSTODY_PROTOCOL) == _CUSTODY_PROTOCOL
         and isinstance(state["phase_caps"], dict)
         and set(state["phase_caps"]) == set(_PHASE_FIELDS)
         and all(type(cap) is int and cap > 0 for cap in state["phase_caps"].values())
@@ -1309,7 +1470,6 @@ def _check_accounting(
         ),
         "P05A terminal intent is invalid",
     )
-    nonce = _binding(payload)
     spending = 0
     peaks = dict.fromkeys(_PEAK_FIELDS, 0)
     active = None
@@ -1342,7 +1502,7 @@ def _check_accounting(
             and 0 < request.cpu_cap_microseconds <= limits.cpu_microseconds - spending
             and request.binding_sha256
             == _request_binding(
-                nonce,
+                run_binding,
                 request.attempt_id,
                 request.cpu_cap_microseconds,
                 request.phase,
@@ -1510,6 +1670,88 @@ def _restore(
     _finish_pending(payload)
 
 
+def _check_admitted_contract(
+    payload: Any, genesis: Mapping[str, Any], *, legacy_readback: bool = False
+) -> None:
+    fields = set(genesis) - {"completed_shards", "pending_shard", "p05a"}
+    _require(
+        isinstance(payload, dict)
+        and set(payload) == set(genesis)
+        and all(_bytes(payload[key]) == _bytes(genesis[key]) for key in fields)
+        and isinstance(payload["p05a"], dict)
+        and _bytes(payload["p05a"].get("limits")) == _bytes(genesis["p05a"]["limits"])
+        and _bytes(payload["p05a"].get("phase_caps"))
+        == _bytes(genesis["p05a"]["phase_caps"])
+        and (
+            "custody_protocol" not in payload["p05a"]
+            if legacy_readback
+            else payload["p05a"].get("custody_protocol") == _CUSTODY_PROTOCOL
+        ),
+        "P05A recovery ledger differs from the typed registered contract",
+    )
+
+
+def _exact_custody_tail(
+    history: SupervisorHistory, payload: Mapping[str, Any]
+) -> dict[str, Any] | None:
+    prefix = _local_supervisor_history(payload)
+    if history[: len(prefix)] != prefix or len(history) != len(prefix) + 1:
+        return None
+    tail = history[-1]
+    if tail.kind not in {"publication", "revalidate", "settle"}:
+        return None
+    try:
+        record = json.loads(tail.record)
+        _require(
+            isinstance(record, dict) and _bytes(record) == tail.record,
+            "P05A authenticated custody checkpoint is not canonical",
+        )
+        request = payload["p05a"]["attempts"][-1]
+        _require(
+            request["receipt"] is None
+            and request["request"]["attempt_id"] == record.get("attempt_id"),
+            "P05A authenticated custody checkpoint has no matching active attempt",
+        )
+    except (IndexError, TypeError, ValueError) as exc:
+        raise ProductionResumeError(
+            "P05A authenticated custody checkpoint is invalid"
+        ) from exc
+    return _journal_record(tail.kind, record)
+
+
+def _project_publication_tail(
+    root: Path, payload: dict[str, Any], event: dict[str, Any], run_binding: str
+) -> None:
+    """Project one external publication or retry proof before changing the package."""
+    state = payload["p05a"]
+    record = event["record"]
+    if event["kind"] == "publication":
+        pending = payload["pending_shard"]
+        temp = root / _STAGED_SHARD
+        _require(
+            pending is not None
+            and pending["shard_id"] == record.get("shard_id")
+            and pending["path"] == record.get("path")
+            and state["pending_sha256"] is None
+            and state["pending_inode"] is not None
+            and record.get("inode") == state["pending_inode"]
+            and (not (root / pending["path"]).exists())
+            and temp.is_file()
+            and _inode(temp) == record["inode"]
+            and sha256_file(temp, max_bytes=MAX_PRODUCTION_SHARD_BYTES)
+            == record.get("sha256"),
+            "P05A authenticated publication is missing its exact staged bytes",
+        )
+        state["pending_sha256"] = record["sha256"]
+    try:
+        state["shard_events"].append(event)
+        _verify_shard_events(root, payload, run_binding)
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ProductionResumeError(
+            "P05A authenticated publication or retry proof is invalid"
+        ) from exc
+
+
 @contextmanager
 def open_p05a_writer(
     repo: Path,
@@ -1533,7 +1775,11 @@ def open_p05a_writer(
         raise ProductionResumeError("P05A run is reserved")
     limits, phase_caps = _admitted_recovery_limits(repo, admission.config)
     expected = dict(admission.expected_shards)
-    root = repo / admission.registered_root
+    registry = load_mission_registry(repo, mission_path=P05A_MISSION_REL)
+    _assert_mission_branch(repo, registry)
+    root = _resolve_registered_destination(
+        repo, registry, registered_root=admission.registered_root, destination=None
+    )
     _assert_no_symlink_components(repo, root, label="P05A writer root")
     if expected_identity is None:
         plan = preflight_p05a_fresh(repo, run_id)
@@ -1546,21 +1792,56 @@ def open_p05a_writer(
             limits,
             phase_caps,
         )
-        _check_supervisor(supervisor, payload)
+        supervisor_key = _supervisor_key(payload)
+        run_binding = supervisor_key.contract_sha256
+        _check_supervisor(supervisor, supervisor_key, payload)
         _ensure_dirs(repo, root.parent)
         root.mkdir(mode=0o700)
         _sync_dir(root.parent)
         with _locked(root) as fd:
-            _check_supervisor(supervisor, payload)
+            _check_supervisor(supervisor, supervisor_key, payload)
             (root / _NEXT.parent).mkdir(mode=0o700)
             _sync_dir(root)
-            writer = RecoveryWriter(root, fd, payload, limits, read_meter, supervisor)
-            writer._budget_growth(retained=len(_bytes(_journal_header(payload))))
-            _create_attempt_journal(root, payload)
+            writer = RecoveryWriter(
+                root, fd, payload, limits, read_meter, supervisor, supervisor_key
+            )
+            writer._budget_growth(
+                retained=len(_bytes(_journal_header(payload, run_binding)))
+            )
+            _create_attempt_journal(root, payload, run_binding)
             writer._checkpoint(fresh=True)
             yield writer
         return
 
+    inputs = verify_p05a_admitted_inputs(repo, admission)
+    _validate_production_identity(expected_identity)
+    _require(
+        (
+            inputs.config_digest,
+            inputs.bank_digest,
+            inputs.task_digest,
+            inputs.campaign_id,
+        )
+        == (
+            expected_identity.config_digest,
+            expected_identity.bank_digest,
+            expected_identity.task_digest,
+            expected_identity.campaign_id,
+        )
+        and _git(repo, "rev-parse", "HEAD").strip()
+        == expected_identity.source_revision,
+        "P05A source revision or input identity differs from admission",
+    )
+    genesis = _new_payload(
+        admission.registered_root,
+        registry.mission_id,
+        expected_identity,
+        expected,
+        limits,
+        phase_caps,
+    )
+    supervisor_key = _supervisor_key(genesis)
+    run_binding = supervisor_key.contract_sha256
     with _locked(root) as fd:
         if (root / _MANIFEST).exists() or (root / _MANIFEST).is_symlink():
             raise ProductionResumeError("a finalized P05A package may never be resumed")
@@ -1569,17 +1850,10 @@ def open_p05a_writer(
         _require(ledger.is_file(), "P05A resume requires the durable initial ledger")
         _require_single_link(ledger)
         payload = _duplicate_safe_json(ledger)
-        _require(
-            isinstance(payload, dict)
-            and payload.get("schema_version") == P05A_RESUME_SCHEMA,
-            "P05A resume ledger schema mismatch",
-        )
-        _require(
-            isinstance(payload.get("p05a"), dict)
-            and payload["p05a"].get("phase_caps") == phase_caps,
-            "P05A resume phase allowances differ from the admission",
-        )
-        journal = _check_journal(root, payload)
+        _check_admitted_contract(payload, genesis)
+        history = _authoritative_history(supervisor, supervisor_key)
+        exact_tail = _exact_custody_tail(history, payload)
+        journal = _check_journal(root, payload, run_binding, exact_tail)
         recovery, temp_digest = _check_pending(root, payload, expected)
         plan_resume = preflight_p05a_resume(
             repo,
@@ -1594,23 +1868,33 @@ def open_p05a_writer(
             or payload["p05a"].get("terminal") is not None,
             "P05A has an orphaned terminal draft",
         )
-        pending_charge = _check_accounting(payload, limits, read_meter)
-        _verify_shard_events(root, payload)
+        recovery_custody = exact_tail is not None and exact_tail["kind"] != "settle"
+        if recovery_custody:
+            assert exact_tail is not None
+            _project_publication_tail(root, payload, exact_tail, run_binding)
+        pending_charge = _check_accounting(payload, limits, read_meter, run_binding)
+        _verify_shard_events(root, payload, run_binding)
         allowed_tail = (
-            SupervisorEvent("settle", _bytes(asdict(pending_charge[1])))
+            SupervisorEvent(
+                "settle", _bytes(_receipt_record(pending_charge[1], payload["p05a"]))
+            )
             if pending_charge is not None
             else _local_seal_event(root, payload, journal)
         )
         staged_inode = None
         if allowed_tail is not None and allowed_tail.kind == "seal":
-            checkpoint = _check_seal_history(supervisor, payload, allowed_tail)
+            checkpoint = _check_seal_history(
+                supervisor, supervisor_key, payload, allowed_tail
+            )
             _require(
                 not checkpoint.finalized, "P05A supervisor seal is already finalized"
             )
             staged_inode = checkpoint.inode
             history = checkpoint.history
         else:
-            history = _check_supervisor(supervisor, payload, allowed_tail)
+            history = _check_supervisor(
+                supervisor, supervisor_key, payload, allowed_tail
+            )
         draft = root / _STAGED_MANIFEST
         if draft.exists() or staged_inode is not None:
             _require(
@@ -1623,17 +1907,23 @@ def open_p05a_writer(
             )
             assert allowed_tail is not None
             _check_manifest_draft(root, allowed_tail, staged_inode)
-        writer = RecoveryWriter(root, fd, payload, limits, read_meter, supervisor)
-        if pending_charge is not None and history == _local_supervisor_history(payload):
-            assert allowed_tail is not None
-            _append_supervisor(supervisor, payload, history, allowed_tail)
+        writer = RecoveryWriter(
+            root, fd, payload, limits, read_meter, supervisor, supervisor_key
+        )
+        if recovery_custody:
+            assert exact_tail is not None
+            if not journal.tail_present:
+                writer._append(exact_tail["kind"], exact_tail["record"])
+            writer._checkpoint()
         _restore(
             writer,
             recovered=bool(plan_resume.recovered_shards),
             retain_terminal_draft=staged_inode is not None,
         )
         if pending_charge is not None:
-            writer._record_receipt(*pending_charge)
+            writer._record_receipt(
+                *pending_charge, journaled=journal.tail_present and not recovery_custody
+            )
         writer._checkpoint()
         yield writer
 
@@ -1725,7 +2015,7 @@ def _sealed_rows(
 @dataclass(frozen=True, slots=True)
 class _VerifiedSeal:
     package: SealedPackage
-    payload: Mapping[str, Any]
+    supervisor_key: SupervisorKey
     checkpoint: _SealingCheckpoint
 
 
@@ -1780,13 +2070,6 @@ def _verify_seal(
     root = _resolve_registered_destination(
         repo, registry, registered_root=admission.registered_root, destination=None
     )
-    manifest, ledger = root / _MANIFEST, root / _LEDGER
-    for member in (manifest, ledger):
-        _assert_no_symlink_components(root, member, label="P05A sealed metadata")
-        _require(member.is_file(), f"P05A sealed metadata is absent: {member.name}")
-    _require_single_link(ledger)
-    current = _duplicate_safe_json(ledger)
-    final = _duplicate_safe_json(manifest)
     assert admission.config is not None
     config, phase_caps = _admitted_recovery_limits(repo, admission.config)
     expected = dict(admission.expected_shards)
@@ -1798,22 +2081,28 @@ def _verify_seal(
         config,
         phase_caps,
     )
+    supervisor_key = _supervisor_key(genesis)
+    run_binding = supervisor_key.contract_sha256
+    manifest, ledger = root / _MANIFEST, root / _LEDGER
+    for member in (manifest, ledger):
+        _assert_no_symlink_components(root, member, label="P05A sealed metadata")
+        _require(member.is_file(), f"P05A sealed metadata is absent: {member.name}")
+    _require_single_link(ledger)
+    current = _duplicate_safe_json(ledger)
+    final = _duplicate_safe_json(manifest)
     _require(
-        isinstance(current, dict)
-        and set(current) == set(genesis)
-        and all(
-            current[key] == genesis[key]
-            for key in genesis
-            if key not in {"p05a", "completed_shards"}
-        )
-        and isinstance(current["p05a"], dict),
-        "P05A sealed ledger differs from the exact admission",
+        isinstance(final, dict)
+        and final.get("schema_version") in {_RECEIPT_SCHEMA, _LEGACY_RECEIPT_SCHEMA},
+        "P05A sealed receipt version is invalid",
     )
+    legacy_readback = final["schema_version"] == _LEGACY_RECEIPT_SCHEMA
     _require(
-        current["p05a"].get("phase_caps") == phase_caps,
-        "P05A sealed phase allowances differ from the exact admission",
+        not legacy_readback or locked_cleanup_fd is None,
+        "P05A legacy publication history is available only for sealed readback",
     )
-    journal_digest = _check_journal(root, current).sha256
+    _check_admitted_contract(current, genesis, legacy_readback=legacy_readback)
+    _require(current["pending_shard"] is None, "P05A sealed ledger has a pending shard")
+    journal_digest = _check_journal(root, current, run_binding).sha256
     rows = _sealed_rows(root, current["completed_shards"], expected)
     missing = tuple(sorted(set(expected) - {row.shard_id for row in rows}))
     terminal = current["p05a"].get("terminal")
@@ -1829,15 +2118,17 @@ def _verify_seal(
     assert isinstance(terminal, dict)
     ledger_digest = sha256_file(ledger, max_bytes=MAX_PRODUCTION_METADATA_BYTES)
     _require(
-        final
-        == _final_payload(current, terminal, ledger_digest, journal_digest, missing),
+        _bytes(final)
+        == _bytes(
+            _final_payload(current, terminal, ledger_digest, journal_digest, missing)
+        ),
         "P05A manifest differs from its verified ledger and shard roster",
     )
+    authenticated = _verify_shard_events(root, current, run_binding, sealed=True)
     _require(
-        _check_accounting(current, config, read_meter) is None,
+        _check_accounting(current, config, read_meter, run_binding) is None,
         "P05A sealed package carries unknown spending",
     )
-    authenticated = _verify_shard_events(root, current, sealed=True)
     _require(
         terminal["status"] != "completed" or not _missing_verifications(current),
         "P05A sealed retained shard requires completed same-phase retry verification",
@@ -1857,7 +2148,7 @@ def _verify_seal(
     }
     manifest_digest = sha256_file(manifest, max_bytes=MAX_PRODUCTION_METADATA_BYTES)
     intent = SupervisorEvent("seal", _bytes({"manifest_sha256": manifest_digest}))
-    checkpoint = _check_seal_history(supervisor, current, intent)
+    checkpoint = _check_seal_history(supervisor, supervisor_key, current, intent)
     interrupted_link = _STAGED_MANIFEST.as_posix() in files
     if locked_cleanup_fd is None:
         _require(
@@ -1930,7 +2221,7 @@ def _verify_seal(
         ),
     )
 
-    return _VerifiedSeal(package, current, checkpoint)
+    return _VerifiedSeal(package, supervisor_key, checkpoint)
 
 
 def verify_sealed_p05a(
@@ -2001,7 +2292,7 @@ def finish_interrupted_p05a_seal(
         _require_single_link(root / _MANIFEST)
         _append_supervisor(
             supervisor,
-            verified.payload,
+            verified.supervisor_key,
             verified.checkpoint.history,
             SupervisorEvent(
                 "finalize",
