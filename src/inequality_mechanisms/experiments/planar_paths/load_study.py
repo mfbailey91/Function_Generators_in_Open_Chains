@@ -267,8 +267,10 @@ def graph_from_arrays(
     arrays: Arrays,
     arm_index: int,
     scenario: str,
+    *,
+    sampled_direction_policy: bool = False,
 ) -> DemandGraph:
-    """Build the common admitted graph at one metered direction and arm."""
+    """Build the graph, applying the direction threshold only to sampled labels."""
     nodes = arrays["node_valid"]
     edges = np.ones(len(arrays["directed_edges"]), dtype=np.bool_)
     if scenario == HISTORICAL_DOMAIN_ID:
@@ -305,6 +307,7 @@ def graph_from_arrays(
         ),
         node_lower=[_float(value) for value in arrays["node_lower"][arm_index]],
         node_upper=[_float(value) for value in arrays["node_upper"][arm_index]],
+        sampled_direction_policy=sampled_direction_policy,
     )
 
 

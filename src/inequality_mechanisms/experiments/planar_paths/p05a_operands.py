@@ -82,8 +82,19 @@ def _count(value: Any, label: str, *, minimum: int = 0) -> int:
     return value
 
 
-def _near(actual: Any, expected: float, label: str) -> None:
-    if not math.isclose(_finite(actual, label), expected, rel_tol=1e-12, abs_tol=1e-12):
+def _near(
+    actual: Any,
+    expected: float,
+    label: str,
+    *,
+    nonnegative: bool = True,
+) -> None:
+    if not math.isclose(
+        _finite(actual, label, nonnegative=nonnegative),
+        expected,
+        rel_tol=1e-12,
+        abs_tol=1e-12,
+    ):
         raise ValueError(f"P05A inconsistent {label}")
 
 
@@ -119,7 +130,7 @@ def _stationary(
     graph: Mapping[str, Any],
     task: Mapping[str, Any],
     protocol: PlanarProtocol,
-) -> None:
+) -> str:
     point = row.get("stationary_point")
     model = protocol.config["p04_losses"]
     robot = protocol.config["robot"]
@@ -144,6 +155,17 @@ def _stationary(
         if status in {"certified_feasible", "zero_motion"}
         else "unresolved"
     )
+    if not point["in_domain"]:
+        reason = "stationary_endpoint_outside_domain"
+    elif expected == "infeasible":
+        reason = "proven_stationary_effort_failure"
+    elif expected == "zero_motion":
+        reason = "certified_stationary"
+    else:
+        reason = "unresolved_stationary_effort"
+    returned_reason = row.get("reason") or (row.get("reachability") or {}).get("reason")
+    if returned_reason != reason:
+        raise ValueError("P05A stationary reason contradicts the physical certificate")
     if row.get("status") != expected:
         raise ValueError(
             "P05A stationary outcome disagrees with its static effort certificate"
@@ -155,6 +177,8 @@ def _stationary(
             for v, lim in zip(upper, point["effort_limits"], strict=True)
         ):
             raise ValueError("P05A stationary effort exceeds its certified limits")
+
+    return reason
 
 
 def check_measured_clock(row: Mapping[str, Any], ticks: int) -> None:
@@ -187,6 +211,7 @@ def _timed_path(
     vertex, elapsed, observed_waits = graph["start"], 0, 0
     q_by_vertex: dict[int, tuple[float, float]] = {vertex: points[0]}
     losses = []
+    terms: list[tuple[float, float, float, float]] = []
     for step, q0, q1 in zip(steps, points[:-1], points[1:], strict=True):
         source = _count(step["source"], "step source")
         target = _count(step["target"], "step target")
@@ -214,12 +239,16 @@ def _timed_path(
         ):
             raise ValueError("P05A invalid moving edge in timed witness")
         loss = _finite(step["loss"], "step loss")
-        copper, drag, *_ = step["power_terms"]
-        _near(
-            loss,
-            _finite(copper, "copper loss") + _finite(drag, "drag loss"),
-            "signed work and loss witness",
+        components = step.get("power_terms")
+        if not isinstance(components, (list, tuple)) or len(components) != 4:
+            raise ValueError("P05A malformed timed power terms")
+        copper, drag = (_finite(v, "nonnegative loss term") for v in components[:2])
+        shaft, external = (
+            _finite(v, "signed work term", nonnegative=False) for v in components[2:]
         )
+        _near(loss, copper + drag, "timed step loss")
+        _near(shaft - external, drag, "signed step work balance", nonnegative=False)
+        terms.append((copper, drag, shaft, external))
         for field, limits in (
             ("rate_upper", protocol.config["robot"]["loss_model_rate_box_each_axis"]),
             ("effort_upper", protocol.config["robot"]["effort_box_each_axis"]),
@@ -234,6 +263,22 @@ def _timed_path(
     if vertex != graph["goal"] or elapsed != ticks or observed_waits != waits:
         raise ValueError("P05A timed witness has inconsistent terminal counts")
     _near(row["loss"], math.fsum(losses), "timed witness loss")
+    tick_duration = _finite(row.get("tick_duration"), "physical tick duration")
+    _near(row.get("move_time"), moves * tick_duration, "elapsed move time")
+    _near(row.get("wait_time"), waits * tick_duration, "elapsed wait time")
+    if ticks:
+        for column, field in enumerate(
+            ("copper", "drag", "shaft_work", "external_work")
+        ):
+            _near(
+                row.get(field),
+                math.fsum(term[column] for term in terms),
+                f"aggregate {field}",
+                nonnegative=column < 2,
+            )
+        _near(
+            row.get("power_residual"), 0.0, "aggregate power balance", nonnegative=False
+        )
 
 
 def _timed_outcome(
@@ -263,30 +308,31 @@ def _timed_outcome(
         raise ValueError("P05A optimistic bound exceeds the certified timing loss")
     stationary = task["q_start"] == task["q_goal"]
     if stationary:
-        _stationary(row, graph, task, protocol)
+        certified_reason = _stationary(row, graph, task, protocol)
         if _count(row.get("ticks"), "measured horizon") != 0:
             raise ValueError("P05A stationary result has a nonzero measured horizon")
         _near(row.get("duration"), 0.0, "stationary duration")
         _near(row.get("tick_duration"), 0.0, "stationary tick duration")
+        if reach.get("certified_exact_horizon") is not (
+            status == "zero_motion"
+        ) or reach.get("optimistic_exact_horizon") is not (status != "infeasible"):
+            raise ValueError(
+                "P05A stationary reachability contradicts the physical certificate"
+            )
         if status == "zero_motion":
             if reason != "certified_stationary" or value != 0 or bound != 0:
                 raise ValueError("P05A inconsistent stationary status, reason or loss")
             _timed_path(row, graph, task, protocol, attempt.key, 0)
             return replace(
-                attempt, status=status, feasible=True, value=0.0, reason=reason
+                attempt, status="zero_motion", feasible=True, value=0.0, reason=reason
             )
-        expected = (
-            {"stationary_endpoint_outside_domain", "proven_stationary_effort_failure"}
-            if status == "infeasible"
-            else {"unresolved_stationary_effort"}
-        )
-        if value is not None or bound is not None or reason not in expected:
+        if value is not None or bound is not None or reason != certified_reason:
             raise ValueError(
                 "P05A stationary failure supplied a contradictory reason or loss"
             )
         return replace(
             attempt,
-            status=status,
+            status="infeasible" if status == "infeasible" else "unresolved",
             feasible=False if status == "infeasible" else None,
             value=None,
             reason=reason,
@@ -401,6 +447,10 @@ def _primary_outcome(
     reason = row.get("reason")
     if status in {"success", "zero_motion"}:
         feasible = True
+        if objective == "loss":
+            if value is None:
+                raise ValueError("P05A fixed-feed success lacks a certified objective")
+            _near(row.get("optimistic_loss"), value, "fixed-feed certified optimum")
         if reason in {
             "certified_incumbent",
             "unresolved_optimum",

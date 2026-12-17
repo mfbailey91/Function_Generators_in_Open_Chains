@@ -53,6 +53,7 @@ from inequality_mechanisms.metrics.edge_force_bounds import (
     EdgeBoundStatus,
     EdgeEffortBounds,
 )
+from inequality_mechanisms.metrics.wrench_directions import DIRECTION_EPS
 from inequality_mechanisms.search.widest import (
     RouteResult,
     solve_load_travel,
@@ -383,6 +384,8 @@ def _sampled_path_operands(
     result: RouteResult,
     index_order: np.ndarray[Any, Any],
     sorted_keys: np.ndarray[Any, Any],
+    *,
+    sampled_direction_policy: bool = False,
 ) -> dict[str, Any]:
     if not result.path:
         return {"route_witness": None, "endpoint_limit": None}
@@ -406,6 +409,12 @@ def _sampled_path_operands(
         for field in ("node_nominal", "node_lower", "node_upper")
     }
     endpoint_hi = related["node_upper"]
+    raw_endpoint = related["node_nominal"]
+    effective_endpoint = (
+        0.0
+        if sampled_direction_policy and raw_endpoint <= DIRECTION_EPS
+        else raw_endpoint
+    )
     return {
         "route_witness": {
             "nodes": nodes,
@@ -414,8 +423,19 @@ def _sampled_path_operands(
             "interpolation": "mounted_q_output_linear",
         },
         "endpoint_limit": {
-            "sampled_endpoint_demand": related["node_nominal"],
-            "sampled_endpoint_limited": result.demand == related["node_nominal"],
+            "sampled_endpoint_demand": raw_endpoint,
+            **(
+                {
+                    "effective_sampled_endpoint_demand": effective_endpoint,
+                    "raw_sampled_route_demand": max(
+                        raw_endpoint,
+                        float(np.max(arrays["nominal"][arm, edge_ids], initial=0.0)),
+                    ),
+                }
+                if sampled_direction_policy
+                else {}
+            ),
+            "sampled_endpoint_limited": result.demand == effective_endpoint,
             "endpoint_demand_lower": related["node_lower"],
             "endpoint_demand_upper": endpoint_hi
             if math.isfinite(endpoint_hi)
@@ -444,6 +464,7 @@ def _evaluate_arrays(
     primary: bool = True,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     arm_ids = tuple(arms)
+    sampled_direction_policy = config.get("study_id") == P05A_STUDY_ID
     start, goal = map(int, arrays["endpoints"])
     travel_load: list[dict[str, Any]] = []
     certificate_counts = []
@@ -456,7 +477,12 @@ def _evaluate_arrays(
                 sorted_keys = keys[index_order]
             for i, name in enumerate(arm_ids):
                 for domain in _DOMAINS:
-                    graph = graph_from_arrays(arrays, i, domain)
+                    graph = graph_from_arrays(
+                        arrays,
+                        i,
+                        domain,
+                        sampled_direction_policy=sampled_direction_policy,
+                    )
                     travel = threshold_route(graph, start, goal)
                     peak = solve_load_travel(graph, start, goal)
                     oracle = threshold_oracle(graph, start, goal)
@@ -512,6 +538,7 @@ def _evaluate_arrays(
                                     result,
                                     index_order,
                                     sorted_keys,
+                                    sampled_direction_policy=sampled_direction_policy,
                                 )
                             )
                     codes = arrays["edge_bound_status"][i]

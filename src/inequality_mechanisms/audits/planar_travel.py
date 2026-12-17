@@ -5,7 +5,7 @@ from __future__ import annotations
 import gzip
 import math
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from itertools import product
 from pathlib import Path
 from typing import Any
@@ -34,6 +34,7 @@ from inequality_mechanisms.experiments.v4.integrated_application import TrialKey
 from inequality_mechanisms.experiments.v4.integrated_transport import (
     integrated_task_shards,
 )
+from inequality_mechanisms.metrics.path_force import bounded_arc_fraction
 from inequality_mechanisms.metrics.wrench_directions import DIRECTION_EPS
 
 
@@ -162,7 +163,58 @@ def _check_route_metrics(
     return geometry_checks, endpoint_checks, len(goals)
 
 
-def verify_planar_travel(repo: Path) -> dict[str, Any]:
+def _p05a_operands(
+    metrics: Mapping[str, Any], loads: Sequence[float]
+) -> tuple[int, int, int, float]:
+    """Independently check sampled point labels and bound retained arc ratios."""
+    for endpoint in ("start", "goal"):
+        state = metrics[endpoint]
+        raw = max(abs(value) for value in state["signed_effort"])
+        projected = raw / math.hypot(*state["direction"])
+        effective = 0.0 if projected <= DIRECTION_EPS else projected
+        label = state["capacity"]
+        coherent = (
+            label["status"] == "unbounded_ideal_direction" and label["value"] is None
+            if effective == 0.0
+            else label["status"] == "finite"
+            and label["value"] is not None
+            and math.isclose(label["value"], 1.0 / effective, rel_tol=1e-12)
+        )
+        require(
+            math.isclose(state["peak_effort"], raw, rel_tol=1e-12)
+            and math.isclose(state["effective_demand"], effective, rel_tol=1e-12)
+            and coherent,
+            "P05A terminal label differs from its directional operand",
+        )
+    fractions = metrics["arc_fractions_below_load"]
+    require(
+        [row["load"] for row in fractions] == list(loads),
+        "P05A arc fractions disagree with the frozen load thresholds",
+    )
+    finite = overshoots = 0
+    max_raw = 0.0
+    for row in fractions:
+        raw = row["fraction"]
+        if metrics["lengths"]["q"] == 0.0:
+            require(raw is None, "P05A zero-motion arc fraction must be undefined")
+        else:
+            require(
+                type(raw) in (int, float),
+                "P05A moving route omits its retained arc fraction",
+            )
+            bounded = bounded_arc_fraction(raw, metrics["sample_count"] - 1)
+            require(
+                bounded["raw_fraction"] == raw, "P05A arc audit lost raw provenance"
+            )
+            finite += 1
+            overshoots += raw > 1.0
+            max_raw = max(max_raw, raw)
+    return 2, finite, overshoots, max_raw
+
+
+def verify_planar_travel(
+    repo: Path, *, p05a_compatibility: bool = False
+) -> dict[str, Any]:
     """Check all represented comparisons and recompute a frozen block subset."""
     protocol = load_planar_protocol(repo)
     roster = travel_shards(protocol)
@@ -207,6 +259,8 @@ def verify_planar_travel(repo: Path) -> dict[str, Any]:
     totals = [0, 0, 0]
     count: Counter[tuple[str, ...]] = Counter()
     total_rows = 0
+    compatibility_endpoints = compatibility_fractions = compatibility_overshoots = 0
+    max_raw_fraction = 0.0
     for shard in integrated_task_shards(protocol.task_bank, scope="study"):
         rows = list(_bounded_rows(root / roster[shard.shard_id], 216))
         expected = set(product(shard.task_ids, arm_ids, arm_ids, POLICIES))
@@ -281,6 +335,18 @@ def verify_planar_travel(repo: Path) -> dict[str, Any]:
             copied += 1
         for i, value in enumerate(_check_route_metrics(rows)):
             totals[i] += value
+        if p05a_compatibility:
+            for row in rows:
+                metrics = row["metrics"]
+                if metrics["status"] != "success":
+                    continue
+                endpoints, fractions, bounded, raw_peak = _p05a_operands(
+                    metrics, protocol.config["p03_load"]["frontier_loads"]
+                )
+                compatibility_endpoints += endpoints
+                compatibility_fractions += fractions
+                compatibility_overshoots += bounded
+                max_raw_fraction = max(max_raw_fraction, raw_peak)
         for contrast in paired_travel_contrasts(rows):
             require(
                 next(paired_rows, None) == contrast,
@@ -333,6 +399,13 @@ def verify_planar_travel(repo: Path) -> dict[str, Any]:
         )
         repeated += len(rows)
     require(not selected, "P02 fresh replay omitted a selected archival block")
+    if p05a_compatibility:
+        receipt["p05a_compatibility"] = {
+            "thresholded_endpoint_operands_checked": compatibility_endpoints,
+            "finite_raw_arc_fractions_checked": compatibility_fractions,
+            "raw_arc_fractions_above_one_within_bound": compatibility_overshoots,
+            "maximum_raw_arc_fraction": max_raw_fraction,
+        }
     return receipt | {
         "status": "pass",
         "attempted_replays": total_rows,

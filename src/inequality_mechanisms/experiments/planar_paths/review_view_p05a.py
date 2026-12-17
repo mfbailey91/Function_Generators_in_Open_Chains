@@ -32,13 +32,16 @@ canvas{display:block;width:100%;height:auto} select,button{font:inherit}
 <button id="play">Play</button>
 <label>Elapsed time <input id="clock" type="range" min="0" value="0" step="any"></label>
 <output id="elapsed"></output></div>
+<p>Playback uses linear approximations for U and X between verified vertices.
+The mounted Q route is piecewise linear.</p>
 <p id="statuses" aria-live="polite"></p>
 <div class="grid" id="charts"></div>
 <h2>Direct and graph loss in historical B</h2>
 <p>Both paths use the fixed joint feed. Their durations can differ.</p>
 <p id="direct-summary"></p>
 <div class="scroll"><table>
-<thead><tr><th>Task</th><th>Arm</th><th>Direct certificate</th><th>Direct loss</th>
+<thead><tr><th>Case</th><th>Bank</th><th>Task</th><th>Arm</th>
+<th>Direct certificate</th><th>Direct loss</th>
 <th>Direct time</th><th>Graph status</th><th>Graph loss</th><th>Graph time</th>
 </tr></thead>
 <tbody id="direct"></tbody>
@@ -60,7 +63,8 @@ summary.textContent=`${data.direct_certified_lower} of ${data.direct_certified} 
  `${data.direct_unresolved} controls are unresolved.`;
 for(const row of data.direct_fixed_feed){
   const tr=direct.insertRow();
-  for(const value of [row.task,row.arm,row.direct.status,number(row.direct.loss),
+  for(const value of [row.case,row.bank,row.task,row.arm,
+    row.direct.status,number(row.direct.loss),
     number(row.direct.duration),row.graph_status,number(row.graph_loss),
     number(row.graph_duration)]) tr.insertCell().textContent=value;
 }

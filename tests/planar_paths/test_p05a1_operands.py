@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -138,3 +139,75 @@ def test_each_measured_operand_rejected_independently(
         operand["witness"][field] = replacement
     with pytest.raises(ValueError, match=reason):
         validate_execution_operand(protocol, attempt, operand)
+
+
+def test_tiny_native_probe_reports_its_graph_clock_and_ordered_witness(protocol):
+    from inequality_mechanisms.experiments.planar_paths.acceptance import (
+        frozen_input_digests,
+    )
+    from inequality_mechanisms.experiments.planar_paths.calibration_probe import (
+        run_calibration_probe,
+    )
+
+    config = deepcopy(protocol.config)
+    config["numerics"].update(
+        {
+            "grid_ladder": [5, 9, 17],
+            "edge_samples_ladder": [2, 4, 8],
+            "timed_ticks_ladder": [8, 16, 32],
+            "calibration_reference": {
+                "grid_n": 5,
+                "edge_samples": 4,
+                "timed_ticks": 16,
+            },
+        }
+    )
+    small = replace(protocol, config=config)
+    raw = run_calibration_probe(
+        REPO,
+        small,
+        CASE,
+        "neutral",
+        "neutral_000",
+        grid_n=5,
+        edge_n=4,
+        ticks=16,
+        emit=lambda _: None,
+    )
+    assert raw["measured_graph"]["grid_n"] == 5
+    assert raw["measured_graph"]["node_count"] > 25
+    inputs = frozen_input_digests(small)
+    batch = CalibrationBatch(CASE, 5, 4, 16, True, True)
+    rows = tuple(bind_batch_attempts(batch, [raw], inputs, protocol=small))
+    assert len(rows) == 30
+    assert sum(a.key.timed and a.status == "success" for a in rows) == 12
+    raw["timed_results"][0]["ticks"] = 15
+    with pytest.raises(ValueError, match="measured horizon"):
+        tuple(bind_batch_attempts(batch, [raw], inputs, protocol=small))
+
+
+def test_timed_witness_retains_each_signed_work_term(protocol):
+    attempt = Attempt(
+        KEY,
+        RefinementSetting(65, 32, 256),
+        DIGEST,
+        "success",
+        True,
+        1.0,
+        reason="certified_optimum",
+    )
+    raw = synthetic_execution(protocol, attempt)
+    assert validate_execution_operand(protocol, attempt, raw) == attempt
+    raw["witness"]["steps"][0]["power_terms"][-1] = 0.1
+    with pytest.raises(ValueError, match="signed step work balance"):
+        validate_execution_operand(protocol, attempt, raw)
+
+
+def test_matching_fixed_success_cannot_hide_a_better_optimistic_bound(protocol):
+    key = replace(KEY, objective="loss")
+    attempt = Attempt(key, RefinementSetting(65, 32), DIGEST, "success", True, 1.0)
+    raw = synthetic_execution(protocol, attempt)
+    assert validate_execution_operand(protocol, attempt, raw) == attempt
+    raw["witness"]["optimistic_loss"] = 0.25
+    with pytest.raises(ValueError, match="fixed-feed certified optimum"):
+        validate_execution_operand(protocol, attempt, raw)

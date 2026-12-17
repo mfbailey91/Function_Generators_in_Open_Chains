@@ -14,6 +14,7 @@ import numpy as np
 from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
 from scipy.sparse.csgraph import dijkstra  # type: ignore[import-untyped]
 
+from inequality_mechanisms.metrics.wrench_directions import DIRECTION_EPS
 from inequality_mechanisms.search.core import best_first_search
 
 DemandMode = Literal["sampled", "lower", "upper"]
@@ -59,6 +60,7 @@ class DemandGraph:
     may have unknown entries, whose optimistic nonnegative value is zero.
     Unknown upper bounds are excluded from the certified-feasible view.
     Omitting a whole bounds sequence declares the nominal node values exact.
+    The optional directional threshold changes sampled projections only.
     """
 
     def __init__(
@@ -68,7 +70,11 @@ class DemandGraph:
         *,
         node_lower: Sequence[float | None] | None = None,
         node_upper: Sequence[float | None] | None = None,
+        sampled_direction_policy: bool = False,
     ) -> None:
+        if type(sampled_direction_policy) is not bool:
+            raise ValueError("sampled direction policy must be boolean")
+        self._sampled_direction_policy = sampled_direction_policy
         self.node_demands = tuple(node_demands)
         self.node_lower = tuple(node_demands if node_lower is None else node_lower)
         self.node_upper = tuple(node_demands if node_upper is None else node_upper)
@@ -144,9 +150,20 @@ class DemandGraph:
     def node_count(self) -> int:
         return len(self.node_demands)
 
+    def _sampled_projection(self, demand: float | None) -> float | None:
+        if (
+            self._sampled_direction_policy
+            and demand is not None
+            and demand <= DIRECTION_EPS
+        ):
+            return 0.0
+        return demand
+
     def node_projection(self, mode: DemandMode) -> tuple[float | None, ...]:
         if mode == "sampled":
-            return self.node_demands
+            if not self._sampled_direction_policy:
+                return self.node_demands
+            return tuple(self._sampled_projection(value) for value in self.node_demands)
         if mode == "upper":
             return tuple(
                 upper if valid is not None else None
@@ -222,6 +239,7 @@ def _bound(edge: DemandEdge, mode: DemandMode) -> float | None:
 
 def _view(graph: DemandGraph, mode: DemandMode) -> _View:
     nodes = graph.node_projection(mode)
+    directional = mode == "sampled" and graph._sampled_direction_policy
     rows: list[dict[int, tuple[float, float]]] = [{} for _ in nodes]
     for a, outgoing in enumerate(graph.edges_by_source):
         source = nodes[a]
@@ -232,6 +250,8 @@ def _view(graph: DemandGraph, mode: DemandMode) -> _View:
                 continue
             target = nodes[edge.target]
             demand = _bound(edge, mode)
+            if directional:
+                demand = graph._sampled_projection(demand)
             if target is not None and demand is not None:
                 assert edge.travel is not None
                 rows[a][edge.target] = (max(demand, source, target), edge.travel)
