@@ -177,3 +177,18 @@ exact-horizon costs and signed work. Recovery uses authoritative
 publication and settlement history and retains original publishers.
 Start the final software gates on the committed integrated candidate.
 Scientific work remains reserved.
+
+Final source candidate `89cfe2bea665ca6b748d3298c3ab88688e41c249` passed all 21 unchanged external
+checks, the 16 prior maintained behaviors and 413 focused tests.
+The full regression reconciled 2,801 distinct cases with zero skips.
+The software receipt retains live failures and the verified isolated
+archive result. The independent timing examples cover 24 schedules,
+and portable custody is checked across a separate replay and clone.
+P02 and P04 archival readbacks passed, both original probes retained
+their typed censors and all 36 predecessor locks held.
+
+The software review and diagnostic readiness checklist are in
+`corrective_03/`. Source-owned production metering, separate
+whole-process generation and replay bounds, clock adoption and phase
+allowances remain required before any run admission. The five science
+runs are still reserved. Owner review remains pending.
