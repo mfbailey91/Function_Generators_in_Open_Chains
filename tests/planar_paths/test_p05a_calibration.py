@@ -336,3 +336,85 @@ def test_replayed_batches_have_distinct_completed_metered_attempts() -> None:
         require_independent_phases(
             replace(package, metered_attempts=package.metered_attempts[:1])
         )
+
+
+def test_phase_proofs_bind_replay_shard_bytes_and_separate_cpu_partitions() -> None:
+    from inequality_mechanisms.audits.p05a_calibration import (
+        CalibrationPhaseProof,
+        verify_phase_proofs,
+    )
+    from inequality_mechanisms.audits.v4_production_guard import (
+        ProductionIdentity,
+        VerifiedShard,
+    )
+    from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
+        MeterReceipt,
+        SealedPackage,
+    )
+
+    path = Path("/private/tmp")
+    shards = (
+        VerifiedShard("generation/one", "a", path / "a", "a" * 64),
+        VerifiedShard("independent_replay/one", "b", path / "b", "b" * 64),
+    )
+    phase_names = ("generation", "independent_replay")
+    owners = (
+        ("generation/one", "attempt_0001"),
+        ("independent_replay/one", "attempt_0002"),
+    )
+    meters = tuple(
+        MeterReceipt(owner, "4" * 64, "completed", 500_000, 1, 1, 1, 1, str(num) * 64)
+        for num, (_, owner) in enumerate(owners, start=1)
+    )
+    package = SealedPackage(
+        path,
+        ProductionIdentity("0" * 40, "1" * 64, "2" * 64, "3" * 64, "test"),
+        "completed",
+        "4" * 64,
+        "5" * 64,
+        shards,
+        (),
+        1_000_000,
+        36,
+        1,
+        False,
+        owners,
+        meters,
+    )
+    proofs = {
+        owner: CalibrationPhaseProof(
+            owner,
+            phase,
+            "initial",
+            meter.journal_sha256,
+            "c" * 64,
+            "d" * 64,
+            ((shard.shard_id, shard.sha256),),
+        )
+        for (_, owner), phase, meter, shard in zip(
+            owners, phase_names, meters, shards, strict=True
+        )
+    }
+    allowances = {
+        "generation_cpu_seconds": 1,
+        "replay_cpu_seconds": 1,
+        "retry_cpu_seconds": 1,
+    }
+    kwargs = {
+        "read_phase_proof": proofs.get,
+        "execution_sha256": "c" * 64,
+        "workload_sha256": "d" * 64,
+    }
+    verify_phase_proofs(package, allowance=allowances, **kwargs)
+    with pytest.raises(ValueError, match="replay CPU exceeds"):
+        verify_phase_proofs(
+            package, allowance=allowances | {"replay_cpu_seconds": 0}, **kwargs
+        )
+    proofs["attempt_0002"] = replace(
+        proofs["attempt_0002"], shard_sha256s=(("independent_replay/one", "e" * 64),)
+    )
+    with pytest.raises(ValueError, match="published bytes"):
+        verify_phase_proofs(package, allowance=allowances, **kwargs)
+    proofs.pop("attempt_0002")
+    with pytest.raises(ValueError, match="lacks independent phase"):
+        verify_phase_proofs(package, allowance=allowances, **kwargs)

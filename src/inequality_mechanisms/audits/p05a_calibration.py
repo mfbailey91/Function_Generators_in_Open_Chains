@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping
-from dataclasses import asdict
+from collections.abc import Callable, Mapping
+from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from inequality_mechanisms.audits.planar_p05a import (
     inspect_p05a_run,
@@ -93,8 +93,85 @@ def require_independent_phases(sealed: SealedPackage) -> None:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class CalibrationPhaseProof:
+    """Independently authenticated journal evidence, never an archived assertion."""
+
+    attempt_id: str
+    phase: Literal["generation", "independent_replay"]
+    kind: Literal["initial", "retry"]
+    journal_sha256: str
+    execution_sha256: str
+    workload_sha256: str
+    shard_sha256s: tuple[tuple[str, str], ...]
+
+
+ReadPhaseProof = Callable[[str], CalibrationPhaseProof | None]
+
+
+def verify_phase_proofs(
+    sealed: SealedPackage,
+    *,
+    read_phase_proof: ReadPhaseProof,
+    execution_sha256: str,
+    workload_sha256: str,
+    allowance: Mapping[str, int],
+) -> None:
+    """Reconcile independently authenticated phases, exact shard bytes and CPU."""
+    require_independent_phases(sealed)
+    hashed = {row.shard_id: row.sha256 for row in sealed.shards}
+    groups: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for shard, owner in sealed.published_by:
+        if shard.startswith(("generation/", "independent_replay/")):
+            groups[owner].append((shard, hashed[shard]))
+    charges = {"generation": 0, "independent_replay": 0, "retry": 0}
+    originals: set[str] = set()
+    for attempt in sealed.metered_attempts:
+        proof = read_phase_proof(attempt.attempt_id)
+        if proof is None:
+            raise ValueError("P05A lacks independent phase publication evidence")
+        rows = tuple(sorted(groups[attempt.attempt_id]))
+        require(
+            proof.attempt_id == attempt.attempt_id
+            and proof.phase in {"generation", "independent_replay"}
+            and proof.kind in {"initial", "retry"}
+            and proof.journal_sha256 == attempt.journal_sha256
+            and proof.execution_sha256 == execution_sha256
+            and proof.workload_sha256 == workload_sha256
+            and proof.shard_sha256s == rows
+            and all(shard.startswith(f"{proof.phase}/") for shard, _ in rows),
+            "P05A phase proof differs from verified attempted work or published bytes",
+        )
+        if proof.kind == "initial":
+            require(
+                proof.phase not in originals,
+                "P05A phase counted an extra initial attempt",
+            )
+            originals.add(proof.phase)
+        else:
+            require(proof.phase in originals, "P05A retry preceded its initial attempt")
+        account = "retry" if proof.kind == "retry" else proof.phase
+        charges[account] += attempt.cpu_microseconds
+    require(
+        originals == {"generation", "independent_replay"},
+        "P05A lacks both initial phases",
+    )
+    for phase, field in (
+        ("generation", "generation_cpu_seconds"),
+        ("independent_replay", "replay_cpu_seconds"),
+        ("retry", "retry_cpu_seconds"),
+    ):
+        require(
+            charges[phase] <= allowance[field] * 1_000_000,
+            f"P05A {phase} CPU exceeds the registered partition",
+        )
+
+
 def verify_p05a_calibration(
-    repo_root: Path, *, read_meter: ReadMeter
+    repo_root: Path,
+    *,
+    read_meter: ReadMeter,
+    read_phase_proof: ReadPhaseProof | None = None,
 ) -> dict[str, Any]:
     """Recompute the full numerical receipt from both exact metered raw phases.
 
@@ -104,6 +181,10 @@ def verify_p05a_calibration(
     repo = repo_root.resolve(strict=True)
     run = inspect_p05a_run(repo, P05A_CALIBRATION_ID)
     inputs = verify_p05a_admitted_inputs(repo, run, read_only=True)
+    if read_phase_proof is None:
+        raise ValueError("P05A production phase-journal adapter is unbound")
+    assert run.config is not None
+    allowance = read_object(repo / run.config.path)["allowance"]
     protocol = load_p05a_protocol(repo)
     shards = calibration_shards(protocol)
     require(
@@ -125,7 +206,6 @@ def verify_p05a_calibration(
     require(
         sealed.status == "completed", "P05A calibration archive has incomplete work"
     )
-    require_independent_phases(sealed)
 
     def read(shard: str) -> dict[str, Any]:
         value = read_json_text(sealed.read_shard(shard).decode("utf-8"))
@@ -157,6 +237,13 @@ def verify_p05a_calibration(
         "P05A calibration execution identity, inputs or workload changed",
     )
 
+    verify_phase_proofs(
+        sealed,
+        read_phase_proof=read_phase_proof,
+        execution_sha256=binding["execution_sha256"],
+        workload_sha256=binding["workload_sha256"],
+        allowance=allowance,
+    )
     batch_inventory = _batch_inventory(protocol)
 
     def rows(phase: str) -> list[Mapping[str, Any]]:
