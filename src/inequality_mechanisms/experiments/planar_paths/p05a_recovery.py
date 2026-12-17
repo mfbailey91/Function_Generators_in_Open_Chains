@@ -858,6 +858,8 @@ class SealedPackage:
     protected_locks: int
     retained_bytes: int
     interrupted_final_link: bool
+    published_by: tuple[tuple[str, str], ...]
+    metered_attempts: tuple[MeterReceipt, ...]
 
     def read_shard(self, shard_id: str) -> bytes:
         """Return only a previously verified shard, rechecking bytes at use."""
@@ -1060,4 +1062,6 @@ def verify_sealed_p05a(
         len(locks),
         retained,
         interrupted_link,
+        tuple(sorted(current["p05a"]["shard_attempts"].items())),
+        tuple(MeterReceipt(**row["receipt"]) for row in current["p05a"]["attempts"]),
     )

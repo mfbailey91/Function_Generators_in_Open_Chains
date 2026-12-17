@@ -288,3 +288,51 @@ def test_candidate_readback_rejects_a_reserved_production_calibration() -> None:
 
     with pytest.raises(RunAdmissionError, match="reserved"):
         verify_p05a_calibration(REPO, read_meter=unreachable)
+
+
+def test_replayed_batches_have_distinct_completed_metered_attempts() -> None:
+    from pathlib import Path
+
+    from inequality_mechanisms.audits.p05a_calibration import require_independent_phases
+    from inequality_mechanisms.audits.v4_production_guard import ProductionIdentity
+    from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
+        MeterReceipt,
+        SealedPackage,
+    )
+
+    def receipt(number):
+        return MeterReceipt(number, "b" * 64, "completed", 1, 1, 1, 1, 1, "c" * 64)
+
+    package = SealedPackage(
+        Path("/private/tmp"),
+        ProductionIdentity("0" * 40, "1" * 64, "2" * 64, "3" * 64, "test"),
+        "completed",
+        "4" * 64,
+        "5" * 64,
+        (),
+        (),
+        2,
+        36,
+        1,
+        False,
+        (
+            ("generation/one", "attempt_0001"),
+            ("independent_replay/one", "attempt_0002"),
+        ),
+        (receipt("attempt_0001"), receipt("attempt_0002")),
+    )
+    require_independent_phases(package)
+    with pytest.raises(ValueError, match="independent"):
+        require_independent_phases(
+            replace(
+                package,
+                published_by=(
+                    ("generation/one", "attempt_0001"),
+                    ("independent_replay/one", "attempt_0001"),
+                ),
+            )
+        )
+    with pytest.raises(ValueError, match="complete metering"):
+        require_independent_phases(
+            replace(package, metered_attempts=package.metered_attempts[:1])
+        )

@@ -36,6 +36,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
     ReadMeter,
+    SealedPackage,
     verify_sealed_p05a,
 )
 from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
@@ -72,6 +73,26 @@ def _batch_inventory(protocol: PlanarProtocol) -> dict[str, list[bytes]]:
     return {key: sorted(items) for key, items in expected.items()}
 
 
+def require_independent_phases(sealed: SealedPackage) -> None:
+    """Every raw batch must be charged to its own successful phase attempt."""
+    phases: dict[str, set[str]] = {"generation": set(), "independent_replay": set()}
+    completed = {
+        receipt.attempt_id
+        for receipt in sealed.metered_attempts
+        if receipt.status == "completed"
+    }
+    for shard_id, attempt_id in sealed.published_by:
+        phase = shard_id.partition("/")[0]
+        if phase in phases:
+            require(attempt_id in completed, "P05A raw phase lacks complete metering")
+            phases[phase].add(attempt_id)
+    generation, replay = phases.values()
+    require(
+        generation and replay and generation.isdisjoint(replay),
+        "P05A replay requires successful attempts independent of generation",
+    )
+
+
 def verify_p05a_calibration(
     repo_root: Path, *, read_meter: ReadMeter
 ) -> dict[str, Any]:
@@ -104,6 +125,7 @@ def verify_p05a_calibration(
     require(
         sealed.status == "completed", "P05A calibration archive has incomplete work"
     )
+    require_independent_phases(sealed)
 
     def read(shard: str) -> dict[str, Any]:
         value = read_json_text(sealed.read_shard(shard).decode("utf-8"))
