@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import math
+from copy import deepcopy
 from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+from p05a3_single_edge_fixture import schedule_one_edge
 
 from inequality_mechanisms.experiments.planar_paths.acceptance import (
     Attempt,
@@ -27,7 +29,6 @@ from inequality_mechanisms.experiments.planar_paths.p05a_operands import (
 from inequality_mechanisms.experiments.planar_paths.p05a_scores import (
     fixed_feed_replay,
     sampled_route_fields,
-    timed_route_operands,
 )
 from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
 from inequality_mechanisms.experiments.v4.integrated_motion import IntegratedMotionTask
@@ -48,6 +49,17 @@ class SyntheticGraphs:
         }
         self._geometry = lru_cache(maxsize=8)(self._case_geometry)
         self._overlay = lru_cache(maxsize=160)(self._build)
+        self._schedules = lru_cache(maxsize=256)(self._schedule)
+
+    def _schedule(self, key, setting):
+        return schedule_one_edge(
+            self._protocol, self(key, setting), key, setting.timed_ticks
+        )
+
+    def timing(self, key, setting):
+        # This control defines identical arms, masks and travel in both domains.
+        alias = replace(key, arm_id="identity_on_shared_q", domain_id="historical_b")
+        return deepcopy(self._schedules(alias, setting))
 
     def _case_geometry(self, case_id: str):
         # A common known transmission keeps the fixture about inventory, not ranking.
@@ -107,62 +119,26 @@ def synthetic_record(
     }
     endpoint_limited = None
     if key.timed:
-        model = protocol.config["p04_losses"]
-        ticks = setting.timed_ticks
-        assert ticks is not None
-        dt = (
-            model["timed_sensitivity"]["duration_factor"]
-            * math.dist(start, goal)
-            / (model["q_feed"] * ticks)
+        row = common | graphs.timing(key, setting)
+        status = row["status"]
+        value = row["loss"]
+        if status == "unresolved" and value is not None:
+            status, value, feasible = "certified_incumbent", None, True
+        else:
+            feasible = (
+                True
+                if status == "success"
+                else False
+                if status == "infeasible"
+                else None
+            )
+        attempt = replace(
+            attempt,
+            status=status,
+            feasible=feasible,
+            value=value,
+            reason=row["reachability"]["reason"],
         )
-        step = {
-            "source": 0,
-            "target": 1,
-            "depart_tick": 0,
-            "arrival_tick": ticks,
-            "edge_index": 0,
-        }
-        evaluation, travel = timed_route_operands(protocol, graph, key, [step], dt)
-        components = [
-            float(getattr(evaluation, field)[0])
-            for field in ("copper", "drag", "shaft_work", "external_work")
-        ]
-        copper, drag, shaft, external = components
-        value = float(evaluation.total[0])
-        row = common | {
-            "policy": "with_waits" if key.objective == "timed_loss" else "no_waits",
-            "ticks": ticks,
-            "duration": ticks * dt,
-            "tick_duration": dt,
-            "move_ticks": ticks,
-            "wait_ticks": 0,
-            "loss": value,
-            "optimistic_loss": value,
-            "move_time": ticks * dt,
-            "wait_time": 0.0,
-            "copper": copper,
-            "drag": drag,
-            "shaft_work": shaft,
-            "external_work": external,
-            "power_residual": shaft - external - drag,
-            "actuator_travel": travel,
-            "status": "success",
-            "reachability": {
-                "reason": "certified_optimum",
-                "certified_exact_horizon": True,
-                "optimistic_exact_horizon": True,
-            },
-            "q_vertices": [start, goal],
-            "steps": [
-                step
-                | {
-                    "loss": value,
-                    "power_terms": components,
-                    "rate_upper": evaluation.rate_upper[0].tolist(),
-                    "effort_upper": evaluation.effort_upper[0].tolist(),
-                }
-            ],
-        }
     elif key.objective == "loss":
         optimum, _, _ = fixed_feed_replay(protocol, graph, key)
         assert optimum["status"] == "success"
