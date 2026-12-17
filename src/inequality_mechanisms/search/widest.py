@@ -170,6 +170,13 @@ class RouteResult:
     capacity: float | None = None
     capacity_status: CapacityStatus = "unavailable"
 
+    @property
+    def safe_request_load(self) -> float | None:
+        """Return a directly requestable load for this represented route."""
+        if self.status != "success" or self.demand is None:
+            return None
+        return safe_request_load(self.demand)
+
 
 @dataclass(frozen=True, slots=True)
 class FrontierPoint:
@@ -484,6 +491,29 @@ def threshold_oracle(
     return _independent_travel(view, start, goal, values[first])
 
 
+def _round_reciprocal_down(value: float, reciprocal: float) -> float:
+    numerator, denominator = value.as_integer_ratio()
+    reciprocal_numerator, reciprocal_denominator = reciprocal.as_integer_ratio()
+    if numerator * reciprocal_numerator > denominator * reciprocal_denominator:
+        return math.nextafter(reciprocal, 0.0)
+    return reciprocal
+
+
+def safe_request_load(demand: float) -> float | None:
+    """Greatest finite binary64 L for which the exact product d*L is at most one.
+
+    Zero demand retains the ideal-unbounded status with no finite capacity
+    field. The result inherits the scope of its demand operand.
+    """
+    _nonnegative(demand, "demand")
+    if demand == 0:
+        return None
+    reciprocal = 1.0 / demand
+    if not math.isfinite(reciprocal):
+        return math.nextafter(math.inf, 0.0)
+    return _round_reciprocal_down(demand, reciprocal)
+
+
 def _load_threshold(load: float) -> float | None:
     _nonnegative(load, "load")
     if load <= 0:
@@ -492,11 +522,7 @@ def _load_threshold(load: float) -> float | None:
     if not math.isfinite(threshold):
         return None
     # Use the greatest represented cutoff that satisfies the actual load.
-    load_numerator, load_denominator = float(load).as_integer_ratio()
-    threshold_numerator, threshold_denominator = float(threshold).as_integer_ratio()
-    if load_numerator * threshold_numerator > load_denominator * threshold_denominator:
-        return math.nextafter(threshold, 0.0)
-    return threshold
+    return _round_reciprocal_down(load, threshold)
 
 
 def resolve_load_threshold(

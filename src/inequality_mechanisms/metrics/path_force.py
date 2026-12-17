@@ -106,6 +106,26 @@ def _set_statuses(composite: FloatArray) -> list[str]:
     return cast(list[str], status.tolist())
 
 
+def bounded_arc_fraction(raw: float, segments: int) -> dict[str, float]:
+    """Bound a ratio of nonnegative weighted segment sums with binary64 error.
+
+    The rounded numerator terms cannot exceed their corresponding segment
+    lengths since weights are in [0, 1]. Two nonnegative sums and the quotient
+    have at most 2m+1 relevant rounding steps for m segments. Using machine
+    epsilon in place of the smaller unit roundoff also covers the independently
+    accumulated ramp/constant terms before their final addition.
+    """
+    if type(segments) is not int or segments < 1:
+        raise ValueError("arc fraction requires a positive segment count")
+    steps = (2 * segments + 2) * math.ulp(1.0)
+    if steps >= 0.5 or not math.isfinite(raw) or raw < 0.0:
+        raise ValueError("arc fraction lies outside the arithmetic bound")
+    allowance = steps / (1.0 - steps)
+    if raw - 1.0 > allowance:
+        raise ValueError("arc fraction lies outside the arithmetic bound")
+    return {"fraction": min(raw, 1.0), "raw_fraction": raw}
+
+
 def summarize_path_force(
     u: ArrayLike,
     q: ArrayLike,
@@ -118,6 +138,7 @@ def summarize_path_force(
     exact_endpoint_maps: ArrayLike | None = None,
     effort_box: ArrayLike = (1.0, 1.0),
     keep_samples: bool = False,
+    bounded_fractions: bool = False,
 ) -> dict[str, Any]:
     """Measure path lengths, signed effort and ray load along common Q samples.
 
@@ -194,6 +215,18 @@ def summarize_path_force(
             "active_actuators": active,
         }
 
+    fractions: list[dict[str, Any]] = []
+    for load in loads:
+        raw = arc.above(1.0 / load) / arc.total if arc.total > 0.0 else None
+        measured: dict[str, Any] = {"load": float(load), "fraction": raw}
+        if bounded_fractions:
+            measured.update(
+                bounded_arc_fraction(raw, len(q_segments))
+                if raw is not None
+                else {"raw_fraction": None}
+            )
+        fractions.append(measured)
+
     result = {
         "sample_count": n,
         "lengths": lengths,
@@ -210,15 +243,7 @@ def summarize_path_force(
             "probability": arc_quantile,
             **arc.capacity_quantile(arc_quantile),
         },
-        "arc_fractions_below_load": [
-            {
-                "load": float(load),
-                "fraction": arc.above(1.0 / load) / arc.total
-                if arc.total > 0.0
-                else None,
-            }
-            for load in loads
-        ],
+        "arc_fractions_below_load": fractions,
     }
     if keep_samples:
         result["samples"] = [

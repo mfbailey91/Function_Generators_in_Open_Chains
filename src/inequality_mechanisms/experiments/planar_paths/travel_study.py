@@ -132,6 +132,24 @@ def verify_terminal(
     }
 
 
+def verify_terminal_p05a(
+    result: Mapping[str, Any], archived: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    """Compare typed ideal ray outcomes without changing the frozen replay."""
+    if archived is not None:
+        capacity = archived["directional_capacity"]
+        if (
+            capacity["status"] == "unbounded"
+            and capacity.get("reason") == "unbounded_ideal_direction"
+            and capacity["value"] is None
+        ):
+            archived = dict(archived) | {
+                "directional_capacity": capacity
+                | {"status": "unbounded_ideal_direction"}
+            }
+    return verify_terminal(result, archived)
+
+
 def _by_task(
     entries: Sequence[ArchivedArmTask],
     arms: Mapping[str, AtlasArm],

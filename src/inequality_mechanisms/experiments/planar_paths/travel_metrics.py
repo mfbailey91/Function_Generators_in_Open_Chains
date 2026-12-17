@@ -158,6 +158,7 @@ def replay_curve(
     q_feed: float = 0.10,
     common_duration: float | None = None,
     keep_samples: bool = False,
+    bounded_fractions: bool = False,
 ) -> dict[str, Any]:
     """Lift exactly the supplied common physical samples on the evaluating arm."""
     if (
@@ -240,6 +241,7 @@ def replay_curve(
         arc_quantile=arc_quantile,
         exact_endpoint_maps=composite[-2:],
         keep_samples=keep_samples,
+        bounded_fractions=bounded_fractions,
     )
     for endpoint, index in (("start", -2), ("goal", -1)):
         measured[endpoint].update(
