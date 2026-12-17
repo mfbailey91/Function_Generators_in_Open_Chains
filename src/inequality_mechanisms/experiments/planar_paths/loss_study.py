@@ -67,6 +67,7 @@ from inequality_mechanisms.search.timed_paths import (
     FloatArray,
     IndexArray,
     Mask,
+    TimedPathResult,
     solve_timed_path,
     timed_work_cardinality,
 )
@@ -465,6 +466,40 @@ def _timeout_cost(
     return losses, _unknown(ev.status)
 
 
+def _candidate_timing_status(
+    solved: TimedPathResult, structural: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Separate a structural miss, constraint failure and unresolved optimum."""
+    hops = structural["minimum_hops"]
+    certified = solved.loss is not None
+    optimistic = solved.optimistic_loss is not None
+    if hops is None:
+        reason = "structurally_disconnected"
+    elif structural["structural_tick_shortage"]:
+        reason = "structural_tick_shortage"
+    elif solved.status == "infeasible":
+        reason = "proven_constraint_failure"
+    elif solved.status == "budget_exhausted":
+        reason = "work_censored_with_incumbent" if certified else "work_censored"
+    elif solved.status == "unresolved":
+        reason = "certified_incumbent" if certified else "unresolved_feasibility"
+    else:
+        reason = "certified_optimum"
+    return {
+        "reason": reason,
+        "optimistic_minimum_hops": hops,
+        "structurally_eligible_edges": structural["structurally_eligible_edges"],
+        "certified_exact_horizon": (
+            None if solved.status == "budget_exhausted" and not certified else certified
+        ),
+        "optimistic_exact_horizon": (
+            None
+            if solved.status == "budget_exhausted" and not certified
+            else optimistic or certified
+        ),
+    }
+
+
 def _timed_routes(
     arrays: Arrays,
     prepared: LossConstraints,
@@ -499,6 +534,7 @@ def _timed_routes(
     historical = domain == HISTORICAL_DOMAIN_ID
     results = {}
     for allow in (True, False):
+        structural: dict[str, Any] = {}
         if streaming is None:
             assert timed is not None
             solved = solve_timed_path(
@@ -522,6 +558,8 @@ def _timed_routes(
             pass_name = "with_waits" if allow else "no_waits"
 
             def relay(event: dict[str, Any]) -> None:
+                if event["event"] == "timing_topology":
+                    structural.update(event)
                 _timing_event(
                     emit,
                     event["event"],
@@ -548,6 +586,8 @@ def _timed_routes(
                 emit=relay,
             )
         rec = asdict(solved)
+        if streaming is not None:
+            rec["p05a_reachability"] = _candidate_timing_status(solved, structural)
         details = []
         sums = np.zeros(4)
         travel = 0.0
@@ -613,16 +653,23 @@ def _timed_routes(
     return results
 
 
-def _zero_duration_timing(n: int, start: int, goal: int) -> dict[str, Any]:
-    return {
-        mode: asdict(
-            solve_timed_path(
-                n, np.empty((0, 2), dtype=int), np.empty((0, 0)), start, goal
-            )
+def _zero_duration_timing(
+    n: int, start: int, goal: int, *, candidate: bool
+) -> dict[str, Any]:
+    solved = solve_timed_path(
+        n, np.empty((0, 2), dtype=int), np.empty((0, 0)), start, goal
+    )
+    result = asdict(solved) | {"duration": 0.0}
+    if candidate:
+        result["p05a_reachability"] = _candidate_timing_status(
+            solved,
+            {
+                "minimum_hops": 0 if start == goal else None,
+                "structural_tick_shortage": False,
+                "structurally_eligible_edges": 0,
+            },
         )
-        | {"duration": 0.0}
-        for mode in ("with_waits", "no_waits")
-    }
+    return {mode: dict(result) for mode in ("with_waits", "no_waits")}
 
 
 def evaluate_loss_task(
@@ -774,7 +821,9 @@ def evaluate_loss_task(
                                 emit=emit,
                             )
                             if wait_constraints is not None
-                            else _zero_duration_timing(len(q), start, goal)
+                            else _zero_duration_timing(
+                                len(q), start, goal, candidate=timing_engine is not None
+                            )
                         ),
                     }
                 )
@@ -854,7 +903,9 @@ def evaluate_loss_task(
                             emit=emit,
                         )
                         if wait_constraints is not None
-                        else _zero_duration_timing(len(q), start, goal)
+                        else _zero_duration_timing(
+                            len(q), start, goal, candidate=timing_engine is not None
+                        )
                     )
                 if (
                     timelines

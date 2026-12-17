@@ -389,12 +389,9 @@ def qualify_resources(
         blockers.append("unqualified_execution_identity")
     if budget is None:
         blockers.append("missing_registered_budget")
-    if scope == "deterministic" and (
-        not calibration_report
-        or calibration_report.get("schema_version") != "planar.paths.p05.refinement.v1"
-        or calibration_report.get("scope") != "calibration"
-        or calibration_report.get("status") != "pass"
-    ):
+    if scope == "deterministic":
+        # Legacy inputs are diagnostics only. A caller's summary cannot
+        # authorize deterministic work, regardless of its asserted verdict.
         blockers.append("calibration_gate_has_not_passed")
     work: tuple[ResourceWork, ...]
     if scope == "deterministic" and deterministic_setting is None:
@@ -469,7 +466,7 @@ def qualify_resources(
     if unqualified:
         blockers.append("unqualified_same_key_measurements")
     bound = None
-    if work and not blockers:
+    if work and not (set(blockers) - {"calibration_gate_has_not_passed"}):
         assert budget is not None
         bound = _closed_bound(qualified, budget.headroom)
         for name in (

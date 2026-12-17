@@ -1,0 +1,279 @@
+"""Full-inventory software fixtures. These rows never authorize execution."""
+
+from __future__ import annotations
+
+import hashlib
+import math
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from inequality_mechanisms.experiments.planar_paths.acceptance import (
+    Attempt,
+    _compare,
+    frozen_input_digests,
+)
+from inequality_mechanisms.experiments.planar_paths.calibration_resources import (
+    build_resource_workload,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_calibration import (
+    bound_raw_attempt,
+    calibration_workload_sha256,
+    canonical_bytes,
+    reconcile_calibration,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
+    load_p05a_protocol,
+)
+from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+@pytest.fixture(scope="module")
+def inventory() -> tuple[PlanarProtocol, dict[str, Any], tuple[Attempt, ...]]:
+    protocol = load_p05a_protocol(REPO)
+    workload = calibration_workload_sha256(protocol)
+    upstream = protocol.config["upstream"]
+    binding = {
+        "study_id": protocol.config["study_id"],
+        "protocol_sha256": protocol.digest,
+        "run_config_sha256": "7" * 64,
+        "execution_sha256": "8" * 64,
+        "source_revision": "a" * 40,
+        "archive_id": "planar_2r_p05a_v1/p05a_calibration_v1",
+        "cache_regime": "test_only",
+        "workload_sha256": workload,
+        "geometry_sha256": upstream["geometry_digest"],
+        "case_bank_sha256": upstream["file_sha256"][
+            "results/v3_review/v3_6d_span_corpus/registry.json"
+        ],
+        "task_bank_sha256": upstream["file_sha256"][
+            "configs/v4/integrated_task_bank_v1.json"
+        ],
+    }
+    digests = frozen_input_digests(protocol, contract_sha256=workload)
+    attempts = tuple(
+        Attempt(key, work.key.setting, digests[key], "success", True, 1.0)
+        for work in build_resource_workload(protocol.config, scope="calibration")
+        for key in work.attempts
+    )
+    return protocol, binding, attempts
+
+
+def _rows(rows, binding, phase):
+    digest = hashlib.sha256(canonical_bytes(binding)).hexdigest()
+    return [bound_raw_attempt(r, binding_sha256=digest, phase=phase) for r in rows]
+
+
+def test_complete_test_only_inventory_passes_both_families(inventory) -> None:
+    protocol, binding, attempts = inventory
+    report = reconcile_calibration(
+        protocol,
+        binding,
+        _rows(attempts, binding, "generation"),
+        _rows(attempts, binding, "independent_replay"),
+    )
+    assert report["status"] == "pass"
+    assert report["inventory"]["valid_unique_attempts"] == 2880
+    assert report["selected_setting"] == {
+        "grid_n": 65,
+        "edge_samples": 32,
+        "timed_ticks": None,
+    }
+    assert sum(group["comparison_count"] for group in report["comparisons"]) == 2304
+
+
+@pytest.mark.parametrize("variant", ["primary_only", "missing", "incumbent"])
+def test_incomplete_or_uncertain_calibration_cannot_select_setting(
+    inventory, variant
+) -> None:
+    protocol, binding, attempts = inventory
+    if variant == "primary_only":
+        attempts = tuple(a for a in attempts if not a.key.timed)
+    elif variant == "incumbent":
+        attempts = (
+            replace(attempts[0], status="certified_incumbent", value=None),
+            *attempts[1:],
+        )
+    else:
+        attempts = attempts[1:]
+    report = reconcile_calibration(
+        protocol,
+        binding,
+        _rows(attempts, binding, "generation"),
+        _rows(attempts, binding, "independent_replay"),
+    )
+    assert report["status"] != "pass"
+    assert report["selected_setting"] is None
+
+
+def test_duplicate_changed_inputs_and_unverified_replay_are_rejected(inventory) -> None:
+    protocol, binding, attempts = inventory
+    raw = _rows(attempts, binding, "generation")
+    replay = _rows(attempts, binding, "independent_replay")
+    with pytest.raises(ValueError, match="duplicate"):
+        reconcile_calibration(protocol, binding, raw + raw[:1], replay)
+    with pytest.raises(ValueError, match="omitted"):
+        reconcile_calibration(protocol, binding, raw, replay[:-1])
+    with pytest.raises(ValueError, match="provenance"):
+        reconcile_calibration(
+            protocol, binding | {"protocol_sha256": "5" * 64}, raw, replay
+        )
+    with pytest.raises(ValueError, match="identity"):
+        reconcile_calibration(
+            protocol, binding | {"source_revision": "5" * 40}, raw, replay
+        )
+    with pytest.raises(ValueError, match="operands"):
+        reconcile_calibration(
+            protocol,
+            binding,
+            _rows(
+                (replace(attempts[0], input_sha256="2" * 64), *attempts[1:]),
+                binding,
+                "generation",
+            ),
+            replay,
+        )
+    with pytest.raises(ValueError, match="identity"):
+        reconcile_calibration(protocol, binding, raw, raw)
+
+
+def test_exact_relative_and_absolute_gate_boundaries(inventory) -> None:
+    a = inventory[2][0]
+    coarse = replace(a, value=50.0)
+    assert _compare(coarse, replace(a, value=51.0), 0.02, 1e-8)[0] == "nonzero_pass"
+    assert (
+        _compare(coarse, replace(a, value=math.nextafter(51.0, math.inf)), 0.02, 1e-8)[
+            0
+        ]
+        == "nonzero_tail"
+    )
+    zero = replace(a, value=0.0)
+    assert _compare(zero, replace(a, value=1e-8), 0.02, 1e-8)[0] == "zero_pass"
+    assert (
+        _compare(zero, replace(a, value=math.nextafter(1e-8, math.inf)), 0.02, 1e-8)[0]
+        == "zero_fail"
+    )
+
+
+def test_batch_flags_apply_before_task_preparation(monkeypatch, inventory) -> None:
+    from collections import Counter
+
+    from inequality_mechanisms.experiments.planar_paths import (
+        calibration_probe as engine,
+    )
+    from inequality_mechanisms.experiments.planar_paths.calibration_batches import (
+        calibration_batches,
+    )
+
+    protocol, _, _ = inventory
+    counters = Counter()
+
+    def cold(*_args, **_kwargs):
+        counters["cold"] += 1
+        return {"identity": object()}, object()
+
+    def direction(*_args, **_kwargs):
+        counters["direction"] += 1
+        return {}
+
+    def attach(_lattice, _arms, bounds, _direction, _task, **_kwargs):
+        counters["attach"] += 1
+        counters["without_force"] += bounds is None
+        return {}
+
+    def evaluate(*_args, ticks, primary, **_kwargs):
+        counters["primary"] += int(primary)
+        counters["timed"] += ticks is not None
+        return [], [], []
+
+    monkeypatch.setattr(engine, "_cold_lattice", cold)
+    monkeypatch.setattr(engine, "_direction_bounds", direction)
+    monkeypatch.setattr(engine, "_attached_arrays", attach)
+    monkeypatch.setattr(engine, "_evaluate_arrays", evaluate)
+    batches = calibration_batches(protocol.config, scope="calibration")
+    assert len(batches) == 21
+    observed = []
+    for batch in batches:
+        observed.extend(
+            engine.iter_calibration_case(
+                REPO,
+                protocol,
+                batch.case_id,
+                grid_n=batch.grid_n,
+                edge_n=batch.edge_samples,
+                ticks=batch.ticks,
+                emit=lambda _: None,
+                include_primary=batch.primary,
+                include_timed=batch.timed,
+            )
+        )
+    assert len(observed) == 144
+    assert counters["cold"] == 21
+    assert counters["attach"] == 144
+    assert counters["primary"] == 120
+    assert counters["timed"] == 60
+    assert counters["without_force"] == 24
+    assert counters["direction"] > 0
+    assert all(o["primary_applicable"] or o["timing_applicable"] for o in observed)
+
+
+@pytest.mark.parametrize("sampled", [True, False, None])
+def test_successful_load_reads_the_exact_nested_endpoint_observation(
+    inventory, sampled
+) -> None:
+    from inequality_mechanisms.experiments.planar_paths.calibration_batches import (
+        CalibrationBatch,
+        bind_batch_attempts,
+    )
+
+    protocol, _, attempts = inventory
+    measured = next(a for a in attempts if a.key.objective == "load")
+    key, setting = measured.key, measured.setting
+    batch = CalibrationBatch(
+        key.case_id, setting.grid_n, setting.edge_samples, 256, True, False
+    )
+    observed = {
+        "case_id": key.case_id,
+        "bank_id": key.bank_id,
+        "task_id": key.task_id,
+        "resolution": {
+            "grid_n": batch.grid_n,
+            "edge_n_samples": batch.edge_samples,
+            "timed_ticks": 256,
+        },
+        "status": "completed",
+        "route_results": [
+            {
+                "arm_id": key.arm_id,
+                "domain": key.domain_id,
+                "objective": "load",
+                "status": "success",
+                "value": 1.0,
+                "endpoint_limit": {"sampled_endpoint_limited": sampled}
+                if sampled is not None
+                else None,
+            }
+        ],
+        "timed_results": [],
+    }
+    (result,) = bind_batch_attempts(batch, [observed], {key: measured.input_sha256})
+    assert result.endpoint_limited is sampled
+    (failed,) = bind_batch_attempts(
+        batch,
+        [
+            observed
+            | {
+                "route_results": [
+                    observed["route_results"][0]
+                    | {"status": "unreachable", "value": None},
+                ]
+            }
+        ],
+        {key: measured.input_sha256},
+    )
+    assert failed.endpoint_limited is None
+    assert protocol.config["study_id"] == "planar_2r_p05a_v1"

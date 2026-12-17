@@ -80,6 +80,7 @@ def evaluate_batch(
         edge_n=batch.edge_samples,
         ticks=batch.ticks,
         include_timed=batch.timed,
+        include_primary=batch.primary,
         scope=scope,
         emit=emit,
     ):
@@ -110,6 +111,10 @@ def bind_batch_attempts(
         ):
             raise ValueError("P05 task observation does not match its frozen batch")
         task_key = (batch.case_id, observation["bank_id"], observation["task_id"])
+        if (not batch.primary and observation["route_results"]) or (
+            not batch.timed and observation["timed_results"]
+        ):
+            raise ValueError("unplanned work was emitted by a frozen batch")
         if batch.primary:
             for row in observation["route_results"]:
                 objective = row["objective"]
@@ -133,8 +138,10 @@ def bind_batch_attempts(
                     value,
                     reason=row.get("reason")
                     or (row["status"] if status != row["status"] else None),
-                    endpoint_limited=row.get("sampled_endpoint_limited")
-                    if feasible
+                    endpoint_limited=(row.get("endpoint_limit") or {}).get(
+                        "sampled_endpoint_limited"
+                    )
+                    if feasible and objective == "load"
                     else None,
                     value_kind="ideal_unbounded" if ideal else None,
                 )
@@ -149,8 +156,14 @@ def bind_batch_attempts(
                 status = row["status"]
                 value = row["loss"]
                 feasible = _feasibility(status)
-                if status in {"unresolved", "budget_exhausted"} and value is not None:
+                if status == "unresolved" and value is not None:
                     status, feasible, value = "certified_incumbent", True, None
+                elif status == "budget_exhausted" and value is not None:
+                    status, feasible, value = (
+                        "budget_exhausted_with_incumbent",
+                        True,
+                        None,
+                    )
                 yield Attempt(
                     key,
                     timed_setting,

@@ -24,6 +24,7 @@ _FEASIBLE_STATUSES = {
     "feasible",
     "certified_feasible",
     "certified_incumbent",
+    "budget_exhausted_with_incumbent",
 }
 _INFEASIBLE_STATUSES = {"infeasible", "unreachable", "certified_infeasible"}
 _SHA256 = re.compile(r"[a-f0-9]{64}")
@@ -105,9 +106,10 @@ class Attempt:
             raise ValueError(
                 "attempt status disagrees with its feasibility classification"
             )
-        if self.status == "certified_incumbent" and (
-            self.value is not None or self.value_kind is not None
-        ):
+        if self.status in {
+            "certified_incumbent",
+            "budget_exhausted_with_incumbent",
+        } and (self.value is not None or self.value_kind is not None):
             raise ValueError("an unresolved optimum cannot supply an optimum value")
         if self.value is not None and (
             self.feasible is not True

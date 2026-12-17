@@ -24,8 +24,13 @@ from inequality_mechanisms.experiments.planar_paths.load_study import (
     _route_enclosure,
     build_task_force_arrays,
     graph_from_arrays,
+    task_geometry_arrays,
 )
-from inequality_mechanisms.experiments.planar_paths.loss_study import evaluate_loss_task
+from inequality_mechanisms.experiments.planar_paths.loss_study import (
+    StreamedTiming,
+    evaluate_loss_task,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_protocol import P05A_STUDY_ID
 from inequality_mechanisms.experiments.planar_paths.protocol import (
     FULL_DOMAIN_ID,
     HISTORICAL_DOMAIN_ID,
@@ -154,6 +159,7 @@ def _loss_observations(
     arms: tuple[str, ...],
     *,
     timed_expected: bool = True,
+    primary_expected: bool = True,
     q: FloatArray | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Retain exactly the loss/timing rows actually returned by the evaluator."""
@@ -168,29 +174,30 @@ def _loss_observations(
             raise ValueError(
                 "qualification probe received an unexpected model scenario"
             )
-        path = row["loss_route"]
-        fixed.append(
-            {
-                "arm_id": row["arm_id"],
-                "domain": row["domain"],
-                "objective": "loss",
-                "status": row["status"],
-                "value": path["loss"] if path is not None else None,
-                "optimistic_loss": row["optimistic_loss"],
-                "duration": path["duration"] if path is not None else None,
-                "edge_status_counts": row["edge_status_counts"],
-            }
-        )
-        if q is not None:
-            fixed[-1].update(
+        if primary_expected:
+            path = row["loss_route"]
+            fixed.append(
                 {
-                    "route_witness": path,
-                    "direct_output_linear": row["direct_output_linear"],
-                    "matched_feasible_controls": row.get(
-                        "matched_feasible_controls", {}
-                    ),
+                    "arm_id": row["arm_id"],
+                    "domain": row["domain"],
+                    "objective": "loss",
+                    "status": row["status"],
+                    "value": path["loss"] if path is not None else None,
+                    "optimistic_loss": row["optimistic_loss"],
+                    "duration": path["duration"] if path is not None else None,
+                    "edge_status_counts": row["edge_status_counts"],
                 }
             )
+            if q is not None:
+                fixed[-1].update(
+                    {
+                        "route_witness": path,
+                        "direct_output_linear": row["direct_output_linear"],
+                        "matched_feasible_controls": row.get(
+                            "matched_feasible_controls", {}
+                        ),
+                    }
+                )
         windows = row.get("timed", {})
         expected_modes = {"with_waits", "no_waits"} if timed_expected else set()
         if set(windows) != expected_modes:
@@ -212,6 +219,8 @@ def _loss_observations(
                 }
             )
             if q is not None:
+                if "p05a_reachability" in outcome:
+                    timed[-1]["reachability"] = outcome["p05a_reachability"]
                 steps = outcome.get("steps", [])
                 timed[-1].update(
                     {
@@ -312,7 +321,7 @@ def _direction_bounds(
 def _attached_arrays(
     lattice: NestedLattice,
     arms: Mapping[str, AtlasArm],
-    bounds: Mapping[str, EdgeEffortBounds],
+    bounds: Mapping[str, EdgeEffortBounds] | None,
     direction: FloatArray,
     task: IntegratedMotionTask,
     *,
@@ -324,15 +333,19 @@ def _attached_arrays(
     base_edge_count, node_count = len(lattice.edge_ids), len(lattice.q_nodes)
     with _meter_phase("exact_attachments", identifier, timings, emit) as measured:
         query = attach_task(lattice, arms, task)
-        arrays = build_task_force_arrays(
-            query,
-            arms,
-            bounds,
-            0,
-            direction,
-            n_base_edges=base_edge_count,
-            n_base_nodes=node_count,
-            n=edge_n,
+        arrays = (
+            task_geometry_arrays(query, n_base_nodes=node_count)
+            if bounds is None
+            else build_task_force_arrays(
+                query,
+                arms,
+                bounds,
+                0,
+                direction,
+                n_base_edges=base_edge_count,
+                n_base_nodes=node_count,
+                n=edge_n,
+            )
         )
         measured.update(
             {
@@ -411,87 +424,93 @@ def _evaluate_arrays(
     timings: list[dict[str, Any]],
     emit: Emit,
     retain_paths: bool = False,
+    primary: bool = True,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     arm_ids = tuple(arms)
     start, goal = map(int, arrays["endpoints"])
     travel_load: list[dict[str, Any]] = []
     certificate_counts = []
-    with _meter_phase("sampled_travel_load", identifier, timings, emit) as measured:
-        if retain_paths:
-            src, dst = arrays["directed_edges"].T
-            keys = src * len(arrays["q"]) + dst
-            index_order = np.argsort(keys)
-            sorted_keys = keys[index_order]
-        for i, name in enumerate(arm_ids):
-            for domain in _DOMAINS:
-                graph = graph_from_arrays(arrays, i, domain)
-                travel = threshold_route(graph, start, goal)
-                peak = solve_load_travel(graph, start, goal)
-                oracle = threshold_oracle(graph, start, goal)
-                _require_same_optimum(peak, oracle)
-                if (
-                    travel.path
-                    and peak.path
-                    and (
-                        peak.demand is None
-                        or travel.demand is None
-                        or peak.demand > travel.demand
-                        or peak.travel is None
-                        or travel.travel is None
-                        or (
-                            peak.travel < travel.travel
-                            and not math.isclose(
-                                peak.travel,
-                                travel.travel,
-                                rel_tol=1e-12,
-                                abs_tol=1e-12,
+    if primary:
+        with _meter_phase("sampled_travel_load", identifier, timings, emit) as measured:
+            if retain_paths:
+                src, dst = arrays["directed_edges"].T
+                keys = src * len(arrays["q"]) + dst
+                index_order = np.argsort(keys)
+                sorted_keys = keys[index_order]
+            for i, name in enumerate(arm_ids):
+                for domain in _DOMAINS:
+                    graph = graph_from_arrays(arrays, i, domain)
+                    travel = threshold_route(graph, start, goal)
+                    peak = solve_load_travel(graph, start, goal)
+                    oracle = threshold_oracle(graph, start, goal)
+                    _require_same_optimum(peak, oracle)
+                    if (
+                        travel.path
+                        and peak.path
+                        and (
+                            peak.demand is None
+                            or travel.demand is None
+                            or peak.demand > travel.demand
+                            or peak.travel is None
+                            or travel.travel is None
+                            or (
+                                peak.travel < travel.travel
+                                and not math.isclose(
+                                    peak.travel,
+                                    travel.travel,
+                                    rel_tol=1e-12,
+                                    abs_tol=1e-12,
+                                )
                             )
                         )
-                    )
-                ):
-                    raise ValueError("sampled load/travel dominance check failed")
-                for objective, result in (("travel", travel), ("load", peak)):
-                    travel_load.append(
+                    ):
+                        raise ValueError("sampled load/travel dominance check failed")
+                    for objective, result in (("travel", travel), ("load", peak)):
+                        travel_load.append(
+                            {
+                                "arm_id": name,
+                                "domain": domain,
+                                "objective": objective,
+                                "status": result.status,
+                                "value": result.travel
+                                if objective == "travel"
+                                else result.capacity,
+                                "travel": result.travel,
+                                "demand": result.demand,
+                                "capacity": result.capacity,
+                                "capacity_status": result.capacity_status,
+                                "vertices": len(result.path),
+                            }
+                        )
+                        if retain_paths and config.get("study_id") == P05A_STUDY_ID:
+                            travel_load[-1]["safe_request_load"] = (
+                                result.safe_request_load
+                            )
+                        if retain_paths:
+                            travel_load[-1].update(
+                                _sampled_path_operands(
+                                    arrays,
+                                    i,
+                                    result,
+                                    index_order,
+                                    sorted_keys,
+                                )
+                            )
+                    codes = arrays["edge_bound_status"][i]
+                    if domain == HISTORICAL_DOMAIN_ID:
+                        codes = codes[arrays["b_edges"]]
+                    certificate_counts.append(
                         {
                             "arm_id": name,
                             "domain": domain,
-                            "objective": objective,
-                            "status": result.status,
-                            "value": result.travel
-                            if objective == "travel"
-                            else result.capacity,
-                            "travel": result.travel,
-                            "demand": result.demand,
-                            "capacity": result.capacity,
-                            "capacity_status": result.capacity_status,
-                            "vertices": len(result.path),
+                            "counts": {
+                                code.name.lower(): int(np.count_nonzero(codes == code))
+                                for code in EdgeBoundStatus
+                            },
                         }
                     )
-                    if retain_paths:
-                        travel_load[-1].update(
-                            _sampled_path_operands(
-                                arrays,
-                                i,
-                                result,
-                                index_order,
-                                sorted_keys,
-                            )
-                        )
-                codes = arrays["edge_bound_status"][i]
-                if domain == HISTORICAL_DOMAIN_ID:
-                    codes = codes[arrays["b_edges"]]
-                certificate_counts.append(
-                    {
-                        "arm_id": name,
-                        "domain": domain,
-                        "counts": {
-                            code.name.lower(): int(np.count_nonzero(codes == code))
-                            for code in EdgeBoundStatus
-                        },
-                    }
-                )
-                del graph
-        measured["route_attempts"] = len(travel_load)
+                    del graph
+            measured["route_attempts"] = len(travel_load)
 
     with _meter_phase("fixed_and_timed_loss", identifier, timings, emit) as measured:
         physical_loss = evaluate_loss_task(
@@ -504,11 +523,16 @@ def _evaluate_arrays(
             sensitivities=False,
             timelines=False,
             emit=emit,
+            timing_engine=StreamedTiming()
+            if config.get("study_id") == P05A_STUDY_ID or not primary
+            else None,
+            primary_loss=primary,
         )
         fixed, timed = _loss_observations(
             physical_loss,
             arm_ids,
             timed_expected=ticks is not None,
+            primary_expected=primary,
             q=arrays["q"] if retain_paths else None,
         )
         measured["fixed_attempts"] = len(fixed)
@@ -662,6 +686,7 @@ def iter_calibration_case(
     emit: Emit,
     scope: str = "calibration",
     include_timed: bool = True,
+    include_primary: bool = True,
 ) -> Iterator[dict[str, Any]]:
     """Yield frozen task observations from one shared cold case and setting.
 
@@ -674,19 +699,36 @@ def iter_calibration_case(
         raise ValueError("expected calibration or deterministic scope")
     if scope == "deterministic" and include_timed:
         raise ValueError("deterministic scope excludes timed diagnostics")
+    if not include_primary and not include_timed:
+        raise ValueError("batch requires at least one work family")
     config = protocol.config
-    roster = config["matrix"]["scopes"][scope]
+    scopes = config["matrix"]["scopes"]
+    roster = scopes[scope]
     if case_id not in roster["case_ids"]:
         raise ValueError(f"case lies outside the frozen {scope} inventory")
     _frozen_setting(
         protocol, grid_n, edge_n, ticks, single_axis=(scope == "calibration")
     )
 
-    wanted = {
-        (bank, task_id)
-        for bank, ids in roster["task_ids_by_bank"].items()
-        for task_id in ids
-    }
+    timing_scope = config["p04_losses"]["timed_sensitivity"]["scope"]
+    timed_tasks = (
+        {
+            (bank, task_id)
+            for bank, ids in scopes[timing_scope]["task_ids_by_bank"].items()
+            for task_id in ids
+        }
+        if include_timed
+        else set()
+    )
+    wanted = timed_tasks | (
+        {
+            (bank, task_id)
+            for bank, ids in roster["task_ids_by_bank"].items()
+            for task_id in ids
+        }
+        if include_primary
+        else set()
+    )
     groups: dict[tuple[float, float], list[tuple[str, IntegratedMotionTask]]] = {}
     found = set()
     for bank in protocol.task_bank["banks"]:
@@ -714,20 +756,23 @@ def iter_calibration_case(
         timings=cold_phases,
         emit=emit,
     )
-    timed_roster = config["matrix"]["scopes"]["smoke"]["task_ids_by_bank"]
     for direction_index, (world_direction, group) in enumerate(groups.items()):
         direction = np.asarray([world_direction], dtype=np.float64)
         phases = cold_phases
         cold_phases = []
         direction_prefix = f"{identifier}/direction_{direction_index:02d}"
-        bounds = _direction_bounds(
-            arms,
-            lattice,
-            direction,
-            edge_n=edge_n,
-            identifier=direction_prefix,
-            timings=phases,
-            emit=emit,
+        bounds = (
+            _direction_bounds(
+                arms,
+                lattice,
+                direction,
+                edge_n=edge_n,
+                identifier=direction_prefix,
+                timings=phases,
+                emit=emit,
+            )
+            if include_primary
+            else None
         )
         for bank_id, task in group:
             task_prefix = f"{identifier}/{bank_id}/{task.task_id}"
@@ -742,11 +787,7 @@ def iter_calibration_case(
                 timings=phases,
                 emit=emit,
             )
-            timed_ticks = (
-                ticks
-                if include_timed and task.task_id in timed_roster.get(bank_id, ())
-                else None
-            )
+            timed_ticks = ticks if (bank_id, task.task_id) in timed_tasks else None
             routes, timed, certificates = _evaluate_arrays(
                 arrays,
                 arms,
@@ -758,6 +799,7 @@ def iter_calibration_case(
                 timings=phases,
                 emit=emit,
                 retain_paths=True,
+                primary=include_primary,
             )
             del arrays
             observation = _observation(
@@ -776,10 +818,13 @@ def iter_calibration_case(
                 scope=scope,
             )
             observation["task"].update({"x_start": task.x_start, "x_goal": task.x_goal})
+            observation["primary_applicable"] = include_primary
             observation["timing_applicable"] = timed_ticks is not None
             observation["shared_preparation"] = {
                 "case_stage": f"{identifier}/cold_lattice",
-                "direction_stage": f"{direction_prefix}/direction_bounds",
+                "direction_stage": f"{direction_prefix}/direction_bounds"
+                if include_primary
+                else None,
             }
             phases = []
             yield observation

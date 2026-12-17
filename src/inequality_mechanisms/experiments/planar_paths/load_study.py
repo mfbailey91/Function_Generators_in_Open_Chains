@@ -129,6 +129,32 @@ def _float(value: np.floating[Any]) -> float | None:
     return float(value) if math.isfinite(value) else None
 
 
+def task_geometry_arrays(lattice: TaskLattice, *, n_base_nodes: int) -> Arrays:
+    """Return exact geometry and endpoints without evaluating static force."""
+    q = lattice.q_nodes.copy()
+    endpoints = np.array([lattice.start, lattice.goal], dtype=np.int64)
+    historical_endpoints = q[endpoints].copy()
+    if np.any(
+        np.linalg.norm(historical_endpoints - lattice.requested_q, axis=1) > 1e-9
+    ):
+        raise ValueError("P03 inherited attachments exceed the frozen tolerance")
+    for endpoint, exact in zip(endpoints, lattice.requested_q, strict=True):
+        if endpoint < n_base_nodes and not np.array_equal(q[endpoint], exact):
+            raise ValueError("P03 task deduplicated to a distinct historical vertex")
+        q[endpoint] = exact
+    return {
+        "q": q,
+        "directed_edges": lattice.edge_ids,
+        "travel": lattice.travel,
+        "node_valid": lattice.node_valid,
+        "b_nodes": lattice.b_nodes,
+        "b_edges": lattice.b_edges,
+        "axial_edges": lattice.axial_only,
+        "endpoints": endpoints,
+        "historical_attachment_q": historical_endpoints,
+    }
+
+
 def build_task_force_arrays(
     lattice: TaskLattice,
     arms: Mapping[str, AtlasArm],
@@ -141,18 +167,13 @@ def build_task_force_arrays(
     n: int,
 ) -> Arrays:
     """Reuse each direction's branch/edge work and evaluate exact connectors once."""
-    q, edges = lattice.q_nodes.copy(), lattice.edge_ids
+    geometry = task_geometry_arrays(lattice, n_base_nodes=n_base_nodes)
+    q, edges, endpoints = (
+        geometry["q"],
+        geometry["directed_edges"],
+        geometry["endpoints"],
+    )
     tail = edges[n_base_edges:]
-    endpoints = np.array([lattice.start, lattice.goal], dtype=np.int64)
-    historical_endpoints = q[endpoints].copy()
-    if np.any(
-        np.linalg.norm(historical_endpoints - lattice.requested_q, axis=1) > 1e-9
-    ):
-        raise ValueError("P03 inherited attachments exceed the frozen tolerance")
-    for endpoint, exact in zip(endpoints, lattice.requested_q, strict=True):
-        if endpoint < n_base_nodes and not np.array_equal(q[endpoint], exact):
-            raise ValueError("P03 task deduplicated to a distinct historical vertex")
-        q[endpoint] = exact
     forcers: dict[str, list[NDArray[Any]]] = {
         "nominal": [],
         "lower": [],
@@ -235,15 +256,7 @@ def build_task_force_arrays(
         arrays["node_upper"][endpoint_conflicts] = np.inf
         arrays["node_lower"][endpoint_conflicts] = 0.0
     return {
-        "q": q,
-        "directed_edges": edges,
-        "travel": lattice.travel,
-        "node_valid": lattice.node_valid,
-        "b_nodes": lattice.b_nodes,
-        "b_edges": lattice.b_edges,
-        "axial_edges": lattice.axial_only,
-        "endpoints": endpoints,
-        "historical_attachment_q": historical_endpoints,
+        **geometry,
         "edge_nominal_conflict": edge_conflicts,
         "node_nominal_conflict": endpoint_conflicts,
         **arrays,

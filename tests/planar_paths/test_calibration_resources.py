@@ -210,7 +210,8 @@ def test_frozen_resource_keys_and_all_unmeasured_denominators() -> None:
 def test_registered_cpu_storage_rss_and_retry_bounds() -> None:
     config, receipt, budget, identity = _qualified_fixture()
     result = _check(config, receipt, budget, identity)
-    assert result["status"] == "qualified"
+    assert result["status"] == "held"
+    assert result["blockers"] == ["calibration_gate_has_not_passed"]
     assert result["upper_bound"] == {
         "cpu_seconds_by_phase": {
             "generation": 6,
@@ -236,6 +237,7 @@ def test_registered_cpu_storage_rss_and_retry_bounds() -> None:
     )
     assert result["status"] == "held"
     assert result["blockers"] == [
+        "calibration_gate_has_not_passed",
         "aggregate_cpu_seconds_budget_exceeded",
         "peak_combined_bytes_budget_exceeded",
         "aggregate_rss_bytes_budget_exceeded",
@@ -313,7 +315,9 @@ def test_partial_same_key_bound_needs_verified_target_proof() -> None:
         in (decision["unqualified_keys"][0]["reasons"])
     )
     qualified = _check(config, witness, budget, identity, proof_sha256="4" * 64)
-    assert qualified["status"] == "qualified"
+    assert qualified["status"] == "held"
+    assert qualified["blockers"] == ["calibration_gate_has_not_passed"]
+    assert qualified["qualified_keys"] == 1
     assert qualified["expected_attempts"] == {"primary": 2}
     wrong = replace(
         witness,
