@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
+from unicodedata import normalize
 
 from inequality_mechanisms.audits.planar_paths import (
     PLANAR_MISSION_BRANCH,
@@ -65,6 +67,26 @@ _PILOTS = {
 _RUNS = {*_PILOTS, "p05a_calibration_v1", "p05a_deterministic_v1", "p05a_review_v1"}
 
 
+def _candidate_shards(raw: Any) -> tuple[tuple[str, str], ...]:
+    """Reject name collisions even on case-insensitive, normalization-folding disks."""
+    shards = _shards(raw)
+    names: set[str] = set()
+    paths: set[Path] = set()
+    for key, value in shards:
+        name = normalize("NFC", key).casefold()
+        path = Path(normalize("NFC", value).casefold())
+        if name in _RESERVED or _RESERVED.intersection(path.parts):
+            raise RunAdmissionError("P05A shard ID or path is reserved metadata")
+        if name in names or any(
+            path == prior or path in prior.parents or prior in path.parents
+            for prior in paths
+        ):
+            raise RunAdmissionError("P05A shard identifiers or paths physically alias")
+        names.add(name)
+        paths.add(path)
+    return shards
+
+
 def inspect_p05a_run(repo_root: Path, run_id: str) -> PlanarRunAdmission:
     """Read and validate one exact candidate admission without mutation."""
     repo = repo_root.expanduser().resolve(strict=True)
@@ -108,12 +130,7 @@ def inspect_p05a_run(repo_root: Path, run_id: str) -> PlanarRunAdmission:
     inputs = admission["inputs"]
     if not isinstance(inputs, Mapping) or set(inputs) != {"config", "bank", "task"}:
         raise RunAdmissionError("P05A requires committed config, bank and task inputs")
-    shards = _shards(admission["expected_shards"])
-    if any(
-        key in _RESERVED or _RESERVED.intersection(Path(path).parts)
-        for key, path in shards
-    ):
-        raise RunAdmissionError("P05A shard ID or path is reserved metadata")
+    shards = _candidate_shards(admission["expected_shards"])
     return PlanarRunAdmission(
         run_id,
         roots[run_id],
@@ -137,7 +154,12 @@ def _campaign_inputs(run: PlanarRunAdmission) -> CampaignInputs:
     )
 
 
-def verify_p05a_admitted_inputs(repo: Path, run: PlanarRunAdmission) -> CampaignInputs:
+def verify_p05a_admitted_inputs(
+    repo: Path,
+    run: PlanarRunAdmission,
+    *,
+    read_only: bool = False,
+) -> CampaignInputs:
     """Reject cross-version identities before invoking an output operation."""
     identity = _campaign_inputs(run)
     assert run.config and run.bank and run.task
@@ -208,13 +230,39 @@ def verify_p05a_admitted_inputs(repo: Path, run: PlanarRunAdmission) -> Campaign
         raise RunAdmissionError(
             "P05A requires a registered generation, replay and retry allowance"
         )
+    recovery = config.get("recovery_limits")
+    integer_fields = {
+        "cpu_microseconds",
+        "retained_bytes",
+        "temporary_bytes",
+        "combined_bytes",
+        "rss_bytes",
+        "max_attempts",
+    }
+    if (
+        not isinstance(recovery, Mapping)
+        or set(recovery) != integer_fields
+        or any(
+            type(recovery[name]) is not int or recovery[name] <= 0
+            for name in integer_fields
+        )
+        or recovery["cpu_microseconds"]
+        > 1_000_000
+        * (admission["generation_cpu_seconds"] + admission["retry_cpu_seconds"])
+        or recovery["retained_bytes"] > admission["retained_bytes"]
+        or recovery["combined_bytes"] > admission["peak_combined_bytes"]
+        or recovery["rss_bytes"] > admission["peak_rss_bytes"]
+    ):
+        raise RunAdmissionError(
+            "P05A recovery budgets exceed or lack a registered allowance"
+        )
     if run.run_id in _PILOTS and (
         config.get("settings") != _PILOTS[run.run_id]
         or (config.get("case_id"), config.get("bank_id"), config.get("task_id"))
         != ("span_j1_175_j2_175", "application", "application_000")
     ):
         raise ProductionSourceError("P05A pilot shape differs from its declared work")
-    if run.run_id not in _PILOTS:
+    if run.run_id not in _PILOTS and not read_only:
         raise RunAdmissionError(
             "P05A needs a verified campaign or derived-product admission adapter"
         )

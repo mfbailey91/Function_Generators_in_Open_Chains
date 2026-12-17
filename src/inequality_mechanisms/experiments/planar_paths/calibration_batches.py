@@ -172,6 +172,7 @@ def bind_batch_attempts(
                     feasible,
                     value,
                     reason=row.get("reason")
+                    or (row.get("reachability") or {}).get("reason")
                     or (row["status"] if status != row["status"] else None),
                 )
 

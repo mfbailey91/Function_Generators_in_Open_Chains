@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from inequality_mechanisms.audits.planar_p05a import (
+    _candidate_shards,
     inspect_p05a_run,
     preflight_p05a_fresh,
 )
@@ -94,3 +95,18 @@ def test_v1_guard_cannot_open_a_p05a_destination() -> None:
             mission_path=Path("docs/software/planning/codex/PLANAR_PATHS/mission.json"),
         )
     assert not (REPO / expected).exists()
+
+
+@pytest.mark.parametrize(
+    "roster",
+    [
+        {"Launch": "science.json"},
+        {"science": "Launch.json"},
+        {"one": "cells/A.json", "two": "cells/a.json"},
+        {"one": "Cells", "two": "cells/result.json"},
+        {"ONE": "a.json", "one": "b.json"},
+    ],
+)
+def test_p05a_metadata_and_case_aliases_are_rejected(roster) -> None:
+    with pytest.raises(RunAdmissionError, match="reserved metadata|physically alias"):
+        _candidate_shards(roster)

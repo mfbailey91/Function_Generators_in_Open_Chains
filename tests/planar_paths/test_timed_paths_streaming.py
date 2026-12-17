@@ -223,3 +223,32 @@ def test_duration_budget_charges_nonfinite_candidates_before_evaluation() -> Non
     )
     assert out.status == "budget_exhausted"
     assert rows == 2 == out.attempted_relaxations + 2
+
+
+def test_candidate_reason_distinguishes_structural_and_constraint_failures() -> None:
+    from inequality_mechanisms.experiments.planar_paths.loss_study import (
+        _candidate_timing_status,
+    )
+    from inequality_mechanisms.search.timed_paths import TimedPathResult
+
+    structural = {
+        "minimum_hops": 3,
+        "structural_tick_shortage": True,
+        "structurally_eligible_edges": 0,
+    }
+    result = TimedPathResult("infeasible", 2)
+    assert _candidate_timing_status(result, structural)["reason"] == (
+        "structural_tick_shortage"
+    )
+    structural["minimum_hops"] = 1
+    structural["structural_tick_shortage"] = False
+    failure = _candidate_timing_status(result, structural)
+    assert failure["reason"] == "proven_constraint_failure"
+    assert failure["certified_exact_horizon"] is False
+    assert failure["optimistic_exact_horizon"] is False
+    unresolved = _candidate_timing_status(
+        TimedPathResult("unresolved", 2, optimistic_loss=0.25), structural
+    )
+    assert unresolved["reason"] == "unresolved_feasibility"
+    assert unresolved["certified_exact_horizon"] is False
+    assert unresolved["optimistic_exact_horizon"] is True
