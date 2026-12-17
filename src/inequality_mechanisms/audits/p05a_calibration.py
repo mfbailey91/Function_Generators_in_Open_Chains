@@ -74,18 +74,46 @@ def _batch_inventory(protocol: PlanarProtocol) -> dict[str, list[bytes]]:
 
 
 def require_independent_phases(sealed: SealedPackage) -> None:
-    """Every raw batch must be charged to its own successful phase attempt."""
+    """Require completed metering for original or verified retained raw bytes."""
     phases: dict[str, set[str]] = {"generation": set(), "independent_replay": set()}
-    completed = {
-        receipt.attempt_id
-        for receipt in sealed.metered_attempts
-        if receipt.status == "completed"
-    }
+    receipts = {meter.attempt_id: meter for meter in sealed.metered_attempts}
+    requests = {request.attempt_id: request for request in sealed.attempt_requests}
+    hashes = {row.shard_id: row.sha256 for row in sealed.shards}
+    retained = {proof.shard_id: proof for proof in sealed.retained_verifications}
+    require(
+        requests.keys() == receipts.keys(),
+        "P05A phase metering lacks its journal reservations",
+    )
     for shard_id, attempt_id in sealed.published_by:
         phase = shard_id.partition("/")[0]
-        if phase in phases:
-            require(attempt_id in completed, "P05A raw phase lacks complete metering")
-            phases[phase].add(attempt_id)
+        if phase not in phases:
+            continue
+        original = requests.get(attempt_id)
+        require(
+            original is not None and original.phase == phase and shard_id in hashes,
+            "P05A publisher does not belong to the raw shard's phase",
+        )
+        meter = receipts[attempt_id]
+        phases[phase].add(attempt_id)
+        if meter.status != "completed":
+            proof = retained.get(shard_id)
+            require(proof is not None, "P05A retained shard lacks complete metering")
+            assert proof is not None
+            retry = requests.get(proof.retry_attempt_id)
+            retry_meter = receipts.get(proof.retry_attempt_id)
+            require(
+                proof.publisher_attempt_id == attempt_id
+                and proof.phase == phase
+                and proof.sha256 == hashes[shard_id]
+                and retry is not None
+                and retry.phase == phase
+                and retry.kind == "retry"
+                and retry_meter is not None
+                and retry_meter.status == "completed"
+                and (shard_id, proof.sha256) in retry_meter.revalidated_shards,
+                "P05A retained shard lacks independently verified same-phase metering",
+            )
+            phases[phase].add(proof.retry_attempt_id)
     generation, replay = phases.values()
     require(
         generation and replay and generation.isdisjoint(replay),
@@ -126,13 +154,17 @@ def verify_phase_proofs(
             groups[owner].append((shard, hashed[shard]))
     charges = {"generation": 0, "independent_replay": 0, "retry": 0}
     originals: set[str] = set()
+    requests = {request.attempt_id: request for request in sealed.attempt_requests}
     for attempt in sealed.metered_attempts:
+        request = requests[attempt.attempt_id]
         proof = read_phase_proof(attempt.attempt_id)
         if proof is None:
             raise ValueError("P05A lacks independent phase publication evidence")
         rows = tuple(sorted(groups[attempt.attempt_id]))
         require(
             proof.attempt_id == attempt.attempt_id
+            and proof.phase == request.phase
+            and proof.kind == request.kind
             and proof.phase in {"generation", "independent_replay"}
             and proof.kind in {"initial", "retry"}
             and proof.journal_sha256 == attempt.journal_sha256
@@ -254,7 +286,7 @@ def verify_p05a_calibration(
                 require(
                     set(batch) == {"schema_version", "shard_id", "rows"}
                     and batch["schema_version"]
-                    == "planar.paths.p05a.calibration_batch.v1"
+                    == "planar.paths.p05a.calibration_batch.v2"
                     and batch["shard_id"] == shard_id
                     and isinstance(batch["rows"], list),
                     "P05A calibration batch has a stale or malformed identity",

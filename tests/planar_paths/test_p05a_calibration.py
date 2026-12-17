@@ -324,8 +324,12 @@ def test_replayed_batches_have_distinct_completed_metered_attempts() -> None:
     from pathlib import Path
 
     from inequality_mechanisms.audits.p05a_calibration import require_independent_phases
-    from inequality_mechanisms.audits.v4_production_guard import ProductionIdentity
+    from inequality_mechanisms.audits.v4_production_guard import (
+        ProductionIdentity,
+        VerifiedShard,
+    )
     from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
+        AttemptRequest,
         MeterReceipt,
         SealedPackage,
     )
@@ -339,7 +343,12 @@ def test_replayed_batches_have_distinct_completed_metered_attempts() -> None:
         "completed",
         "4" * 64,
         "5" * 64,
-        (),
+        (
+            VerifiedShard("generation/one", "a", Path("/private/tmp/a"), "a" * 64),
+            VerifiedShard(
+                "independent_replay/one", "b", Path("/private/tmp/b"), "b" * 64
+            ),
+        ),
         (),
         2,
         36,
@@ -350,9 +359,13 @@ def test_replayed_batches_have_distinct_completed_metered_attempts() -> None:
             ("independent_replay/one", "attempt_0002"),
         ),
         (receipt("attempt_0001"), receipt("attempt_0002")),
+        attempt_requests=(
+            AttemptRequest("attempt_0001", "b" * 64, 2, "generation"),
+            AttemptRequest("attempt_0002", "b" * 64, 2, "independent_replay"),
+        ),
     )
     require_independent_phases(package)
-    with pytest.raises(ValueError, match="independent"):
+    with pytest.raises(ValueError, match="does not belong"):
         require_independent_phases(
             replace(
                 package,
@@ -362,7 +375,7 @@ def test_replayed_batches_have_distinct_completed_metered_attempts() -> None:
                 ),
             )
         )
-    with pytest.raises(ValueError, match="complete metering"):
+    with pytest.raises(ValueError, match="journal reservations"):
         require_independent_phases(
             replace(package, metered_attempts=package.metered_attempts[:1])
         )
@@ -378,6 +391,7 @@ def test_phase_proofs_bind_replay_shard_bytes_and_separate_cpu_partitions() -> N
         VerifiedShard,
     )
     from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
+        AttemptRequest,
         MeterReceipt,
         SealedPackage,
     )
@@ -410,6 +424,10 @@ def test_phase_proofs_bind_replay_shard_bytes_and_separate_cpu_partitions() -> N
         False,
         owners,
         meters,
+        attempt_requests=(
+            AttemptRequest("attempt_0001", "4" * 64, 600_000, "generation"),
+            AttemptRequest("attempt_0002", "4" * 64, 600_000, "independent_replay"),
+        ),
     )
     proofs = {
         owner: CalibrationPhaseProof(

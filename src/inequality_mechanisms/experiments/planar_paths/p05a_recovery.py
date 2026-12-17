@@ -13,6 +13,7 @@ import json
 import os
 import re
 import stat
+from collections import defaultdict
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
@@ -53,6 +54,14 @@ _STAGED_SHARD = Path(".v4_pending/shard.partial")
 _STAGED_MANIFEST = Path(".v4_pending/manifest.json.partial")
 _MANIFEST = Path("manifest.json")
 _LEDGER = Path("resume.json")
+_JOURNAL = Path("attempt_journal.jsonl")
+Phase = Literal["generation", "independent_replay"]
+AttemptKind = Literal["initial", "retry"]
+_PHASE_FIELDS = {
+    "generation": "generation_cpu_seconds",
+    "independent_replay": "replay_cpu_seconds",
+    "retry": "retry_cpu_seconds",
+}
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _PEAK_FIELDS = ("retained_bytes", "temporary_bytes", "combined_bytes", "rss_bytes")
 
@@ -85,6 +94,8 @@ class AttemptRequest:
     attempt_id: str
     binding_sha256: str
     cpu_cap_microseconds: int
+    phase: Phase = "generation"
+    kind: AttemptKind = "initial"
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +111,20 @@ class MeterReceipt:
     combined_bytes: int
     rss_bytes: int
     journal_sha256: str
+    revalidated_shards: tuple[tuple[str, str], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class RetainedVerification:
+    """A same-phase retry independently checked immutable published bytes."""
+
+    binding_sha256: str
+    phase: Phase
+    shard_id: str
+    sha256: str
+    publisher_attempt_id: str
+    retry_attempt_id: str
+    inode: tuple[int, int]
 
 
 ReadMeter = Callable[[AttemptRequest], MeterReceipt | None]
@@ -188,11 +213,133 @@ def _binding(payload: Mapping[str, Any]) -> str:
         )
     }
     contract["limits"] = payload["p05a"]["limits"]
+    contract["phase_caps"] = payload["p05a"]["phase_caps"]
     return hashlib.sha256(_bytes(contract)).hexdigest()
 
 
+def _journal_record(kind: str, record: Any) -> dict[str, Any]:
+    return {"kind": kind, "record": record}
+
+
+def _journal_header(payload: Mapping[str, Any]) -> dict[str, Any]:
+    return _journal_record("run", {"binding_sha256": _binding(payload)})
+
+
+def _create_attempt_journal(root: Path, payload: Mapping[str, Any]) -> None:
+    data = _bytes(_journal_header(payload))
+    _write_shard_payload(_create_file(root / _JOURNAL), data)
+    _sync_dir(root)
+
+
+def _append_attempt_event(root: Path, event: Mapping[str, Any]) -> None:
+    path = root / _JOURNAL
+    _inode(path)
+    fd = os.open(path, os.O_APPEND | os.O_WRONLY | os.O_NOFOLLOW)
+    _write_shard_payload(fd, _bytes(event))
+
+
+@dataclass(frozen=True, slots=True)
+class _JournalPosition:
+    sha256: str
+    reservations: int
+
+
+def _check_journal(root: Path, payload: Mapping[str, Any]) -> _JournalPosition:
+    """An independently enumerable journal fences every ledger checkpoint."""
+    try:
+        records = _journal_records(payload)
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise ProductionResumeError(
+            "P05A durable attempt journal ledger is invalid"
+        ) from exc
+    path = root / _JOURNAL
+    _assert_no_symlink_components(root, path, label="P05A durable attempt journal")
+    _require(path.is_file(), "P05A durable attempt journal is missing")
+    with path.open("rb") as stream:
+        data = stream.read(MAX_PRODUCTION_METADATA_BYTES + 1)
+    _require(
+        len(data) <= MAX_PRODUCTION_METADATA_BYTES
+        and data == b"".join(map(_bytes, records)),
+        "P05A durable attempt journal disagrees with the ledger; spending is held",
+    )
+    reservations = sum(
+        line.startswith(b'{"kind":"reserve",') for line in data.splitlines()
+    )
+    return _JournalPosition(hashlib.sha256(data).hexdigest(), reservations)
+
+
+def _journal_records(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
+    state = payload["p05a"]
+    records = [_journal_header(payload)]
+    events: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in state["shard_events"]:
+        events[row["record"]["attempt_id"]].append(row)
+    for entry in state["attempts"]:
+        request = entry["request"]
+        records.append(_journal_record("reserve", request))
+        records.extend(events.pop(request["attempt_id"], ()))
+        if entry["receipt"] is not None:
+            records.append(_journal_record("settle", entry["receipt"]))
+    _require(
+        not events, "P05A durable attempt journal has an unknown publication attempt"
+    )
+    if state["seal_requested"]:
+        records.append(_journal_record("seal", state["terminal"]))
+    return records
+
+
+def _request_binding(
+    run_binding: str,
+    attempt_id: str,
+    cpu_cap: int,
+    phase: str,
+    kind: str,
+) -> str:
+    return hashlib.sha256(
+        _bytes(
+            {
+                "run_binding_sha256": run_binding,
+                "attempt_id": attempt_id,
+                "cpu_cap_microseconds": cpu_cap,
+                "phase": phase,
+                "kind": kind,
+            }
+        )
+    ).hexdigest()
+
+
+def _phase_bucket(request: AttemptRequest) -> str:
+    return "retry" if request.kind == "retry" else request.phase
+
+
+def _attempt_spending(attempts: list[dict[str, Any]]) -> dict[str, int]:
+    charges = dict.fromkeys(_PHASE_FIELDS, 0)
+    for entry in attempts:
+        if entry["receipt"] is not None:
+            charges[_phase_bucket(AttemptRequest(**entry["request"]))] += entry[
+                "receipt"
+            ]["cpu_microseconds"]
+    return charges
+
+
+def _staged_revalidations(
+    state: Mapping[str, Any], attempt_id: str
+) -> tuple[tuple[str, str], ...]:
+    return tuple(
+        sorted(
+            (event["record"]["shard_id"], event["record"]["sha256"])
+            for event in state["shard_events"]
+            if event["kind"] == "revalidate"
+            and event["record"]["attempt_id"] == attempt_id
+        )
+    )
+
+
 def _verified_charge(
-    entry: Mapping[str, Any], read_meter: ReadMeter, limits: RecoveryLimits
+    entry: Mapping[str, Any],
+    read_meter: ReadMeter,
+    limits: RecoveryLimits,
+    state: Mapping[str, Any],
 ) -> MeterReceipt:
     request = AttemptRequest(**entry["request"])
     receipt = read_meter(request)
@@ -222,11 +369,193 @@ def _verified_charge(
         >= max(receipt.retained_bytes, receipt.temporary_bytes),
         "P05A meter receipt is inconsistent with the exact attempt or resource caps",
     )
+    expected = _staged_revalidations(state, request.attempt_id)
+    _require(
+        receipt.revalidated_shards
+        == (expected if receipt.status == "completed" else ()),
+        "P05A retry metering does not authenticate the exact regenerated bytes",
+    )
     if entry["receipt"] is not None:
         _require(
-            entry["receipt"] == asdict(receipt), "P05A recorded meter receipt changed"
+            _bytes(entry["receipt"]) == _bytes(asdict(receipt)),
+            "P05A recorded meter receipt changed",
         )
     return receipt
+
+
+def _shard_phase(shard_id: str) -> str | None:
+    prefix = shard_id.partition("/")[0]
+    return prefix if prefix in {"generation", "independent_replay"} else None
+
+
+def _requests(state: Mapping[str, Any]) -> dict[str, AttemptRequest]:
+    return {
+        row["request"]["attempt_id"]: AttemptRequest(**row["request"])
+        for row in state["attempts"]
+    }
+
+
+def _publications(state: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    return {
+        event["record"]["shard_id"]: event["record"]
+        for event in state["shard_events"]
+        if event["kind"] == "publication"
+    }
+
+
+def _decode_receipt(raw: Mapping[str, Any]) -> MeterReceipt:
+    return MeterReceipt(
+        **(
+            dict(raw)
+            | {
+                "revalidated_shards": tuple(
+                    (name, digest) for name, digest in raw["revalidated_shards"]
+                )
+            }
+        )
+    )
+
+
+def _settled_receipts(state: Mapping[str, Any]) -> dict[str, MeterReceipt]:
+    return {
+        row["request"]["attempt_id"]: _decode_receipt(row["receipt"])
+        for row in state["attempts"]
+        if row["receipt"] is not None
+    }
+
+
+def _retained_verifications(
+    state: Mapping[str, Any],
+) -> tuple[RetainedVerification, ...]:
+    receipts = _settled_receipts(state)
+    verified = []
+    for event in state["shard_events"]:
+        if event["kind"] != "revalidate":
+            continue
+        proof = dict(event["record"])
+        retry = proof.pop("attempt_id")
+        receipt = receipts.get(retry)
+        if receipt is not None and receipt.status == "completed":
+            proof["inode"] = tuple(proof["inode"])
+            verified.append(RetainedVerification(**proof, retry_attempt_id=retry))
+    return tuple(verified)
+
+
+def _missing_verifications(payload: Mapping[str, Any]) -> set[str]:
+    state = payload["p05a"]
+    receipts = _settled_receipts(state)
+    verified = {proof.shard_id for proof in _retained_verifications(state)}
+    return {
+        row["shard_id"]
+        for row in payload["completed_shards"]
+        if row["shard_id"] not in verified
+        and (
+            (receipt := receipts.get(state["shard_attempts"][row["shard_id"]])) is None
+            or receipt.status != "completed"
+        )
+    }
+
+
+def _verify_original_file(root: Path, original: Mapping[str, Any]) -> None:
+    path = root / original["path"]
+    _assert_no_symlink_components(root, path, label="P05A retained shard")
+    _require(
+        path.is_file()
+        and _inode(path) == original["inode"]
+        and sha256_file(path, max_bytes=MAX_PRODUCTION_SHARD_BYTES)
+        == original["sha256"],
+        "P05A retained shard bytes changed or original inode differs",
+    )
+
+
+def _verify_shard_events(
+    root: Path, payload: Mapping[str, Any]
+) -> tuple[RetainedVerification, ...]:
+    """Reconcile durable original publishers and completed retry proof."""
+    state = payload["p05a"]
+    requests = _requests(state)
+    receipts = _settled_receipts(state)
+    original: dict[str, Mapping[str, Any]] = {}
+    seen_checks: set[tuple[str, str]] = set()
+    for row in state["shard_events"]:
+        item, kind = row["record"], row["kind"]
+        shard_id = item["shard_id"]
+        request = requests[item["attempt_id"]]
+        if kind == "publication":
+            _require(
+                set(item) == {"attempt_id", "shard_id", "path", "sha256", "inode"}
+                and shard_id not in original
+                and _shard_phase(shard_id) in {None, request.phase},
+                "P05A durable original publication is inconsistent",
+            )
+            original[shard_id] = item
+            continue
+        stored = original.get(shard_id)
+        publisher = requests.get(item.get("publisher_attempt_id", ""))
+        receipt = receipts.get(publisher.attempt_id) if publisher else None
+        key = (request.attempt_id, shard_id)
+        _require(
+            kind == "revalidate"
+            and set(item)
+            == {
+                "attempt_id",
+                "binding_sha256",
+                "phase",
+                "shard_id",
+                "sha256",
+                "publisher_attempt_id",
+                "inode",
+            }
+            and stored is not None
+            and publisher is not None
+            and request.kind == "retry"
+            and request.phase == publisher.phase == item["phase"]
+            and _binding(payload) == item["binding_sha256"]
+            and stored["attempt_id"] == publisher.attempt_id
+            and stored["inode"] == item["inode"]
+            and stored["sha256"] == item["sha256"]
+            and receipt is not None
+            and receipt.status in {"interrupted", "failed"}
+            and key not in seen_checks,
+            "P05A retained verification differs from the original same-phase publisher",
+        )
+        seen_checks.add(key)
+
+    represented = set()
+    for row in payload["completed_shards"]:
+        shard_id = row["shard_id"]
+        event = original.get(shard_id)
+        _require(
+            event is not None
+            and event["path"] == row["path"]
+            and event["sha256"] == row["sha256"]
+            and event["attempt_id"] == state["shard_attempts"].get(shard_id),
+            "P05A completed shard differs from its durable original publication",
+        )
+        assert event is not None
+        _verify_original_file(root, event)
+        represented.add(shard_id)
+
+    pending = payload["pending_shard"]
+    if pending is not None and state["pending_sha256"] is not None:
+        shard_id = pending["shard_id"]
+        event = original.get(shard_id)
+        _require(
+            event is not None
+            and event["path"] == pending["path"]
+            and event["attempt_id"] == state["shard_attempts"].get(shard_id)
+            and event["inode"] == state["pending_inode"]
+            and event["sha256"] == state["pending_sha256"],
+            "P05A pending shard differs from its durable original publication",
+        )
+        represented.add(shard_id)
+    _require(set(original) == represented, "P05A durable publication roster differs")
+    verified = _retained_verifications(state)
+    _require(
+        len(verified) == len({proof.shard_id for proof in verified}),
+        "P05A retained shard has duplicate completed repair proofs",
+    )
+    return verified
 
 
 def _finish_pending(payload: dict[str, Any]) -> None:
@@ -343,26 +672,122 @@ class RecoveryWriter:
         assert isinstance(active, dict)
         return active
 
-    def begin_attempt(self, cpu_cap_microseconds: int) -> AttemptRequest:
-        """Persist an exact reservation before the source-owned worker can run."""
+    def _append(self, kind: str, record: Any) -> dict[str, Any]:
+        event = _journal_record(kind, record)
+        journal = self._root / _JOURNAL
+        size = len(_bytes(event))
+        _require(
+            journal.lstat().st_size + size <= MAX_PRODUCTION_METADATA_BYTES,
+            "P05A durable attempt journal exceeds its metadata cap",
+        )
+        self._budget_growth(retained=size)
+        _append_attempt_event(self._root, event)
+        return event
+
+    def begin_attempt(
+        self,
+        cpu_cap_microseconds: int,
+        *,
+        phase: Phase = "generation",
+        kind: AttemptKind = "initial",
+    ) -> AttemptRequest:
+        """Durably reserve a unique phase-bounded attempt before work starts."""
         _require(not self._state["terminal"], "P05A terminal attempt cannot run")
-        _require(self.missing_shards, "P05A package has no missing work")
         _require(self._active() is None, "P05A attempt has unsettled spending")
+        journal = _check_journal(self._root, self._payload)
+        _check_accounting(self._payload, self._limits, self._read_meter)
+        _verify_shard_events(self._root, self._payload)
+        _require(
+            phase in {"generation", "independent_replay"},
+            "P05A attempt phase is invalid",
+        )
+        _require(kind in {"initial", "retry"}, "P05A attempt kind is invalid")
+        _require(
+            self.missing_shards
+            or (kind == "retry" and _missing_verifications(self._payload)),
+            "P05A package has no missing work or retained verification",
+        )
+        attempts = self._state["attempts"]
         _require(
             type(cpu_cap_microseconds) is int
             and 0
             < cpu_cap_microseconds
             <= self._limits.cpu_microseconds - self.spent_cpu_microseconds
-            and len(self._state["attempts"]) < self._limits.max_attempts,
+            and journal.reservations < self._limits.max_attempts,
             "P05A attempt budget exhausted",
         )
-        ordinal = len(self._state["attempts"]) + 1
-        request = AttemptRequest(
-            f"attempt_{ordinal:04d}", _binding(self._payload), cpu_cap_microseconds
+        prior_phase = any(entry["request"]["phase"] == phase for entry in attempts)
+        _require(
+            prior_phase == (kind == "retry"), "P05A phase initial/retry order differs"
         )
-        self._state["attempts"].append({"request": asdict(request), "receipt": None})
+        ordinal = journal.reservations + 1
+        attempt_id = f"attempt_{ordinal:04d}"
+        request = AttemptRequest(
+            attempt_id,
+            _request_binding(
+                _binding(self._payload), attempt_id, cpu_cap_microseconds, phase, kind
+            ),
+            cpu_cap_microseconds,
+            phase,
+            kind,
+        )
+        bucket = _phase_bucket(request)
+        _require(
+            cpu_cap_microseconds + _attempt_spending(attempts)[bucket]
+            <= self._state["phase_caps"][bucket],
+            "P05A phase CPU reservation exceeds the registered partition",
+        )
+        record = asdict(request)
+        self._append("reserve", record)
+        attempts.append({"request": record, "receipt": None})
         self._checkpoint()
         return request
+
+    def revalidate_retained(self, shard_id: str, regenerated: bytes) -> None:
+        """Check separately regenerated bytes without replacing the retained file."""
+        active = self._active()
+        _require(
+            active is not None, "P05A revalidation needs a metered same phase retry"
+        )
+        assert active is not None
+        request = AttemptRequest(**active["request"])
+        original = _publications(self._state).get(shard_id)
+        _require(
+            original is not None and shard_id in _missing_verifications(self._payload),
+            "P05A retained publisher does not need verification",
+        )
+        assert original is not None
+        publisher = _requests(self._state)[original["attempt_id"]]
+        _require(
+            request.kind == "retry" and request.phase == publisher.phase,
+            "P05A revalidation needs a metered same phase retry",
+        )
+        digest = original["sha256"]
+        _require(
+            isinstance(regenerated, bytes)
+            and len(regenerated) <= MAX_PRODUCTION_SHARD_BYTES
+            and hashlib.sha256(regenerated).hexdigest() == digest,
+            "P05A independently regenerated bytes do not match the retained shard",
+        )
+        _verify_original_file(self._root, original)
+        _require(
+            not any(
+                name == shard_id
+                for name, _ in _staged_revalidations(self._state, request.attempt_id)
+            ),
+            "P05A retained shard verification is duplicated in this retry",
+        )
+        record = {
+            "attempt_id": request.attempt_id,
+            "binding_sha256": _binding(self._payload),
+            "phase": request.phase,
+            "shard_id": shard_id,
+            "sha256": digest,
+            "publisher_attempt_id": publisher.attempt_id,
+            "inode": original["inode"],
+        }
+        self._state["shard_events"].append(self._append("revalidate", record))
+        self._checkpoint()
 
     def publish(self, shard_id: str, data: bytes) -> None:
         """Record an in-flight file, sync its exact bytes, and publish once."""
@@ -375,6 +800,11 @@ class RecoveryWriter:
         _require(
             isinstance(data, bytes) and len(data) <= MAX_PRODUCTION_SHARD_BYTES,
             "P05A scientific shard exceeds its format ceiling",
+        )
+        request = AttemptRequest(**active["request"])
+        _require(
+            _shard_phase(shard_id) in {None, request.phase},
+            "P05A shard publication is outside the attempt phase",
         )
         paths = {
             entry["shard_id"]: entry["path"]
@@ -403,9 +833,16 @@ class RecoveryWriter:
             os.close(fd)
             raise
         _write_shard_payload(fd, data)
-        self._state["pending_sha256"] = sha256_file(
-            temp, max_bytes=MAX_PRODUCTION_SHARD_BYTES
-        )
+        digest = sha256_file(temp, max_bytes=MAX_PRODUCTION_SHARD_BYTES)
+        record = {
+            "attempt_id": request.attempt_id,
+            "shard_id": shard_id,
+            "path": paths[shard_id],
+            "sha256": digest,
+            "inode": self._state["pending_inode"],
+        }
+        self._state["shard_events"].append(self._append("publication", record))
+        self._state["pending_sha256"] = digest
         self._checkpoint()
         _ensure_dirs(self._root, path.parent)
         self._budget_growth(retained=len(data))
@@ -421,7 +858,8 @@ class RecoveryWriter:
         active = self._active()
         _require(active is not None, "P05A has no active attempt to settle")
         assert active is not None
-        receipt = _verified_charge(active, self._read_meter, self._limits)
+        _check_journal(self._root, self._payload)
+        receipt = _verified_charge(active, self._read_meter, self._limits, self._state)
         self._record_receipt(active, receipt)
         self._checkpoint()
         return receipt
@@ -435,6 +873,15 @@ class RecoveryWriter:
             ),
             "P05A meter journal was reused",
         )
+        request = AttemptRequest(**entry["request"])
+        bucket = _phase_bucket(request)
+        _require(
+            _attempt_spending(self._state["attempts"])[bucket]
+            + receipt.cpu_microseconds
+            <= self._state["phase_caps"][bucket],
+            "P05A settled phase CPU exceeds the registered partition",
+        )
+        self._append("settle", asdict(receipt))
         self._state["spent_cpu_microseconds"] += receipt.cpu_microseconds
         for name in _PEAK_FIELDS:
             self._state["peak_metered"][name] = max(
@@ -453,6 +900,9 @@ class RecoveryWriter:
         _require(
             self._payload["pending_shard"] is None, "P05A cannot seal pending writes"
         )
+        _check_journal(self._root, self._payload)
+        _check_accounting(self._payload, self._limits, self._read_meter)
+        _verify_shard_events(self._root, self._payload)
         terminal = {"status": status, "reason": reason}
         prior = self._state["terminal"]
         if status == "censored":
@@ -471,16 +921,24 @@ class RecoveryWriter:
         _require(
             status != "completed" or not self.missing_shards, "P05A seal is incomplete"
         )
+        _require(
+            status != "completed" or not _missing_verifications(self._payload),
+            "P05A retained shard requires completed same-phase retry verification",
+        )
         path, draft = self._root / _MANIFEST, self._root / _STAGED_MANIFEST
         _require(
             not path.exists() and not path.is_symlink(), "P05A package is finalized"
         )
-        self._state["terminal"] = terminal
-        self._checkpoint()
+        if not self._state["seal_requested"]:
+            self._append("seal", terminal)
+            self._state["seal_requested"] = True
+            self._state["terminal"] = terminal
+            self._checkpoint()
         manifest = _final_payload(
             self._payload,
             terminal,
             sha256_file(self._root / _LEDGER),
+            _check_journal(self._root, self._payload).sha256,
             self.missing_shards,
         )
         data = _bytes(manifest)
@@ -498,6 +956,7 @@ def _final_payload(
     payload: Mapping[str, Any],
     terminal: Mapping[str, str],
     ledger_sha256: str,
+    attempt_journal_sha256: str,
     missing: tuple[str, ...],
 ) -> dict[str, Any]:
     return dict(payload) | {
@@ -506,11 +965,14 @@ def _final_payload(
         "status": terminal["status"],
         "reason": terminal["reason"],
         "resume_sha256": ledger_sha256,
+        "attempt_journal_sha256": attempt_journal_sha256,
         "missing_shard_ids": list(missing),
     }
 
 
-def _admitted_recovery_limits(repo: Path, config: RunInput) -> RecoveryLimits:
+def _admitted_recovery_limits(
+    repo: Path, config: RunInput
+) -> tuple[RecoveryLimits, dict[str, int]]:
     config_path = repo / config.path
     _assert_no_symlink_components(repo, config_path, label="P05A recovery limits")
     with config_path.open("rb") as stream:
@@ -522,7 +984,21 @@ def _admitted_recovery_limits(repo: Path, config: RunInput) -> RecoveryLimits:
     )
     configuration = json.loads(raw_config)
     try:
-        return RecoveryLimits(**configuration["recovery_limits"])
+        limits = RecoveryLimits(**configuration["recovery_limits"])
+        seconds = {
+            phase: configuration["allowance"][key]
+            for phase, key in _PHASE_FIELDS.items()
+        }
+        _require(
+            all(type(value) is int and value > 0 for value in seconds.values()),
+            "P05A generation, replay and retry CPU budgets were not registered",
+        )
+        phase_caps = {phase: value * 1_000_000 for phase, value in seconds.items()}
+        _require(
+            limits.cpu_microseconds <= sum(phase_caps.values()),
+            "P05A aggregate CPU exceeds the registered phase allowances",
+        )
+        return limits, phase_caps
     except (TypeError, KeyError) as exc:
         raise ProductionResumeError("P05A recovery limits were not registered") from exc
 
@@ -533,6 +1009,7 @@ def _new_payload(
     identity: ProductionIdentity,
     expected: Mapping[str, str],
     limits: RecoveryLimits,
+    phase_caps: dict[str, int],
 ) -> dict[str, Any]:
     return {
         "schema_version": P05A_RESUME_SCHEMA,
@@ -548,7 +1025,10 @@ def _new_payload(
         "pending_shard": None,
         "p05a": {
             "limits": asdict(limits),
+            "phase_caps": phase_caps,
             "attempts": [],
+            "shard_events": [],
+            "seal_requested": False,
             "spent_cpu_microseconds": 0,
             "peak_metered": dict.fromkeys(_PEAK_FIELDS, 0),
             "shard_attempts": {},
@@ -569,7 +1049,10 @@ def _check_accounting(
         and set(state)
         == {
             "limits",
+            "phase_caps",
             "attempts",
+            "shard_events",
+            "seal_requested",
             "spent_cpu_microseconds",
             "peak_metered",
             "shard_attempts",
@@ -579,6 +1062,12 @@ def _check_accounting(
             "terminal",
         }
         and state["limits"] == asdict(limits)
+        and isinstance(state["phase_caps"], dict)
+        and set(state["phase_caps"]) == set(_PHASE_FIELDS)
+        and all(type(cap) is int and cap > 0 for cap in state["phase_caps"].values())
+        and isinstance(state["shard_events"], list)
+        and type(state["seal_requested"]) is bool
+        and (not state["seal_requested"] or state["terminal"] is not None)
         and isinstance(state["attempts"], list)
         and len(state["attempts"]) <= limits.max_attempts
         and isinstance(state["shard_attempts"], dict)
@@ -602,6 +1091,8 @@ def _check_accounting(
     peaks = dict.fromkeys(_PEAK_FIELDS, 0)
     active = None
     known_ids = set()
+    initial_phases = set()
+    phase_spending = dict.fromkeys(_PHASE_FIELDS, 0)
     journals = set()
     for i, entry in enumerate(state["attempts"], start=1):
         _require(
@@ -613,19 +1104,38 @@ def _check_accounting(
                 "attempt_id",
                 "binding_sha256",
                 "cpu_cap_microseconds",
+                "phase",
+                "kind",
             },
             "P05A attempt ledger field mismatch",
         )
         request = AttemptRequest(**entry["request"])
         _require(
             request.attempt_id == f"attempt_{i:04d}"
-            and request.binding_sha256 == nonce
+            and request.phase in {"generation", "independent_replay"}
+            and request.kind in {"initial", "retry"}
+            and (request.phase in initial_phases) == (request.kind == "retry")
             and type(request.cpu_cap_microseconds) is int
-            and 0 < request.cpu_cap_microseconds <= limits.cpu_microseconds - spending,
+            and 0 < request.cpu_cap_microseconds <= limits.cpu_microseconds - spending
+            and request.binding_sha256
+            == _request_binding(
+                nonce,
+                request.attempt_id,
+                request.cpu_cap_microseconds,
+                request.phase,
+                request.kind,
+            ),
             "P05A prior attempt identity or CPU reservation is invalid",
         )
         known_ids.add(request.attempt_id)
-        verified = _verified_charge(entry, read_meter, limits)
+        initial_phases.add(request.phase)
+        bucket = _phase_bucket(request)
+        _require(
+            phase_spending[bucket] + request.cpu_cap_microseconds
+            <= state["phase_caps"][bucket],
+            "P05A past attempt exceeds the phase CPU partition",
+        )
+        verified = _verified_charge(entry, read_meter, limits, state)
         _require(
             verified.journal_sha256 not in journals, "P05A meter journal was reused"
         )
@@ -649,6 +1159,7 @@ def _check_accounting(
             active = (entry, verified)
         else:
             spending += verified.cpu_microseconds
+            phase_spending[bucket] += verified.cpu_microseconds
             for name in _PEAK_FIELDS:
                 peaks[name] = max(peaks[name], getattr(verified, name))
     _require(
@@ -787,7 +1298,7 @@ def open_p05a_writer(
         # The common preflight provides the exact reservation disposition.
         preflight_p05a_fresh(repo, run_id)
         raise ProductionResumeError("P05A run is reserved")
-    limits = _admitted_recovery_limits(repo, admission.config)
+    limits, phase_caps = _admitted_recovery_limits(repo, admission.config)
     expected = dict(admission.expected_shards)
     root = repo / admission.registered_root
     _assert_no_symlink_components(repo, root, label="P05A writer root")
@@ -795,7 +1306,12 @@ def open_p05a_writer(
         plan = preflight_p05a_fresh(repo, run_id)
         _require(plan.destination == root, "P05A preflight root differs")
         payload = _new_payload(
-            plan.registered_root, plan.mission_id, plan.identity, expected, limits
+            plan.registered_root,
+            plan.mission_id,
+            plan.identity,
+            expected,
+            limits,
+            phase_caps,
         )
         _ensure_dirs(repo, root.parent)
         root.mkdir(mode=0o700)
@@ -804,6 +1320,8 @@ def open_p05a_writer(
             (root / _NEXT.parent).mkdir(mode=0o700)
             _sync_dir(root)
             writer = RecoveryWriter(root, fd, payload, limits, read_meter)
+            writer._budget_growth(retained=len(_bytes(_journal_header(payload))))
+            _create_attempt_journal(root, payload)
             writer._checkpoint(fresh=True)
             yield writer
         return
@@ -820,6 +1338,12 @@ def open_p05a_writer(
             and payload.get("schema_version") == P05A_RESUME_SCHEMA,
             "P05A resume ledger schema mismatch",
         )
+        _require(
+            isinstance(payload.get("p05a"), dict)
+            and payload["p05a"].get("phase_caps") == phase_caps,
+            "P05A resume phase allowances differ from the admission",
+        )
+        _check_journal(root, payload)
         recovery, temp_digest = _check_pending(root, payload, expected)
         plan_resume = preflight_p05a_resume(
             repo,
@@ -835,6 +1359,7 @@ def open_p05a_writer(
             "P05A has an orphaned terminal draft",
         )
         pending_charge = _check_accounting(payload, limits, read_meter)
+        _verify_shard_events(root, payload)
         writer = RecoveryWriter(root, fd, payload, limits, read_meter)
         _restore(writer, recovered=bool(plan_resume.recovered_shards))
         if pending_charge is not None:
@@ -860,6 +1385,8 @@ class SealedPackage:
     interrupted_final_link: bool
     published_by: tuple[tuple[str, str], ...]
     metered_attempts: tuple[MeterReceipt, ...]
+    retained_verifications: tuple[RetainedVerification, ...] = ()
+    attempt_requests: tuple[AttemptRequest, ...] = ()
 
     def read_shard(self, shard_id: str) -> bytes:
         """Return only a previously verified shard, rechecking bytes at use."""
@@ -968,7 +1495,7 @@ def verify_sealed_p05a(
     current = _duplicate_safe_json(ledger)
     final = _duplicate_safe_json(manifest)
     assert admission.config is not None
-    config = _admitted_recovery_limits(repo, admission.config)
+    config, phase_caps = _admitted_recovery_limits(repo, admission.config)
     expected = dict(admission.expected_shards)
     genesis = _new_payload(
         admission.registered_root,
@@ -976,6 +1503,7 @@ def verify_sealed_p05a(
         expected_identity,
         expected,
         config,
+        phase_caps,
     )
     _require(
         isinstance(current, dict)
@@ -988,6 +1516,11 @@ def verify_sealed_p05a(
         and isinstance(current["p05a"], dict),
         "P05A sealed ledger differs from the exact admission",
     )
+    _require(
+        current["p05a"].get("phase_caps") == phase_caps,
+        "P05A sealed phase allowances differ from the exact admission",
+    )
+    journal_digest = _check_journal(root, current).sha256
     rows = _sealed_rows(root, current["completed_shards"], expected)
     missing = tuple(sorted(set(expected) - {row.shard_id for row in rows}))
     terminal = current["p05a"].get("terminal")
@@ -1003,15 +1536,22 @@ def verify_sealed_p05a(
     assert isinstance(terminal, dict)
     ledger_digest = sha256_file(ledger, max_bytes=MAX_PRODUCTION_METADATA_BYTES)
     _require(
-        final == _final_payload(current, terminal, ledger_digest, missing),
+        final
+        == _final_payload(current, terminal, ledger_digest, journal_digest, missing),
         "P05A manifest differs from its verified ledger and shard roster",
     )
     _require(
         _check_accounting(current, config, read_meter) is None,
         "P05A sealed package carries unknown spending",
     )
+    authenticated = _verify_shard_events(root, current)
     _require(
-        current["p05a"]["pending_sha256"] is None
+        terminal["status"] != "completed" or not _missing_verifications(current),
+        "P05A sealed retained shard requires completed same-phase retry verification",
+    )
+    _require(
+        current["p05a"]["seal_requested"]
+        and current["p05a"]["pending_sha256"] is None
         and current["p05a"]["pending_inode"] is None,
         "P05A sealed ledger still has a pending shard transaction",
     )
@@ -1019,6 +1559,7 @@ def verify_sealed_p05a(
     required = {
         _LEDGER.as_posix(),
         _MANIFEST.as_posix(),
+        _JOURNAL.as_posix(),
         *(row.relative_path for row in rows),
     }
     manifest_digest = sha256_file(manifest, max_bytes=MAX_PRODUCTION_METADATA_BYTES)
@@ -1063,5 +1604,7 @@ def verify_sealed_p05a(
         retained,
         interrupted_link,
         tuple(sorted(current["p05a"]["shard_attempts"].items())),
-        tuple(MeterReceipt(**row["receipt"]) for row in current["p05a"]["attempts"]),
+        tuple(_decode_receipt(row["receipt"]) for row in current["p05a"]["attempts"]),
+        authenticated,
+        tuple(_requests(current["p05a"]).values()),
     )

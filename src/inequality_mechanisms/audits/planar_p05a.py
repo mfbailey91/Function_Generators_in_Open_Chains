@@ -23,6 +23,7 @@ from inequality_mechanisms.audits.planar_paths import (
     _verified_input_file,
 )
 from inequality_mechanisms.audits.v4_production_guard import (
+    P05A_ATTEMPT_JOURNAL,
     P05A_MISSION_REL,
     PLANAR_MISSION_REL,
     PLANAR_RESULT_PARENT,
@@ -65,6 +66,7 @@ _RESERVED = {
     "resources",
     "launch.json",
     "resource.jsonl",
+    P05A_ATTEMPT_JOURNAL,
     "resume.json",
     "manifest.json",
     ".v4_pending",
@@ -272,7 +274,11 @@ def verify_p05a_admitted_inputs(
         )
         or recovery["cpu_microseconds"]
         > 1_000_000
-        * (admission["generation_cpu_seconds"] + admission["retry_cpu_seconds"])
+        * (
+            admission["generation_cpu_seconds"]
+            + admission["replay_cpu_seconds"]
+            + admission["retry_cpu_seconds"]
+        )
         or recovery["retained_bytes"] > admission["retained_bytes"]
         or recovery["combined_bytes"] > admission["peak_combined_bytes"]
         or recovery["rss_bytes"] > admission["peak_rss_bytes"]

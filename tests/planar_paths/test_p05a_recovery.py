@@ -22,7 +22,7 @@ from inequality_mechanisms.experiments.planar_paths import p05a_recovery as reco
 _RUN = "isolated_recovery"
 _SHARDS = {"first": "cells/first.json", "second": "cells/second.json"}
 _LIMITS = {
-    "cpu_microseconds": 10_000_000,
+    "cpu_microseconds": 21_000_000,
     "retained_bytes": 1 << 20,
     "temporary_bytes": 1 << 20,
     "combined_bytes": 2 << 20,
@@ -49,7 +49,19 @@ def isolated(
     (repo / "frozen").mkdir()
     (repo / "frozen" / "evidence").write_text("protected bytes", encoding="utf-8")
     config = repo / "config.json"
-    config.write_text(json.dumps({"recovery_limits": _LIMITS}), encoding="utf-8")
+    config.write_text(
+        json.dumps(
+            {
+                "recovery_limits": _LIMITS,
+                "allowance": {
+                    "generation_cpu_seconds": 10,
+                    "replay_cpu_seconds": 10,
+                    "retry_cpu_seconds": 1,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
     _git(repo, "add", ".")
     _git(repo, "commit", "-qm", "frozen operands")
     base = _git(repo, "rev-parse", "HEAD")
@@ -193,8 +205,25 @@ def test_kill_and_resume_preserve_owned_bytes(
 ) -> None:
     repo, root, identity = isolated
 
+    def meter(request: recovery.AttemptRequest) -> recovery.MeterReceipt:
+        receipt = _meter(request)
+        if request.attempt_id == "attempt_0001":
+            return (
+                replace(receipt, status="completed")
+                if window == "finalize"
+                else receipt
+            )
+        retained = ("first", hashlib.sha256(b"first").hexdigest())
+        return replace(
+            receipt,
+            status="completed",
+            revalidated_shards=(retained,)
+            if window in {"publish", "checkpoint"}
+            else (),
+        )
+
     def act() -> None:
-        with recovery.open_p05a_writer(repo, _RUN, read_meter=_meter) as writer:
+        with recovery.open_p05a_writer(repo, _RUN, read_meter=meter) as writer:
             writer.begin_attempt(2_000)
             if window == "before":
                 os.kill(os.getpid(), signal.SIGKILL)
@@ -224,13 +253,15 @@ def test_kill_and_resume_preserve_owned_bytes(
     with recovery.open_p05a_writer(
         repo,
         _RUN,
-        read_meter=_meter,
+        read_meter=meter,
         expected_identity=identity,
     ) as writer:
         assert writer.spent_cpu_microseconds == 100
         missing = writer.missing_shards
         if missing:
-            writer.begin_attempt(2_000)
+            writer.begin_attempt(2_000, kind="retry")
+            if window in {"publish", "checkpoint"}:
+                writer.revalidate_retained("first", b"first")
             for item in missing:
                 writer.publish(item, item.encode())
             writer.settle_attempt()
@@ -245,7 +276,7 @@ def test_kill_and_resume_preserve_owned_bytes(
         with recovery.open_p05a_writer(
             repo,
             _RUN,
-            read_meter=_meter,
+            read_meter=meter,
             expected_identity=identity,
         ):
             pytest.fail("terminal manifest reopened")
@@ -329,7 +360,7 @@ def test_resume_rejects_tamper_without_mutation(
     before = _snapshot(root)
     with pytest.raises(
         (guard.ProductionResumeError, guard.ProductionPathError),
-        match="mismatch|changed|source revision|symlink",
+        match="mismatch|changed|source revision|symlink|durable attempt journal",
     ):
         with recovery.open_p05a_writer(
             repo,
@@ -440,8 +471,11 @@ def test_sealed_readback_rehashes_members_and_preserves_terminal_link(
 ) -> None:
     repo, root, identity = isolated
 
+    def meter(request: recovery.AttemptRequest) -> recovery.MeterReceipt:
+        return replace(_meter(request), status="completed")
+
     def act() -> None:
-        with recovery.open_p05a_writer(repo, _RUN, read_meter=_meter) as writer:
+        with recovery.open_p05a_writer(repo, _RUN, read_meter=meter) as writer:
             writer.begin_attempt(2_000)
             writer.publish("first", b"first")
             writer.publish("second", b"second")
@@ -455,7 +489,7 @@ def test_sealed_readback_rehashes_members_and_preserves_terminal_link(
         with recovery.open_p05a_writer(
             repo,
             _RUN,
-            read_meter=_meter,
+            read_meter=meter,
             expected_identity=identity,
         ):
             pytest.fail("published terminal marker reopened")
@@ -463,7 +497,7 @@ def test_sealed_readback_rehashes_members_and_preserves_terminal_link(
         repo,
         _RUN,
         expected_identity=identity,
-        read_meter=_meter,
+        read_meter=meter,
     )
     assert package.status == "completed"
     assert not package.missing_shard_ids and package.interrupted_final_link
@@ -478,5 +512,214 @@ def test_sealed_readback_rehashes_members_and_preserves_terminal_link(
             repo,
             _RUN,
             expected_identity=identity,
-            read_meter=_meter,
+            read_meter=meter,
         )
+
+
+def test_rolled_back_ledger_cannot_erase_charge_or_reissue_attempt(
+    isolated: tuple[Path, Path, guard.ProductionIdentity],
+) -> None:
+    repo, root, identity = isolated
+    with recovery.open_p05a_writer(repo, _RUN, read_meter=_meter) as writer:
+        ledger = root / "resume.json"
+        initial = ledger.read_bytes()
+        first = writer.begin_attempt(2_000)
+        assert first.attempt_id == "attempt_0001"
+        assert writer.settle_attempt().cpu_microseconds == 100
+
+    ledger.write_bytes(initial)
+    before = _snapshot(root)
+    with pytest.raises(guard.ProductionResumeError, match="durable attempt journal"):
+        with recovery.open_p05a_writer(
+            repo, _RUN, read_meter=_meter, expected_identity=identity
+        ):
+            pytest.fail("rolled-back ledger authorized work")
+    assert _snapshot(root) == before
+    records = (root / "attempt_journal.jsonl").read_bytes()
+    assert b'"cpu_microseconds":100' in records
+
+
+def test_separate_generation_replay_and_retry_cpu_partitions(
+    isolated: tuple[Path, Path, guard.ProductionIdentity],
+) -> None:
+    repo, root, _identity = isolated
+
+    def meter(request: recovery.AttemptRequest) -> recovery.MeterReceipt:
+        charge = 1_000_000 if request.kind == "retry" else 8_000_000
+        return replace(_meter(request), status="completed", cpu_microseconds=charge)
+
+    with recovery.open_p05a_writer(repo, _RUN, read_meter=meter) as writer:
+        before = _snapshot(root)
+        with pytest.raises(guard.ProductionResumeError, match="phase CPU"):
+            writer.begin_attempt(10_000_001)
+        assert _snapshot(root) == before
+        writer.begin_attempt(8_000_000)
+        writer.settle_attempt()
+        with pytest.raises(guard.ProductionResumeError, match="phase CPU"):
+            writer.begin_attempt(1_000_001, kind="retry")
+        writer.begin_attempt(1_000_000, kind="retry")
+        writer.settle_attempt()
+        writer.begin_attempt(8_000_000, phase="independent_replay")
+        writer.settle_attempt()
+        assert writer.spent_cpu_microseconds == 17_000_000
+
+
+def _verified_recovery_fixture(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(
+        sys.modules[__name__],
+        "_SHARDS",
+        {
+            "generation/first": "cells/a.json",
+            "generation/second": "cells/b.json",
+            "independent_replay/first": "replay/a.json",
+        },
+    )
+    return request.getfixturevalue("isolated")
+
+
+@pytest.mark.parametrize(
+    "verification",
+    ["missing", "exact", "different", "cross_phase", "wrong_meter", "foreign"],
+)
+def test_interrupted_publication_requires_exact_metered_same_phase_retry(
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    verification: str,
+) -> None:
+    repo, root, identity = _verified_recovery_fixture(request, monkeypatch)
+    shard_id = "generation/first"
+    digest = hashlib.sha256(b"first").hexdigest()
+
+    def meter(attempt: recovery.AttemptRequest) -> recovery.MeterReceipt:
+        receipt = _meter(attempt)
+        if attempt.attempt_id == "attempt_0001":
+            return receipt
+        checks = ()
+        if attempt.kind == "retry" and verification in {"exact", "wrong_meter"}:
+            checks = ((shard_id, digest if verification == "exact" else "9" * 64),)
+        return replace(receipt, status="completed", revalidated_shards=checks)
+
+    with recovery.open_p05a_writer(repo, _RUN, read_meter=meter) as writer:
+        writer.begin_attempt(2_000)
+        writer.publish(shard_id, b"first")
+
+    original = _snapshot(root)["cells/a.json"]
+    with recovery.open_p05a_writer(
+        repo,
+        _RUN,
+        read_meter=meter,
+        expected_identity=identity,
+    ) as writer:
+        assert writer.spent_cpu_microseconds == 100
+        if verification == "cross_phase":
+            writer.begin_attempt(2_000, phase="independent_replay")
+            with pytest.raises(guard.ProductionResumeError, match="same phase"):
+                writer.revalidate_retained(shard_id, b"first")
+            return
+        writer.begin_attempt(2_000, kind="retry")
+        if verification == "different":
+            with pytest.raises(guard.ProductionResumeError, match="regenerated bytes"):
+                writer.revalidate_retained(shard_id, b"other")
+            return
+        if verification == "foreign":
+            with pytest.raises(guard.ProductionResumeError, match="retained publisher"):
+                writer.revalidate_retained("generation/foreign", b"first")
+            return
+        if verification in {"exact", "wrong_meter"}:
+            writer.revalidate_retained(shard_id, b"first")
+        writer.publish("generation/second", b"second")
+        if verification == "wrong_meter":
+            with pytest.raises(guard.ProductionResumeError, match="retry metering"):
+                writer.settle_attempt()
+            return
+        writer.settle_attempt()
+        writer.begin_attempt(2_000, phase="independent_replay")
+        writer.publish("independent_replay/first", b"first")
+        writer.settle_attempt()
+        if verification == "missing":
+            before = _snapshot(root)
+            with pytest.raises(
+                guard.ProductionResumeError, match="retained shard requires"
+            ):
+                writer.seal("completed", "all files published")
+            assert _snapshot(root) == before
+            return
+        writer.seal("completed", "all files independently verified")
+    sealed = recovery.verify_sealed_p05a(
+        repo,
+        _RUN,
+        expected_identity=identity,
+        read_meter=meter,
+    )
+    assert sealed.spent_cpu_microseconds == 300
+    assert sealed.read_shard(shard_id) == original[1]
+    assert _snapshot(root)["cells/a.json"] == original
+    assert dict(sealed.published_by)[shard_id] == "attempt_0001"
+    (proof,) = sealed.retained_verifications
+    assert (
+        proof.shard_id,
+        proof.sha256,
+        proof.publisher_attempt_id,
+        proof.retry_attempt_id,
+    ) == (
+        shard_id,
+        digest,
+        "attempt_0001",
+        "attempt_0002",
+    )
+
+
+@pytest.mark.parametrize(
+    "window", ["root", "initial_ledger", "reservation", "pre_inode", "settlement"]
+)
+def test_early_kill_and_journal_checkpoint_gaps_fail_closed(
+    isolated: tuple[Path, Path, guard.ProductionIdentity],
+    monkeypatch: pytest.MonkeyPatch,
+    window: str,
+) -> None:
+    repo, root, identity = isolated
+
+    def act() -> None:
+        if window == "root":
+
+            def just_created(_root: Path):
+                os.kill(os.getpid(), signal.SIGKILL)
+
+            monkeypatch.setattr(recovery, "_locked", just_created)
+        if window == "initial_ledger":
+            _kill_at(monkeypatch, "_create_attempt_journal")
+        with recovery.open_p05a_writer(repo, _RUN, read_meter=_meter) as writer:
+            if window == "reservation":
+                _kill_at(monkeypatch, "_append_attempt_event")
+            writer.begin_attempt(2_000)
+            if window == "pre_inode":
+                original = recovery._create_file
+
+                def stage(path: Path) -> int:
+                    fd = original(path)
+                    if path.name == "shard.partial":
+                        os.kill(os.getpid(), signal.SIGKILL)
+                    return fd
+
+                monkeypatch.setattr(recovery, "_create_file", stage)
+                writer.publish("first", b"first")
+            else:
+                _kill_at(monkeypatch, "_append_attempt_event")
+                writer.settle_attempt()
+
+    _child(act)
+    before = _snapshot(root)
+    with pytest.raises(
+        guard.ProductionResumeError,
+        match="initial ledger|durable attempt journal|inode is unknown",
+    ):
+        with recovery.open_p05a_writer(
+            repo,
+            _RUN,
+            read_meter=_meter,
+            expected_identity=identity,
+        ):
+            pytest.fail("uncheckpointed transaction authorized")
+    assert _snapshot(root) == before

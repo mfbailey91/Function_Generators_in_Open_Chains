@@ -24,6 +24,7 @@ PLANAR_RESULT_PARENT = Path("results/planar_paths/planar_2r_v1")
 P05A_MISSION_REL = Path("docs/software/planning/codex/PLANAR_P05A/mission.json")
 P05A_RESULT_PARENT = Path("results/planar_paths/planar_2r_p05a_v1")
 P05A_RESUME_SCHEMA = "planar.paths.resume.p05a.v1"
+P05A_ATTEMPT_JOURNAL = "attempt_journal.jsonl"
 _V4_RESULT_PARENT = Path("results/v4_review")
 RESUME_LEDGER_NAME = "resume.json"
 RESUME_SCHEMA = "v4.production.resume.v2"
@@ -275,6 +276,7 @@ def _validate_resume_topology(
     completed_paths: set[str],
     expected_paths: set[str],
     pending: PendingShard | None,
+    require_p05a_journal: bool = False,
 ) -> None:
     transaction_files = {
         ".v4_pending/resume.json.next",
@@ -282,10 +284,14 @@ def _validate_resume_topology(
         ".v4_pending/manifest.json.partial",
     }
     allowed_files = {RESUME_LEDGER_NAME, *completed_paths, *transaction_files}
+    if require_p05a_journal:
+        allowed_files.add(P05A_ATTEMPT_JOURNAL)
     if pending is not None:
         allowed_files.update({pending.relative_path, pending.temp_relative_path})
     allowed_directories = _parent_directories(expected_paths | allowed_files)
     actual_files, actual_directories = _bounded_tree_members(root)
+    if require_p05a_journal and P05A_ATTEMPT_JOURNAL not in actual_files:
+        raise ProductionResumeError("P05A durable attempt journal is absent")
     unexpected_files = actual_files - allowed_files
     unexpected_directories = actual_directories - allowed_directories
     if unexpected_files or unexpected_directories:
@@ -1082,6 +1088,7 @@ def preflight_resume_generation(
         completed_paths={item.relative_path for item in completed},
         expected_paths=set(expected_by_id.values()),
         pending=pending,
+        require_p05a_journal=is_p05a,
     )
 
     missing: list[ShardTarget] = []
