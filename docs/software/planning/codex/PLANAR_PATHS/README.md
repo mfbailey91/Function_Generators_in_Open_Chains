@@ -201,3 +201,18 @@ threshold outcomes, and the unresolved exterior edge certificates.
 
 - [P00–P03 first review](P03_REVIEW.md)
 - [P03 independent readback](verification/p03_readback.json)
+
+## P04 quasistatic loss and timing
+
+The separate dimensionless loss scenario passed the analytic power,
+reverse, rate-limit and timed-allocation controls. The bounded smoke
+retains 432 fixed-feed attempts, including the declared sensitivities,
+and 144 exact-duration wait/no-wait attempts. Independent readback
+reproduced all twelve graph blocks. Three of 72 nominal fixed-feed
+comparisons and six of 144 timed comparisons retain unresolved
+optimality. Each retained a certified feasible route. The
+uncertainty arises in the expanded domain.
+
+[P04 run manifest](../../../../../results/planar_paths/planar_2r_v1/p04_loss_fixtures_v1/manifest.json) ·
+[P04 independent readback](verification/p04_readback.json) ·
+[P04 regression](verification/p04_regression.json)

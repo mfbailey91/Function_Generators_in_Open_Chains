@@ -314,3 +314,22 @@
   144 MiB combined and 2 GiB process-tree RSS. The inherited P03 graph
   bytes are reused following authentication. P05 calibration and
   deterministic roots retain their separate qualification requirements.
+
+## P04 verified and closed
+
+- Generated the bounded P04 package at source `b9a84769`.
+  Completed 432 fixed-feed attempts and 144 exact-duration attempts.
+  Generation charged 164.248 CPU seconds through publication.
+  Independent arithmetic and fresh block replay charged 178.187
+  CPU seconds. All 12 blocks, 576 fixed route witnesses, and 144
+  timed route witnesses were verified. The restored runtime passed
+  the inherited execution-identity check.
+- Some expanded-domain branches retained unresolved optimum status.
+  Every timed cell had a certified feasible candidate. The report
+  retains the gap to the optimistic alternative where it is unknown
+  which candidate attains the modeled optimum.
+- Passed 142 focused tests and reconciled all 2,530 full-regression
+  cases with zero skips. The sole inherited custody failure passed
+  after replay with its exact archived receipts in an isolated
+  fixture. P04 is internally complete. P05 resource qualification
+  can proceed under its separate admission.
