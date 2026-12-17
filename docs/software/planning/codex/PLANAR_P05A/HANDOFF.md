@@ -95,3 +95,5 @@ publication remains reserved.
 [Streamed P04 parity](verification/p04_streaming_parity.json) ·
 [Independent controls](verification/science_readback.json) ·
 [Candidate readback](verification/candidate_readback.json)
+
+[Final software checks](verification/software_gate.json)

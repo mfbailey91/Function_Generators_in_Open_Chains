@@ -63,3 +63,23 @@ reserved.
   Shared lint commands use temporary caches in the linked checkout.
   An initial strict type check found an unannotated accumulator;
   `8c65642f` corrected it.
+
+## Final software gate
+
+Committed source `9832569e9fc2fdc3b64b846dcd43e29f332caf7c` passed 212 focused tests,
+Ruff and formatting for 32 changed Python files, strict mypy for
+22 source modules, and the repository V4.2B, V4.3A and V4.4 static
+quality gates. Full regression covered 2,600
+unique cases with zero skips. The live suite retained one inherited
+V4.7 resume-launch failure caused by absent frozen predecessor
+files. The same node passed after six SHA-256 checks in the
+isolated historical fixture. The live and isolated dispositions
+are recorded separately.
+
+The final P04 and P05 v1 checker repetitions exited zero. Candidate
+diagnostics are reserved with zero generated or verified rows.
+Calibration, deterministic execution, and V4.7 C4 remain held.
+Owner review remains pending.
+
+[Software gate receipt](verification/software_gate.json) ·
+[Live historical failure](verification/historical_live_regression_failure.log)
