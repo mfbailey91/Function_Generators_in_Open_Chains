@@ -23,8 +23,12 @@ from inequality_mechanisms.experiments.planar_paths.p05a_scores import (
     verify_primary_score,
     verify_timed_steps,
 )
-from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
+from inequality_mechanisms.experiments.planar_paths.protocol import (
+    HISTORICAL_DOMAIN_ID,
+    PlanarProtocol,
+)
 from inequality_mechanisms.metrics.quasistatic_losses import LossStatus
+from inequality_mechanisms.search.timed_paths_streaming import directed_hop_bounds
 
 P05A_OBSERVATION_SCHEMA = "planar.paths.p05a.solver_observation.v3"
 _TASK_FIELDS = ("q_start", "q_goal", "direction")
@@ -400,6 +404,36 @@ def _timed_outcome(
         reduced, feasible, score = "success", True, value
     elif status == "infeasible" and value is None and bound is None:
         if reason in {"structural_tick_shortage", "structurally_disconnected"}:
+            arrays = expected_graph.arrays
+            edges = arrays["directed_edges"]
+            if attempt.key.domain_id == HISTORICAL_DOMAIN_ID:
+                edges = edges[arrays["b_edges"]]
+            node_count = len(arrays["q"])
+            goal = graph["goal"]
+            hops = int(
+                directed_hop_bounds(node_count, edges, graph["start"], goal).from_start[
+                    goal
+                ]
+            )
+            reported_hops = reach.get("optimistic_minimum_hops")
+            expected_reason = (
+                "structurally_disconnected"
+                if hops == node_count
+                else "structural_tick_shortage"
+                if hops > setting.timed_ticks
+                else None
+            )
+            if (
+                reason != expected_reason
+                or "optimistic_minimum_hops" not in reach
+                or (reported_hops is not None and type(reported_hops) is not int)
+                or reported_hops != (None if hops == node_count else hops)
+                or _count(reach.get("structurally_eligible_edges"), "eligible edges")
+                != 0
+            ):
+                raise ValueError(
+                    "P05A structural timing failure contradicts the expected graph"
+                )
             reduced, feasible, score = "structural_resolution_failure", None, None
         elif reason == "proven_constraint_failure":
             reduced, feasible, score = "infeasible", False, None
