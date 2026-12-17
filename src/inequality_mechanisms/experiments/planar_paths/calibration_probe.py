@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import math
 import time
 from collections.abc import Iterator, Mapping, Sequence
@@ -31,9 +30,15 @@ from inequality_mechanisms.experiments.planar_paths.loss_study import (
     StreamedTiming,
     evaluate_loss_task,
 )
+from inequality_mechanisms.experiments.planar_paths.p05a_graph import (
+    GraphGeometry,
+    realize_graph_geometry,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_graph import (
+    measured_graph as _measured_graph,
+)
 from inequality_mechanisms.experiments.planar_paths.p05a_operands import (
     P05A_OBSERVATION_SCHEMA,
-    canonical_bytes,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_protocol import P05A_STUDY_ID
 from inequality_mechanisms.experiments.planar_paths.protocol import (
@@ -44,11 +49,6 @@ from inequality_mechanisms.experiments.planar_paths.protocol import (
 from inequality_mechanisms.experiments.planar_paths.study_run import Emit
 from inequality_mechanisms.experiments.v4.controls import AtlasArm
 from inequality_mechanisms.experiments.v4.integrated_motion import IntegratedMotionTask
-from inequality_mechanisms.experiments.v4.span_common_physical_bank import (
-    load_frozen_v3_6d_registry,
-    realize_mounted_cases,
-)
-from inequality_mechanisms.experiments.v4.span_controlled_atlas import arms_for_realized
 from inequality_mechanisms.metrics.edge_force_bounds import (
     EdgeBoundStatus,
     EdgeEffortBounds,
@@ -278,22 +278,12 @@ def _cold_lattice(
     identifier: str,
     timings: list[dict[str, Any]],
     emit: Emit,
-) -> tuple[dict[str, AtlasArm], NestedLattice]:
-    config = protocol.config
-    arm_ids = tuple(config["matrix"]["arm_ids"])
+) -> tuple[GraphGeometry, NestedLattice]:
     full = protocol.domain(case_id, FULL_DOMAIN_ID)
     with _meter_phase("cold_lattice", identifier, timings, emit) as measured:
-        registry = load_frozen_v3_6d_registry(repo_root=repo)
-        selected = next(
-            case
-            for case in realize_mounted_cases(registry)
-            if case.case.case_id == case_id
-        )
-        l1, l2 = config["robot"]["links"]
-        named = arms_for_realized(selected, L1=l1, L2=l2)
-        arms = {name: named[name] for name in arm_ids}
+        geometry = realize_graph_geometry(repo, protocol, case_id)
         lattice = build_nested_lattice(
-            arms,
+            geometry.arms,
             protocol.historical_domain,
             full,
             n=grid_n,
@@ -308,7 +298,7 @@ def _cold_lattice(
             }
         )
 
-    return arms, lattice
+    return geometry, lattice
 
 
 def _direction_bounds(
@@ -589,33 +579,6 @@ def _evaluate_arrays(
     return travel_load + fixed, timed, certificate_counts
 
 
-def _measured_graph(lattice: NestedLattice, arrays: Arrays) -> dict[str, Any]:
-    """Bind the built lattice, directed overlay, and exact endpoint indices."""
-    digest = hashlib.sha256()
-    for label, dtype in (
-        ("q", "<f8"),
-        ("directed_edges", "<i8"),
-        ("b_nodes", "?"),
-        ("b_edges", "?"),
-        ("node_valid", "?"),
-        ("endpoints", "<i8"),
-        ("travel", "<f8"),
-    ):
-        data = np.ascontiguousarray(arrays[label], dtype=dtype)
-        digest.update(canonical_bytes((label, data.dtype.str, data.shape)))
-        digest.update(data.tobytes(order="C"))
-    start, goal = map(int, arrays["endpoints"])
-    return {
-        "grid_n": lattice.historical.n,
-        "edge_samples": lattice.edge_n_samples,
-        "node_count": len(arrays["q"]),
-        "edge_count": len(arrays["directed_edges"]),
-        "start": start,
-        "goal": goal,
-        "sha256": digest.hexdigest(),
-    }
-
-
 def _observation(
     case_id: str,
     bank_id: str,
@@ -689,7 +652,7 @@ def run_calibration_probe(
     identifier = f"{case_id}/{bank_id}/{task_id}/{grid_n}.{edge_n}.{ticks}"
 
     timings: list[dict[str, Any]] = []
-    arms, lattice = _cold_lattice(
+    geometry, lattice = _cold_lattice(
         repo,
         protocol,
         case_id,
@@ -699,6 +662,7 @@ def run_calibration_probe(
         timings=timings,
         emit=emit,
     )
+    arms = geometry.arms
     direction = np.asarray([task.direction], dtype=np.float64)
     bounds = _direction_bounds(
         arms,
@@ -721,7 +685,11 @@ def run_calibration_probe(
         emit=emit,
     )
     candidate = protocol.config.get("study_id") == P05A_STUDY_ID
-    measured = _measured_graph(lattice, arrays) if candidate else None
+    measured = (
+        _measured_graph(geometry, lattice, arrays, bank_id=bank_id, task=task)
+        if candidate
+        else None
+    )
     del bounds, lattice
     routes, timed, certificates = _evaluate_arrays(
         arrays,
@@ -826,7 +794,7 @@ def iter_calibration_case(
 
     identifier = f"{scope}/{case_id}/{grid_n}.{edge_n}.{ticks}"
     cold_phases: list[dict[str, Any]] = []
-    arms, lattice = _cold_lattice(
+    geometry, lattice = _cold_lattice(
         repo,
         protocol,
         case_id,
@@ -836,6 +804,7 @@ def iter_calibration_case(
         timings=cold_phases,
         emit=emit,
     )
+    arms = geometry.arms
     for direction_index, (world_direction, group) in enumerate(groups.items()):
         direction = np.asarray([world_direction], dtype=np.float64)
         phases = cold_phases
@@ -881,7 +850,11 @@ def iter_calibration_case(
                 retain_paths=True,
                 primary=include_primary,
             )
-            measured = _measured_graph(lattice, arrays) if candidate else None
+            measured = (
+                _measured_graph(geometry, lattice, arrays, bank_id=bank_id, task=task)
+                if candidate
+                else None
+            )
             del arrays
             observation = _observation(
                 case_id,

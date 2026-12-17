@@ -8,7 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from p05a1_operands_fixture import synthetic_execution
+from p05a1_operands_fixture import SyntheticGraphs, synthetic_record
 
 from inequality_mechanisms.experiments.planar_paths.acceptance import (
     Attempt,
@@ -77,12 +77,26 @@ def test_archived_32_tick_result_rejected_before_and_after_binding(
     attempt = Attempt(
         KEY, required, DIGEST, "success", True, 1.0, reason="certified_optimum"
     )
-    control = synthetic_execution(protocol, attempt)
-    assert validate_execution_operand(protocol, attempt, control) == attempt
+    graphs = SyntheticGraphs(protocol)
+    attempt, control = synthetic_record(protocol, attempt, graphs)
+    assert (
+        validate_execution_operand(
+            protocol,
+            attempt,
+            control,
+            expected_graph=graphs(attempt.key, attempt.setting),
+        )
+        == attempt
+    )
     stale = deepcopy(control)
     stale["witness"]["ticks"] = stale_outcome["horizon_ticks"]
     with pytest.raises(ValueError, match="measured horizon"):
-        validate_execution_operand(protocol, attempt, stale)
+        validate_execution_operand(
+            protocol,
+            attempt,
+            stale,
+            expected_graph=graphs(attempt.key, attempt.setting),
+        )
     batch = CalibrationBatch(CASE, grid, 32, ticks, False, True)
     obs = {
         "case_id": CASE,
@@ -128,7 +142,8 @@ def test_each_measured_operand_rejected_independently(
         1.0,
         reason="certified_optimum",
     )
-    operand = synthetic_execution(protocol, attempt)
+    graphs = SyntheticGraphs(protocol)
+    attempt, operand = synthetic_record(protocol, attempt, graphs)
     if field in {"grid_n", "edge_samples"}:
         operand["graph"][field] = replacement
     elif field in {"task_sha256", "witness_sha256"}:
@@ -138,7 +153,12 @@ def test_each_measured_operand_rejected_independently(
     else:
         operand["witness"][field] = replacement
     with pytest.raises(ValueError, match=reason):
-        validate_execution_operand(protocol, attempt, operand)
+        validate_execution_operand(
+            protocol,
+            attempt,
+            operand,
+            expected_graph=graphs(attempt.key, attempt.setting),
+        )
 
 
 def test_tiny_native_probe_reports_its_graph_clock_and_ordered_witness(protocol):
@@ -176,14 +196,27 @@ def test_tiny_native_probe_reports_its_graph_clock_and_ordered_witness(protocol)
     )
     assert raw["measured_graph"]["grid_n"] == 5
     assert raw["measured_graph"]["node_count"] > 25
+    from inequality_mechanisms.experiments.planar_paths.p05a_graph import (
+        ExpectedGraphCache,
+    )
+
+    resolver = ExpectedGraphCache(REPO, small)
     inputs = frozen_input_digests(small)
     batch = CalibrationBatch(CASE, 5, 4, 16, True, True)
-    rows = tuple(bind_batch_attempts(batch, [raw], inputs, protocol=small))
+    rows = tuple(
+        bind_batch_attempts(
+            batch, [raw], inputs, protocol=small, resolve_graph=resolver
+        )
+    )
     assert len(rows) == 30
     assert sum(a.key.timed and a.status == "success" for a in rows) == 12
     raw["timed_results"][0]["ticks"] = 15
     with pytest.raises(ValueError, match="measured horizon"):
-        tuple(bind_batch_attempts(batch, [raw], inputs, protocol=small))
+        tuple(
+            bind_batch_attempts(
+                batch, [raw], inputs, protocol=small, resolve_graph=resolver
+            )
+        )
 
 
 def test_timed_witness_retains_each_signed_work_term(protocol):
@@ -196,18 +229,34 @@ def test_timed_witness_retains_each_signed_work_term(protocol):
         1.0,
         reason="certified_optimum",
     )
-    raw = synthetic_execution(protocol, attempt)
-    assert validate_execution_operand(protocol, attempt, raw) == attempt
-    raw["witness"]["steps"][0]["power_terms"][-1] = 0.1
+    graphs = SyntheticGraphs(protocol)
+    attempt, raw = synthetic_record(protocol, attempt, graphs)
+    assert (
+        validate_execution_operand(
+            protocol, attempt, raw, expected_graph=graphs(attempt.key, attempt.setting)
+        )
+        == attempt
+    )
+    raw["witness"]["steps"][0]["power_terms"][-1] += 0.1
     with pytest.raises(ValueError, match="signed step work balance"):
-        validate_execution_operand(protocol, attempt, raw)
+        validate_execution_operand(
+            protocol, attempt, raw, expected_graph=graphs(attempt.key, attempt.setting)
+        )
 
 
 def test_matching_fixed_success_cannot_hide_a_better_optimistic_bound(protocol):
     key = replace(KEY, objective="loss")
     attempt = Attempt(key, RefinementSetting(65, 32), DIGEST, "success", True, 1.0)
-    raw = synthetic_execution(protocol, attempt)
-    assert validate_execution_operand(protocol, attempt, raw) == attempt
+    graphs = SyntheticGraphs(protocol)
+    attempt, raw = synthetic_record(protocol, attempt, graphs)
+    assert (
+        validate_execution_operand(
+            protocol, attempt, raw, expected_graph=graphs(attempt.key, attempt.setting)
+        )
+        == attempt
+    )
     raw["witness"]["optimistic_loss"] = 0.25
     with pytest.raises(ValueError, match="fixed-feed certified optimum"):
-        validate_execution_operand(protocol, attempt, raw)
+        validate_execution_operand(
+            protocol, attempt, raw, expected_graph=graphs(attempt.key, attempt.setting)
+        )

@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from p05a2_supervisor_fixture import FixtureSupervisor
 
 from inequality_mechanisms.audits import v4_production_guard as guard
 from inequality_mechanisms.experiments.planar_paths import p05a_recovery as recovery
@@ -41,6 +42,7 @@ def isolated(
 ) -> tuple[Path, Path, guard.ProductionIdentity]:
     """Use the actual common topology, source, and ledger validator."""
     repo = tmp_path.resolve() / "repo"
+    FixtureSupervisor.create(repo.parent / "supervisor.sqlite")
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "codex/planar-load-paths")
     _git(repo, "config", "user.name", "A5 isolated tests")
@@ -196,7 +198,15 @@ def _snapshot(root: Path) -> dict[str, tuple[int, bytes]]:
 
 
 @pytest.mark.parametrize(
-    "window", ["before", "partial", "publish", "checkpoint", "finalize"]
+    "window",
+    [
+        "before",
+        "partial",
+        "publish",
+        "checkpoint",
+        "finalize",
+        "authorized_before_link",
+    ],
 )
 def test_kill_and_resume_preserve_owned_bytes(
     isolated: tuple[Path, Path, guard.ProductionIdentity],
@@ -210,7 +220,7 @@ def test_kill_and_resume_preserve_owned_bytes(
         if request.attempt_id == "attempt_0001":
             return (
                 replace(receipt, status="completed")
-                if window == "finalize"
+                if window in {"finalize", "authorized_before_link"}
                 else receipt
             )
         retained = ("first", hashlib.sha256(b"first").hexdigest())
@@ -223,7 +233,12 @@ def test_kill_and_resume_preserve_owned_bytes(
         )
 
     def act() -> None:
-        with recovery.open_p05a_writer(repo, _RUN, read_meter=meter) as writer:
+        with recovery.open_p05a_writer(
+            repo,
+            _RUN,
+            read_meter=meter,
+            supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
+        ) as writer:
             writer.begin_attempt(2_000)
             if window == "before":
                 os.kill(os.getpid(), signal.SIGKILL)
@@ -245,7 +260,17 @@ def test_kill_and_resume_preserve_owned_bytes(
                 os.kill(os.getpid(), signal.SIGKILL)
             writer.publish("second", b"second")
             writer.settle_attempt()
-            _kill_at(monkeypatch, "_write_manifest_draft")
+            if window == "authorized_before_link":
+                append = recovery._append_supervisor
+
+                def die_after_link(*args: Any) -> None:
+                    append(*args)
+                    if args[-1].kind == "link":
+                        os.kill(os.getpid(), signal.SIGKILL)
+
+                monkeypatch.setattr(recovery, "_append_supervisor", die_after_link)
+            else:
+                _kill_at(monkeypatch, "_write_manifest_draft")
             writer.seal("completed", "all roster items accounted")
 
     _child(act)
@@ -254,6 +279,7 @@ def test_kill_and_resume_preserve_owned_bytes(
         repo,
         _RUN,
         read_meter=meter,
+        supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
         expected_identity=identity,
     ) as writer:
         assert writer.spent_cpu_microseconds == 100
@@ -277,6 +303,7 @@ def test_kill_and_resume_preserve_owned_bytes(
             repo,
             _RUN,
             read_meter=meter,
+            supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
             expected_identity=identity,
         ):
             pytest.fail("terminal manifest reopened")
@@ -289,7 +316,12 @@ def test_unknown_charge_and_foreign_member_fail_before_any_write(
     isolated: tuple[Path, Path, guard.ProductionIdentity],
 ) -> None:
     repo, root, identity = isolated
-    with recovery.open_p05a_writer(repo, _RUN, read_meter=_meter) as writer:
+    with recovery.open_p05a_writer(
+        repo,
+        _RUN,
+        read_meter=_meter,
+        supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
+    ) as writer:
         writer.begin_attempt(2_000)
         writer.publish("first", b"first")
     before = _snapshot(root)
@@ -298,6 +330,7 @@ def test_unknown_charge_and_foreign_member_fail_before_any_write(
             repo,
             _RUN,
             read_meter=lambda _: None,
+            supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
             expected_identity=identity,
         ):
             pytest.fail("unknown spending authorized")
@@ -311,6 +344,7 @@ def test_unknown_charge_and_foreign_member_fail_before_any_write(
             repo,
             _RUN,
             read_meter=_meter,
+            supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
             expected_identity=identity,
         ):
             pytest.fail("foreign shard authorized")
@@ -321,12 +355,18 @@ def test_exclusive_writer_and_exhausted_cap(
     isolated: tuple[Path, Path, guard.ProductionIdentity],
 ) -> None:
     repo, root, identity = isolated
-    with recovery.open_p05a_writer(repo, _RUN, read_meter=_meter) as writer:
+    with recovery.open_p05a_writer(
+        repo,
+        _RUN,
+        read_meter=_meter,
+        supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
+    ) as writer:
         with pytest.raises(guard.ProductionResumeError, match="exclusive"):
             with recovery.open_p05a_writer(
                 repo,
                 _RUN,
                 read_meter=_meter,
+                supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
                 expected_identity=identity,
             ):
                 pytest.fail("writer lock allowed two holders")
@@ -341,7 +381,12 @@ def test_resume_rejects_tamper_without_mutation(
     isolated: tuple[Path, Path, guard.ProductionIdentity], alteration: str
 ) -> None:
     repo, root, identity = isolated
-    with recovery.open_p05a_writer(repo, _RUN, read_meter=_meter) as writer:
+    with recovery.open_p05a_writer(
+        repo,
+        _RUN,
+        read_meter=_meter,
+        supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
+    ) as writer:
         writer.begin_attempt(2_000)
         writer.publish("first", b"first")
         writer.settle_attempt()
@@ -358,17 +403,20 @@ def test_resume_rejects_tamper_without_mutation(
     if alteration == "symlink":
         (root / "cells/second.json").symlink_to(root / "cells/first.json")
     before = _snapshot(root)
-    with pytest.raises(
-        (guard.ProductionResumeError, guard.ProductionPathError),
-        match="mismatch|changed|source revision|symlink|durable attempt journal",
-    ):
-        with recovery.open_p05a_writer(
+    with (
+        pytest.raises(
+            (guard.ProductionResumeError, guard.ProductionPathError),
+            match="mismatch|changed|source revision|symlink|durable attempt journal",
+        ),
+        recovery.open_p05a_writer(
             repo,
             _RUN,
             read_meter=_meter,
+            supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
             expected_identity=identity,
-        ):
-            pytest.fail("altered, aliased or stale archive accepted")
+        ),
+    ):
+        pytest.fail("altered, aliased or stale archive accepted")
     assert _snapshot(root) == before
 
 
@@ -380,7 +428,12 @@ def test_censor_is_terminal_and_retains_charge(
     def censored(request: recovery.AttemptRequest) -> recovery.MeterReceipt:
         return replace(_meter(request), status="censored")
 
-    with recovery.open_p05a_writer(repo, _RUN, read_meter=censored) as writer:
+    with recovery.open_p05a_writer(
+        repo,
+        _RUN,
+        read_meter=censored,
+        supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
+    ) as writer:
         writer.begin_attempt(2_000)
         writer.publish("first", b"first")
         writer.settle_attempt()
@@ -397,6 +450,7 @@ def test_censor_is_terminal_and_retains_charge(
             repo,
             _RUN,
             read_meter=censored,
+            supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
             expected_identity=identity,
         ):
             pytest.fail("sealed censor reopened")
@@ -414,7 +468,12 @@ def test_sigkill_charge_from_actual_wait4_receipt(
     pid = os.fork()
     if pid == 0:
         try:
-            with recovery.open_p05a_writer(repo, _RUN, read_meter=no_meter) as writer:
+            with recovery.open_p05a_writer(
+                repo,
+                _RUN,
+                read_meter=no_meter,
+                supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
+            ) as writer:
                 writer.begin_attempt(2_000_000)
                 writer.publish("first", b"first")
                 os.kill(os.getpid(), signal.SIGKILL)
@@ -453,6 +512,7 @@ def test_sigkill_charge_from_actual_wait4_receipt(
         repo,
         _RUN,
         read_meter=actual_meter,
+        supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
         expected_identity=identity,
     ) as writer:
         assert writer.missing_shards == ("second",)
@@ -465,9 +525,11 @@ def test_sigkill_charge_from_actual_wait4_receipt(
     )
 
 
-def test_sealed_readback_rehashes_members_and_preserves_terminal_link(
+@pytest.mark.parametrize("window", ["after_link", "after_cleanup"])
+def test_locked_interrupted_finalization_never_reopens_sealed_package(
     isolated: tuple[Path, Path, guard.ProductionIdentity],
     monkeypatch: pytest.MonkeyPatch,
+    window: str,
 ) -> None:
     repo, root, identity = isolated
 
@@ -475,12 +537,27 @@ def test_sealed_readback_rehashes_members_and_preserves_terminal_link(
         return replace(_meter(request), status="completed")
 
     def act() -> None:
-        with recovery.open_p05a_writer(repo, _RUN, read_meter=meter) as writer:
+        with recovery.open_p05a_writer(
+            repo,
+            _RUN,
+            read_meter=meter,
+            supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
+        ) as writer:
             writer.begin_attempt(2_000)
             writer.publish("first", b"first")
             writer.publish("second", b"second")
             writer.settle_attempt()
-            _kill_at(monkeypatch, "_publish_without_replace")
+            if window == "after_link":
+                _kill_at(monkeypatch, "_publish_without_replace")
+            else:
+                append = recovery._append_supervisor
+
+                def die_before_finalize(*args: Any) -> None:
+                    if args[-1].kind == "finalize":
+                        os.kill(os.getpid(), signal.SIGKILL)
+                    append(*args)
+
+                monkeypatch.setattr(recovery, "_append_supervisor", die_before_finalize)
             writer.seal("completed", "all roster items accounted")
 
     _child(act)
@@ -490,20 +567,45 @@ def test_sealed_readback_rehashes_members_and_preserves_terminal_link(
             repo,
             _RUN,
             read_meter=meter,
+            supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
             expected_identity=identity,
         ):
             pytest.fail("published terminal marker reopened")
+    supervisor = FixtureSupervisor(repo.parent / "supervisor.sqlite")
+    with pytest.raises(
+        guard.ProductionResumeError,
+        match="staged finalization draft|finalization is incomplete",
+    ):
+        recovery.verify_sealed_p05a(
+            repo,
+            _RUN,
+            expected_identity=identity,
+            read_meter=meter,
+            supervisor=supervisor,
+        )
+    assert _snapshot(root) == before
+    recovery.finish_interrupted_p05a_seal(
+        repo, _RUN, expected_identity=identity, read_meter=meter, supervisor=supervisor
+    )
     package = recovery.verify_sealed_p05a(
-        repo,
-        _RUN,
-        expected_identity=identity,
-        read_meter=meter,
+        repo, _RUN, expected_identity=identity, read_meter=meter, supervisor=supervisor
     )
     assert package.status == "completed"
-    assert not package.missing_shard_ids and package.interrupted_final_link
+    assert not package.missing_shard_ids and not package.interrupted_final_link
     assert package.protected_locks == 1 and package.spent_cpu_microseconds == 100
     assert package.read_shard("second") == b"second"
+    before.pop(".v4_pending/manifest.json.partial", None)
     assert _snapshot(root) == before
+    with pytest.raises(
+        guard.ProductionResumeError, match="no matching unfinalized supervisor link"
+    ):
+        recovery.finish_interrupted_p05a_seal(
+            repo,
+            _RUN,
+            expected_identity=identity,
+            read_meter=meter,
+            supervisor=supervisor,
+        )
     (root / "cells/second.json").write_bytes(b"tampered")
     with pytest.raises(guard.ProductionResumeError, match="bytes changed"):
         package.read_shard("second")
@@ -513,6 +615,7 @@ def test_sealed_readback_rehashes_members_and_preserves_terminal_link(
             _RUN,
             expected_identity=identity,
             read_meter=meter,
+            supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
         )
 
 
@@ -520,7 +623,12 @@ def test_rolled_back_ledger_cannot_erase_charge_or_reissue_attempt(
     isolated: tuple[Path, Path, guard.ProductionIdentity],
 ) -> None:
     repo, root, identity = isolated
-    with recovery.open_p05a_writer(repo, _RUN, read_meter=_meter) as writer:
+    with recovery.open_p05a_writer(
+        repo,
+        _RUN,
+        read_meter=_meter,
+        supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
+    ) as writer:
         ledger = root / "resume.json"
         initial = ledger.read_bytes()
         first = writer.begin_attempt(2_000)
@@ -531,7 +639,11 @@ def test_rolled_back_ledger_cannot_erase_charge_or_reissue_attempt(
     before = _snapshot(root)
     with pytest.raises(guard.ProductionResumeError, match="durable attempt journal"):
         with recovery.open_p05a_writer(
-            repo, _RUN, read_meter=_meter, expected_identity=identity
+            repo,
+            _RUN,
+            read_meter=_meter,
+            supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
+            expected_identity=identity,
         ):
             pytest.fail("rolled-back ledger authorized work")
     assert _snapshot(root) == before
@@ -548,7 +660,12 @@ def test_separate_generation_replay_and_retry_cpu_partitions(
         charge = 1_000_000 if request.kind == "retry" else 8_000_000
         return replace(_meter(request), status="completed", cpu_microseconds=charge)
 
-    with recovery.open_p05a_writer(repo, _RUN, read_meter=meter) as writer:
+    with recovery.open_p05a_writer(
+        repo,
+        _RUN,
+        read_meter=meter,
+        supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
+    ) as writer:
         before = _snapshot(root)
         with pytest.raises(guard.ProductionResumeError, match="phase CPU"):
             writer.begin_attempt(10_000_001)
@@ -601,7 +718,12 @@ def test_interrupted_publication_requires_exact_metered_same_phase_retry(
             checks = ((shard_id, digest if verification == "exact" else "9" * 64),)
         return replace(receipt, status="completed", revalidated_shards=checks)
 
-    with recovery.open_p05a_writer(repo, _RUN, read_meter=meter) as writer:
+    with recovery.open_p05a_writer(
+        repo,
+        _RUN,
+        read_meter=meter,
+        supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
+    ) as writer:
         writer.begin_attempt(2_000)
         writer.publish(shard_id, b"first")
 
@@ -610,6 +732,7 @@ def test_interrupted_publication_requires_exact_metered_same_phase_retry(
         repo,
         _RUN,
         read_meter=meter,
+        supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
         expected_identity=identity,
     ) as writer:
         assert writer.spent_cpu_microseconds == 100
@@ -652,6 +775,7 @@ def test_interrupted_publication_requires_exact_metered_same_phase_retry(
         _RUN,
         expected_identity=identity,
         read_meter=meter,
+        supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
     )
     assert sealed.spent_cpu_microseconds == 300
     assert sealed.read_shard(shard_id) == original[1]
@@ -690,7 +814,12 @@ def test_early_kill_and_journal_checkpoint_gaps_fail_closed(
             monkeypatch.setattr(recovery, "_locked", just_created)
         if window == "initial_ledger":
             _kill_at(monkeypatch, "_create_attempt_journal")
-        with recovery.open_p05a_writer(repo, _RUN, read_meter=_meter) as writer:
+        with recovery.open_p05a_writer(
+            repo,
+            _RUN,
+            read_meter=_meter,
+            supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
+        ) as writer:
             if window == "reservation":
                 _kill_at(monkeypatch, "_append_attempt_event")
             writer.begin_attempt(2_000)
@@ -711,15 +840,18 @@ def test_early_kill_and_journal_checkpoint_gaps_fail_closed(
 
     _child(act)
     before = _snapshot(root)
-    with pytest.raises(
-        guard.ProductionResumeError,
-        match="initial ledger|durable attempt journal|inode is unknown",
-    ):
-        with recovery.open_p05a_writer(
+    with (
+        pytest.raises(
+            guard.ProductionResumeError,
+            match="initial ledger|durable attempt journal|inode is unknown",
+        ),
+        recovery.open_p05a_writer(
             repo,
             _RUN,
             read_meter=_meter,
+            supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
             expected_identity=identity,
-        ):
-            pytest.fail("uncheckpointed transaction authorized")
+        ),
+    ):
+        pytest.fail("uncheckpointed transaction authorized")
     assert _snapshot(root) == before

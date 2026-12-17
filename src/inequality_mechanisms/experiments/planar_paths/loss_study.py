@@ -311,6 +311,7 @@ def _fixed_routes(
     duration: Any,
     *,
     include_matched: bool,
+    sampled_direction_policy: bool,
 ) -> dict[str, Any]:
     n, edges = len(arrays["q"]), arrays["directed_edges"]
     domain_mask = (
@@ -371,6 +372,7 @@ def _fixed_routes(
                 )
                 for i in np.flatnonzero(valid)
             ),
+            sampled_direction_policy=sampled_direction_policy,
         )
         load_opt = solve_load_travel(graph, start, goal)
         if not load_opt.path:
@@ -384,6 +386,8 @@ def _fixed_routes(
             )
             | {"minimum_capacity": load_opt.capacity},
         }
+        if sampled_direction_policy:
+            controls["load"]["capacity_status"] = load_opt.capacity_status
         assert result["loss_route"] is not None
         if any(
             path["loss"] < result["loss_route"]["loss"] - 1e-12
@@ -530,22 +534,26 @@ def _timed_routes(
     if streaming is None:
         assert timed is not None
         wait_values, wait_mask = timed[2:]
+        waits, wait_unknown = np.where(nodes, wait_values, math.inf), wait_mask & nodes
     else:
         block_size = streaming.edge_block_size
         if block_size <= 0:
             raise ValueError("streamed wait preparation requires a positive block size")
-        wait_values = np.full(len(nodes), math.inf)
-        wait_mask = np.zeros(len(nodes), dtype=np.bool_)
+        waits = np.full(len(nodes), math.inf)
+        wait_unknown = np.zeros(len(nodes), dtype=np.bool_)
         attempted = computed = 0
         try:
             for start_index in range(0, len(nodes), block_size):
                 stop_index = min(start_index + block_size, len(nodes))
                 idx = np.arange(start_index, stop_index, dtype=np.int64)
                 attempted += len(idx)
-                (
-                    wait_values[start_index:stop_index],
-                    wait_mask[start_index:stop_index],
-                ) = _timeout_cost(wait, dt, idx)
+                costs, unresolved = _timeout_cost(wait, dt, idx)
+                allowed = nodes[start_index:stop_index]
+                # Mask this owned block before populating the persistent wait table.
+                np.copyto(costs, math.inf, where=~allowed)
+                np.logical_and(unresolved, allowed, out=unresolved)
+                waits[start_index:stop_index] = costs
+                wait_unknown[start_index:stop_index] = unresolved
                 computed += len(idx)
         finally:
             _timing_event(
@@ -557,7 +565,6 @@ def _timed_routes(
                 completed=computed == len(nodes),
                 block_size=block_size,
             )
-    waits, wait_unknown = np.where(nodes, wait_values, math.inf), wait_mask & nodes
     historical = domain == HISTORICAL_DOMAIN_ID
     results = {}
     for allow in (True, False):
@@ -703,6 +710,61 @@ def _timed_routes(
     return results
 
 
+def nominal_loss_model(configuration: Mapping[str, Any]) -> LossModel:
+    """Read the frozen nominal force, actuator limits and loss coefficients."""
+    spec = configuration["p04_losses"]
+    robot = configuration["robot"]
+    return LossModel(
+        force_magnitude=spec["force_magnitude"],
+        winding=tuple(spec["winding_coefficients"]),
+        drag=tuple(spec["viscous_coefficients"]),
+        effort_limits=tuple(robot["effort_box_each_axis"]),
+        rate_limits=tuple(robot["loss_model_rate_box_each_axis"]),
+    )
+
+
+def _stationary_point_record(
+    evaluated: LossEvaluation,
+    q: tuple[float, float],
+    vertex: int,
+    direction: tuple[float, float],
+    model: LossModel,
+    *,
+    in_domain: bool,
+) -> dict[str, Any]:
+    return {
+        "vertex": vertex,
+        "q": list(q),
+        "status": LossStatus(int(evaluated.status[0])).name.lower(),
+        "in_domain": in_domain,
+        "force_magnitude": model.force_magnitude,
+        "world_direction": list(direction),
+        "effort_limits": list(model.effort_limits),
+        "effort_upper": [
+            float(value) if math.isfinite(value) else None
+            for value in evaluated.effort_upper[0]
+        ],
+    }
+
+
+def stationary_point_evidence(
+    arm: AtlasArm,
+    q: tuple[float, float],
+    vertex: int,
+    direction: tuple[float, float],
+    model: LossModel,
+    *,
+    in_domain: bool,
+    edge_n: int,
+) -> dict[str, Any]:
+    """Recompute the zero-duration effort certificate at a trusted graph vertex."""
+    point = prepare_loss_edges(arm, [q], [q], direction, edge_n_samples=edge_n)
+    evaluated = point.qualify(model).evaluate(0.0)
+    return _stationary_point_record(
+        evaluated, q, vertex, direction, model, in_domain=in_domain
+    )
+
+
 def _stationary_disposition(
     point_status: LossStatus, *, in_domain: bool
 ) -> tuple[str, str, str]:
@@ -732,10 +794,8 @@ def _stationary_loss(
     """Certify the actual mounted point before admitting an empty path."""
     q = arrays["q"]
     start, goal = map(int, arrays["endpoints"])
-    if not (
-        np.array_equal(q[start], task.q_start) and np.array_equal(q[goal], task.q_goal)
-    ):
-        raise ValueError("Stationary loss endpoints differ from their exact mounted Q")
+    if start != goal or not np.array_equal(q[start], task.q_start):
+        raise ValueError("Stationary loss requires one exact mounted graph vertex")
     records = []
     for arm_id, arm in arms.items():
         point = prepare_loss_edges(
@@ -757,19 +817,14 @@ def _stationary_loss(
                     point_status, in_domain=in_domain
                 )
                 certified = fixed_status == "zero_motion"
-                evidence = {
-                    "vertex": vertex,
-                    "q": exact_q,
-                    "status": point_status.name.lower(),
-                    "in_domain": in_domain,
-                    "force_magnitude": model.force_magnitude,
-                    "world_direction": list(task.direction),
-                    "effort_limits": list(model.effort_limits),
-                    "effort_upper": [
-                        value if math.isfinite(value) else None
-                        for value in terms["effort_upper"]
-                    ],
-                }
+                evidence = _stationary_point_record(
+                    evaluated,
+                    task.q_start,
+                    vertex,
+                    task.direction,
+                    model,
+                    in_domain=in_domain,
+                )
                 row: dict[str, Any] = {
                     **provenance,
                     "arm_id": arm_id,
@@ -871,17 +926,12 @@ def evaluate_loss_task(
     timing_engine: StreamedTiming | None = None,
     primary_loss: bool = True,
 ) -> list[dict[str, Any]]:
+    if ticks is not None and (type(ticks) is not int or ticks <= 0):
+        raise ValueError("Requested loss horizon must be a positive integer")
     if not primary_loss and (timing_engine is None or ticks is None or sensitivities):
         raise ValueError("timed-only loss requires the candidate engine and clock")
     spec = configuration["p04_losses"]
-    robot = configuration["robot"]
-    model = LossModel(
-        force_magnitude=spec["force_magnitude"],
-        winding=tuple(spec["winding_coefficients"]),
-        drag=tuple(spec["viscous_coefficients"]),
-        effort_limits=tuple(robot["effort_box_each_axis"]),
-        rate_limits=tuple(robot["loss_model_rate_box_each_axis"]),
-    )
+    model = nominal_loss_model(configuration)
     structure, q = arrays["directed_edges"], arrays["q"]
     start, goal = map(int, arrays["endpoints"])
     scenarios = {
@@ -1059,6 +1109,7 @@ def evaluate_loss_task(
                     evaluated,
                     times,
                     include_matched=(scenario == "nominal"),
+                    sampled_direction_policy=successor,
                 )
                 record.update(
                     {

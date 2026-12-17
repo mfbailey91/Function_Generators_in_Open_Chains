@@ -8,9 +8,17 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from p05a1_operands_fixture import synthetic_execution
+from p05a2_supervisor_fixture import FixtureSupervisor
+from test_p05a2_graph import REPO
+from test_p05a2_graph import graphs as graphs
 from test_p05a_calibration import inventory as inventory
-from test_p05a_recovery import _RUN, _meter, _snapshot, _verified_recovery_fixture
+from test_p05a_recovery import (
+    _RUN,
+    _git,
+    _meter,
+    _snapshot,
+    _verified_recovery_fixture,
+)
 from test_p05a_recovery import isolated as isolated
 
 from inequality_mechanisms.audits.p05a_calibration import (
@@ -19,75 +27,81 @@ from inequality_mechanisms.audits.p05a_calibration import (
 )
 from inequality_mechanisms.experiments.planar_paths import p05a_recovery as recovery
 from inequality_mechanisms.experiments.planar_paths.calibration_batches import (
-    CalibrationBatch,
-    bind_batch_attempts,
     execution_for_row,
 )
+from inequality_mechanisms.experiments.planar_paths.calibration_probe import (
+    run_calibration_probe,
+)
 from inequality_mechanisms.experiments.planar_paths.p05a_calibration import (
+    _read_attempt,
     bound_raw_attempt,
     canonical_bytes,
-    reconcile_calibration,
 )
-from inequality_mechanisms.experiments.planar_paths.p05a_operands import (
-    P05A_OBSERVATION_SCHEMA,
-    digest_operands,
-)
+from inequality_mechanisms.experiments.planar_paths.p05a_graph import ExpectedGraphCache
+from inequality_mechanisms.experiments.planar_paths.p05a_operands import digest_operands
 
 
 def test_verified_interrupted_batch_reconciles_after_independent_replay(
-    inventory, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+    inventory,
+    graphs,
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
-    protocol, binding, attempts = inventory
-    requested = next(
-        a for a in attempts if a.key.timed and a.setting.timed_ticks == 256
-    )
-    key, setting = requested.key, requested.setting
-    batch = CalibrationBatch(
-        key.case_id, setting.grid_n, setting.edge_samples, 256, False, True
-    )
-    measured = synthetic_execution(protocol, requested)
-    observation = {
-        "schema_version": P05A_OBSERVATION_SCHEMA,
-        "case_id": key.case_id,
-        "bank_id": key.bank_id,
-        "task_id": key.task_id,
-        "status": "completed",
-        "task": measured["task"],
-        "measured_graph": measured["graph"],
-        "resolution": {
-            "grid_n": setting.grid_n,
-            "edge_n_samples": setting.edge_samples,
-            "timed_ticks": 256,
-        },
-        "route_results": [],
-        "timed_results": [measured["witness"]],
-    }
-    (scored,) = bind_batch_attempts(
-        batch,
-        [observation],
-        {key: requested.input_sha256},
-        protocol=protocol,
-    )
-    assert scored == requested
-    execution = execution_for_row(observation, measured["witness"], key)
+    _, binding, _ = inventory
+    protocol = graphs.protocol
+    observation = graphs.reference
+    rows = graphs.bind(observation)
+    policy = {"timed_loss": "with_waits", "timed_loss_no_wait": "no_waits"}
     bound = digest_operands(binding)
-    science = {
-        phase: canonical_bytes(
+
+    def encode(observed, bound_rows, phase):
+        witnesses = {
+            (row["arm_id"], row["domain"], row.get("objective", row.get("policy"))): row
+            for row in (*observed["route_results"], *observed["timed_results"])
+        }
+        return canonical_bytes(
             [
                 bound_raw_attempt(
                     scored,
-                    execution=execution,
+                    execution=execution_for_row(
+                        observed,
+                        witnesses[
+                            (
+                                scored.key.arm_id,
+                                scored.key.domain_id,
+                                policy.get(scored.key.objective, scored.key.objective),
+                            )
+                        ],
+                        scored.key,
+                    ),
                     binding_sha256=bound,
                     phase=phase,
                 )
+                for scored in bound_rows
             ]
         )
-        for phase in ("generation", "independent_replay")
-    }
+
+    def run_phase(phase):
+        observed = run_calibration_probe(
+            REPO,
+            protocol,
+            observation["case_id"],
+            observation["bank_id"],
+            observation["task_id"],
+            grid_n=5,
+            edge_n=4,
+            ticks=16,
+            emit=lambda _: None,
+        )
+        return encode(observed, graphs.bind(observed), phase)
+
+    science = {"generation": encode(observation, rows, "generation")}
     # Use a tiny unrelated Git repository. Its fixture selects a synthetic
     # admission boundary, while real publication and shared resume guards run.
     repo, root, identity = _verified_recovery_fixture(request, monkeypatch)
     assert root.is_relative_to(repo) and not root.exists()
+    supervisor = FixtureSupervisor(repo.parent / "supervisor.sqlite")
     original_id = "generation/first"
     original_digest = hashlib.sha256(science["generation"]).hexdigest()
 
@@ -103,19 +117,22 @@ def test_verified_interrupted_batch_reconciles_after_independent_replay(
             ),
         )
 
-    with recovery.open_p05a_writer(repo, _RUN, read_meter=meter) as writer:
+    with recovery.open_p05a_writer(
+        repo, _RUN, read_meter=meter, supervisor=supervisor
+    ) as writer:
         writer.begin_attempt(2_000)
         writer.publish(original_id, science["generation"])
 
     original = _snapshot(root)["cells/a.json"]
     with recovery.open_p05a_writer(
-        repo, _RUN, read_meter=meter, expected_identity=identity
+        repo, _RUN, read_meter=meter, supervisor=supervisor, expected_identity=identity
     ) as writer:
         writer.begin_attempt(2_000, kind="retry")
-        writer.revalidate_retained(original_id, science["generation"])
+        writer.revalidate_retained(original_id, run_phase("generation"))
         writer.publish("generation/second", b"[]")
         writer.settle_attempt()
         writer.begin_attempt(2_000, phase="independent_replay")
+        science["independent_replay"] = run_phase("independent_replay")
         writer.publish("independent_replay/first", science["independent_replay"])
         writer.settle_attempt()
         writer.seal("completed", "sealed isolated correction")
@@ -124,7 +141,23 @@ def test_verified_interrupted_batch_reconciles_after_independent_replay(
         _RUN,
         expected_identity=identity,
         read_meter=meter,
+        supervisor=supervisor,
     )
+    _git(repo, "add", str(root.relative_to(repo)))
+    _git(repo, "commit", "-qm", "seal verified native test-only rows")
+    clone = tmp_path / "fresh-checkout"
+    _git(repo, "clone", "--no-local", str(repo), str(clone))
+    archived = recovery.verify_sealed_p05a(
+        clone,
+        _RUN,
+        expected_identity=identity,
+        read_meter=meter,
+        supervisor=FixtureSupervisor(repo.parent / "supervisor.sqlite"),
+    )
+    assert archived.published_by == sealed.published_by
+    assert archived.metered_attempts == sealed.metered_attempts
+    assert archived.retained_verifications == sealed.retained_verifications
+    assert archived.manifest_sha256 == sealed.manifest_sha256
     assert _snapshot(root)["cells/a.json"] == original
     published = {shard.shard_id: shard.sha256 for shard in sealed.shards}
     requests = {item.attempt_id: item for item in sealed.attempt_requests}
@@ -157,15 +190,26 @@ def test_verified_interrupted_batch_reconciles_after_independent_replay(
             "retry_cpu_seconds": 1,
         },
     )
-    report = reconcile_calibration(
-        protocol,
-        binding,
-        json.loads(sealed.read_shard(original_id)),
-        json.loads(sealed.read_shard("independent_replay/first")),
-    )
-    assert report["inventory"]["valid_unique_attempts"] == 1
-    assert report["status"] == "incomplete_execution"
-    assert report["selected_setting"] is None
+    for phase, shard_id in (
+        ("generation", original_id),
+        ("independent_replay", "independent_replay/first"),
+    ):
+        archived_bytes = archived.read_shard(shard_id)
+        assert archived_bytes == science[phase]
+        resolver = ExpectedGraphCache(REPO, protocol)
+        attempts = [
+            _read_attempt(
+                row,
+                protocol=protocol,
+                bound_sha256=bound,
+                phase=phase,
+                resolve_graph=resolver,
+            )
+            for row in json.loads(archived_bytes)
+        ]
+        assert set(attempts) == set(rows)
+        assert len(attempts) == 30 < 2880
+        assert all(item.setting.grid_n == 5 for item in attempts)
     assert not (
         Path(__file__).resolve().parents[2] / "results/planar_paths/planar_2r_p05a_v1"
     ).exists()

@@ -167,8 +167,8 @@ def _allocation_minima(
     # arrays are separately established by the independent live bound.
     cells = min(edge_block_size, max(n, e))
     model_output = cells * ((7 + 2 * 2) * _F64 + 2 * _U8)
-    # The wait table holds one loss and one bool per vertex, in addition
-    # to cost evaluation blocks and the timing solver's own allocations.
+    # The streaming adapter masks the owned wait costs and flags per block.
+    # Only one loss and one boolean per vertex survive into the timing search.
     solver_and_coefficients = solver + coefficients + n * (_F64 + _BOOL)
     return (
         labels,

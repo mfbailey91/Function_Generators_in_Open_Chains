@@ -16,6 +16,9 @@ from inequality_mechanisms.experiments.planar_paths.acceptance import (
 from inequality_mechanisms.experiments.planar_paths.calibration_resources import (
     build_resource_workload,
 )
+from inequality_mechanisms.experiments.planar_paths.p05a_graph import (
+    ResolveExpectedGraph,
+)
 from inequality_mechanisms.experiments.planar_paths.p05a_operands import (
     canonical_bytes as canonical_bytes,
 )
@@ -29,8 +32,8 @@ from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
 )
 from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
 
-P05A_REFINEMENT_SCHEMA = "planar.paths.p05a.refinement.v2"
-P05A_RAW_ATTEMPT_SCHEMA = "planar.paths.p05a.raw_attempt.v2"
+P05A_REFINEMENT_SCHEMA = "planar.paths.p05a.refinement.v3"
+P05A_RAW_ATTEMPT_SCHEMA = "planar.paths.p05a.raw_attempt.v3"
 _MEASURED_PHASES = frozenset({"generation", "independent_replay"})
 _BINDING_FIELDS = frozenset(
     {
@@ -120,6 +123,7 @@ def _read_attempt(
     protocol: PlanarProtocol,
     bound_sha256: str,
     phase: str,
+    resolve_graph: ResolveExpectedGraph,
 ) -> Attempt:
     if (
         set(row)
@@ -133,7 +137,12 @@ def _read_attempt(
     operands["key"] = AttemptKey(**operands["key"])
     operands["setting"] = RefinementSetting(**operands["setting"])
     stated = Attempt(**operands)
-    observed = validate_execution_operand(protocol, stated, row["execution"])
+    observed = validate_execution_operand(
+        protocol,
+        stated,
+        row["execution"],
+        expected_graph=resolve_graph(stated.key, stated.setting),
+    )
     if stated != observed:
         raise ValueError(
             "P05A scored outcome contradicts measured solver status or reason"
@@ -146,6 +155,9 @@ def reconcile_calibration(
     binding: Mapping[str, Any],
     generation: Iterable[Mapping[str, Any]],
     independent_replay: Iterable[Mapping[str, Any]],
+    *,
+    generation_graph: ResolveExpectedGraph,
+    replay_graph: ResolveExpectedGraph,
 ) -> dict[str, Any]:
     """Recompute all groups from raw attempts, independent of any asserted verdict.
 
@@ -153,16 +165,24 @@ def reconcile_calibration(
     This operation also serves the isolated numerical and adversarial fixtures.
     """
     _binding(protocol, binding)
+    if generation_graph is replay_graph:
+        raise ValueError("P05A generation and replay require separate graph caches")
     identity = digest_operands(dict(binding))
     inputs = frozen_input_digests(protocol, contract_sha256=binding["workload_sha256"])
 
     def index(
-        rows: Iterable[Mapping[str, Any]], phase: str
+        rows: Iterable[Mapping[str, Any]],
+        phase: str,
+        resolve_graph: ResolveExpectedGraph,
     ) -> dict[tuple[AttemptKey, RefinementSetting], tuple[Attempt, str]]:
         found = {}
         for row in rows:
             attempt = _read_attempt(
-                row, protocol=protocol, bound_sha256=identity, phase=phase
+                row,
+                protocol=protocol,
+                bound_sha256=identity,
+                phase=phase,
+                resolve_graph=resolve_graph,
             )
             key = (attempt.key, attempt.setting)
             if key in found:
@@ -172,8 +192,8 @@ def reconcile_calibration(
             found[key] = attempt, digest_operands(row["execution"])
         return found
 
-    original = index(generation, "generation")
-    replayed = index(independent_replay, "independent_replay")
+    original = index(generation, "generation", generation_graph)
+    replayed = index(independent_replay, "independent_replay", replay_graph)
     if original != replayed:
         raise ValueError(
             "P05A independent replay changed or omitted a calibration slot"

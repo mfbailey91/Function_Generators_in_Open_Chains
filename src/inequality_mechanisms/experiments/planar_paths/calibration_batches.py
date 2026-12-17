@@ -19,6 +19,10 @@ from inequality_mechanisms.experiments.planar_paths.calibration_resources import
     Scope,
     build_resource_workload,
 )
+from inequality_mechanisms.experiments.planar_paths.p05a_graph import (
+    ExpectedGraphCache,
+    ResolveExpectedGraph,
+)
 from inequality_mechanisms.experiments.planar_paths.p05a_operands import (
     P05A_OBSERVATION_SCHEMA,
     check_measured_clock,
@@ -79,6 +83,7 @@ def evaluate_batch(
     emit: Emit,
 ) -> Iterable[tuple[Mapping[str, Any], tuple[Attempt, ...]]]:
     """Stream complete per-task operands with their bound acceptance rows."""
+    resolve_graph = ExpectedGraphCache(repo, protocol)
     for observation in iter_calibration_case(
         repo,
         protocol,
@@ -95,7 +100,11 @@ def evaluate_batch(
             observation,
             tuple(
                 bind_batch_attempts(
-                    batch, (observation,), input_digests, protocol=protocol
+                    batch,
+                    (observation,),
+                    input_digests,
+                    protocol=protocol,
+                    resolve_graph=resolve_graph,
                 )
             ),
         )
@@ -107,6 +116,7 @@ def bind_batch_attempts(
     input_digests: Mapping[AttemptKey, str],
     *,
     protocol: PlanarProtocol | None = None,
+    resolve_graph: ResolveExpectedGraph | None = None,
 ) -> Iterable[Attempt]:
     """Bind actual route witnesses and keep uncertainty out of finite optima."""
     primary_setting = RefinementSetting(batch.grid_n, batch.edge_samples)
@@ -135,9 +145,9 @@ def bind_batch_attempts(
             and not current
         ):
             raise ValueError("P05A solver observation uses a legacy measurement schema")
-        if current and protocol is None:
+        if current and (protocol is None or resolve_graph is None):
             raise ValueError(
-                "P05A measured observation requires frozen task validation"
+                "P05A measured observation requires an independent expected graph"
             )
         if batch.primary:
             for row in observation["route_results"]:
@@ -169,10 +179,13 @@ def bind_batch_attempts(
                     else None,
                     value_kind="ideal_unbounded" if ideal else None,
                 )
-                yield _verified_attempt(protocol, current, attempt, observation, row)
+                yield _verified_attempt(
+                    protocol, current, attempt, observation, row, resolve_graph
+                )
         if batch.timed:
             for row in observation["timed_results"]:
-                check_measured_clock(row, batch.ticks)
+                if not current:
+                    check_measured_clock(row, batch.ticks)
                 key = AttemptKey(
                     *task_key,
                     row["arm_id"],
@@ -202,7 +215,9 @@ def bind_batch_attempts(
                     or (row["status"] if status != row["status"] else None),
                 )
 
-                yield _verified_attempt(protocol, current, attempt, observation, row)
+                yield _verified_attempt(
+                    protocol, current, attempt, observation, row, resolve_graph
+                )
 
 
 def execution_for_row(
@@ -224,12 +239,16 @@ def _verified_attempt(
     attempt: Attempt,
     observation: Mapping[str, Any],
     row: Mapping[str, Any],
+    resolve_graph: ResolveExpectedGraph | None,
 ) -> Attempt:
     if not current:
         return attempt
-    assert protocol is not None
+    assert protocol is not None and resolve_graph is not None
     return validate_execution_operand(
-        protocol, attempt, execution_for_row(observation, row, attempt.key)
+        protocol,
+        attempt,
+        execution_for_row(observation, row, attempt.key),
+        expected_graph=resolve_graph(attempt.key, attempt.setting),
     )
 
 

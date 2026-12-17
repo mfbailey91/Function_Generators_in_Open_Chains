@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from p05a1_operands_fixture import synthetic_execution
+from p05a1_operands_fixture import SyntheticGraphs, synthetic_record
 
 from inequality_mechanisms.experiments.planar_paths.acceptance import (
     Attempt,
@@ -25,7 +25,9 @@ from inequality_mechanisms.experiments.planar_paths.p05a_calibration import (
     bound_raw_attempt,
     calibration_workload_sha256,
     canonical_bytes,
-    reconcile_calibration,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_calibration import (
+    reconcile_calibration as _reconcile_calibration,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
     load_p05a_protocol,
@@ -76,15 +78,25 @@ def inventory() -> tuple[PlanarProtocol, dict[str, Any], tuple[Attempt, ...]]:
 
 def _rows(protocol, rows, binding, phase):
     digest = hashlib.sha256(canonical_bytes(binding)).hexdigest()
+    source = SyntheticGraphs(protocol)
     return [
         bound_raw_attempt(
-            r,
-            execution=synthetic_execution(protocol, r),
-            binding_sha256=digest,
-            phase=phase,
+            scored, execution=execution, binding_sha256=digest, phase=phase
         )
-        for r in rows
+        for row in rows
+        for scored, execution in (synthetic_record(protocol, row, source),)
     ]
+
+
+def reconcile_calibration(protocol, binding, raw, replay):
+    return _reconcile_calibration(
+        protocol,
+        binding,
+        raw,
+        replay,
+        generation_graph=SyntheticGraphs(protocol),
+        replay_graph=SyntheticGraphs(protocol),
+    )
 
 
 def test_complete_test_only_inventory_passes_both_families(inventory) -> None:
@@ -105,27 +117,18 @@ def test_complete_test_only_inventory_passes_both_families(inventory) -> None:
     assert sum(group["comparison_count"] for group in report["comparisons"]) == 2304
 
 
-@pytest.mark.parametrize("variant", ["primary_only", "missing", "incumbent"])
+@pytest.mark.parametrize("variant", ["primary_only", "missing", "missing_fixed"])
 def test_incomplete_or_uncertain_calibration_cannot_select_setting(
     inventory, variant
 ) -> None:
     protocol, binding, attempts = inventory
     if variant == "primary_only":
         attempts = tuple(a for a in attempts if not a.key.timed)
-    elif variant == "incumbent":
+    elif variant == "missing_fixed":
         index = next(
             i for i, attempt in enumerate(attempts) if attempt.key.objective == "loss"
         )
-        attempts = (
-            *attempts[:index],
-            replace(
-                attempts[index],
-                status="certified_incumbent",
-                value=None,
-                reason="unresolved_optimum",
-            ),
-            *attempts[index + 1 :],
-        )
+        attempts = (*attempts[:index], *attempts[index + 1 :])
     else:
         attempts = attempts[1:]
     report = reconcile_calibration(
@@ -550,3 +553,37 @@ def test_real_p04_incumbents_are_retained_but_never_scored(inventory):
         "timed_loss": 3,
         "timed_loss_no_wait": 3,
     }
+
+
+@pytest.mark.parametrize(
+    "mutation", ["contradictory_load", "repeated_load_score", "zero_moving_clock"]
+)
+@pytest.mark.parametrize("changed_phase", ["generation", "independent_replay", "both"])
+def test_matching_corrupt_inventories_cannot_select_grid(
+    inventory, mutation, changed_phase
+):
+    protocol, binding, attempts = inventory
+    raw = _rows(protocol, attempts, binding, "generation")
+    replay = _rows(protocol, attempts, binding, "independent_replay")
+    for phase, rows in (("generation", raw), ("independent_replay", replay)):
+        if changed_phase not in {phase, "both"}:
+            continue
+        changed = 0
+        for record in rows:
+            operand = record["execution"]
+            row = operand["witness"]
+            if mutation == "zero_moving_clock" and "policy" in row:
+                row.update(ticks=0, stationary_point=None)
+            elif mutation == "contradictory_load" and row.get("objective") == "load":
+                row.update(demand=2.0, capacity=0.5, value=1.0)
+            elif mutation == "repeated_load_score" and row.get("objective") == "load":
+                row.update(value=1.5, capacity=1.5)
+                record["attempt"]["value"] = 1.5
+            else:
+                continue
+            operand["witness_sha256"] = hashlib.sha256(canonical_bytes(row)).hexdigest()
+            changed += 1
+        assert changed == 720
+    reason = "measured horizon" if mutation == "zero_moving_clock" else "sampled"
+    with pytest.raises(ValueError, match=reason):
+        reconcile_calibration(protocol, binding, raw, replay)

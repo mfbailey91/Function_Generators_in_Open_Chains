@@ -47,8 +47,13 @@ from inequality_mechanisms.audits.v4_production_guard import (
     sha256_file,
     verify_mission_locks,
 )
+from inequality_mechanisms.experiments.planar_paths.p05a_supervisor import (
+    RunSupervisor,
+    SupervisorEvent,
+    SupervisorHistory,
+)
 
-_RECEIPT_SCHEMA = "planar.paths.package.p05a.v1"
+_RECEIPT_SCHEMA = "planar.paths.package.p05a.v2"
 _NEXT = Path(".v4_pending/resume.json.next")
 _STAGED_SHARD = Path(".v4_pending/shard.partial")
 _STAGED_MANIFEST = Path(".v4_pending/manifest.json.partial")
@@ -212,6 +217,7 @@ def _binding(payload: Mapping[str, Any]) -> str:
             "expected_shards",
         )
     }
+    contract["supervisor_protocol"] = "planar.paths.p05a.supervisor.v2"
     contract["limits"] = payload["p05a"]["limits"]
     contract["phase_caps"] = payload["p05a"]["phase_caps"]
     return hashlib.sha256(_bytes(contract)).hexdigest()
@@ -245,7 +251,7 @@ class _JournalPosition:
 
 
 def _check_journal(root: Path, payload: Mapping[str, Any]) -> _JournalPosition:
-    """An independently enumerable journal fences every ledger checkpoint."""
+    """The local journal fences every ledger checkpoint inside the package."""
     try:
         records = _journal_records(payload)
     except (KeyError, TypeError, AttributeError) as exc:
@@ -255,6 +261,7 @@ def _check_journal(root: Path, payload: Mapping[str, Any]) -> _JournalPosition:
     path = root / _JOURNAL
     _assert_no_symlink_components(root, path, label="P05A durable attempt journal")
     _require(path.is_file(), "P05A durable attempt journal is missing")
+    _require_single_link(path)
     with path.open("rb") as stream:
         data = stream.read(MAX_PRODUCTION_METADATA_BYTES + 1)
     _require(
@@ -286,6 +293,124 @@ def _journal_records(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
     if state["seal_requested"]:
         records.append(_journal_record("seal", state["terminal"]))
     return records
+
+
+def _local_supervisor_history(payload: Mapping[str, Any]) -> SupervisorHistory:
+    events: list[SupervisorEvent] = []
+    for entry in payload["p05a"]["attempts"]:
+        events.append(SupervisorEvent("reserve", _bytes(entry["request"])))
+        if entry["receipt"] is not None:
+            events.append(SupervisorEvent("settle", _bytes(entry["receipt"])))
+    return tuple(events)
+
+
+def _authoritative_history(
+    supervisor: RunSupervisor, payload: Mapping[str, Any]
+) -> SupervisorHistory:
+    history = supervisor.history(_binding(payload))
+    _require(
+        history is not None,
+        "P05A supervisor history is unavailable; spending is unknown",
+    )
+    assert history is not None
+    return history
+
+
+def _check_supervisor(
+    supervisor: RunSupervisor,
+    payload: Mapping[str, Any],
+    allowed_tail: SupervisorEvent | None = None,
+) -> SupervisorHistory:
+    expected = _local_supervisor_history(payload)
+    actual = _authoritative_history(supervisor, payload)
+    _require(
+        actual == expected
+        or (allowed_tail is not None and actual == (*expected, allowed_tail)),
+        "P05A supervisor history conflicts with local reservation, spending or seal",
+    )
+    return actual
+
+
+def _append_supervisor(
+    supervisor: RunSupervisor,
+    payload: Mapping[str, Any],
+    expected: SupervisorHistory,
+    event: SupervisorEvent,
+) -> None:
+    _require(
+        supervisor.compare_and_append(_binding(payload), expected, event),
+        "P05A supervisor history changed or is unavailable; operation was held",
+    )
+
+
+def _seal_event(manifest_data: bytes) -> SupervisorEvent:
+    return SupervisorEvent(
+        "seal", _bytes({"manifest_sha256": hashlib.sha256(manifest_data).hexdigest()})
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _SealingCheckpoint:
+    history: SupervisorHistory
+    authorized: bool
+    inode: list[int] | None
+    finalized: bool
+
+
+def _check_seal_history(
+    supervisor: RunSupervisor, payload: Mapping[str, Any], intent: SupervisorEvent
+) -> _SealingCheckpoint:
+    expected = _local_supervisor_history(payload)
+    history = _authoritative_history(supervisor, payload)
+    tail = history[len(expected) :]
+    _require(
+        history[: len(expected)] == expected
+        and len(tail) <= 3
+        and (not tail or tail[0] == intent),
+        "P05A supervisor history conflicts with local reservation, spending or seal",
+    )
+    inode = None
+    if len(tail) >= 2:
+        try:
+            inode = json.loads(tail[1].record)["inode"]
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ProductionResumeError(
+                "P05A supervisor link event is invalid"
+            ) from exc
+        _require(
+            isinstance(inode, list)
+            and len(inode) == 2
+            and all(type(value) is int and value >= 0 for value in inode)
+            and inode[1] > 0
+            and tail[1] == _seal_link(intent, inode),
+            "P05A supervisor link event is invalid",
+        )
+    if len(tail) == 3:
+        _require(
+            tail[2] == SupervisorEvent("finalize", intent.record),
+            "P05A supervisor finalization event is invalid",
+        )
+    return _SealingCheckpoint(history, bool(tail), inode, len(tail) == 3)
+
+
+def _seal_link(intent: SupervisorEvent, inode: list[int]) -> SupervisorEvent:
+    return SupervisorEvent(
+        "link", _bytes({**json.loads(intent.record), "inode": inode})
+    )
+
+
+def _check_manifest_draft(
+    root: Path, intent: SupervisorEvent, staged_inode: list[int] | None
+) -> None:
+    draft = root / _STAGED_MANIFEST
+    _assert_no_symlink_components(root, draft, label="P05A finalization draft")
+    _require_single_link(draft)
+    _require(
+        (staged_inode is None or _inode(draft) == staged_inode)
+        and sha256_file(draft, max_bytes=MAX_PRODUCTION_METADATA_BYTES)
+        == json.loads(intent.record)["manifest_sha256"],
+        "P05A interrupted finalization draft differs from the supervisor seal",
+    )
 
 
 def _request_binding(
@@ -456,12 +581,22 @@ def _missing_verifications(payload: Mapping[str, Any]) -> set[str]:
     }
 
 
+def _require_single_link(path: Path) -> None:
+    info = path.lstat()
+    _require(
+        stat.S_ISREG(info.st_mode) and info.st_nlink == 1,
+        f"unsafe P05A regular file or hardlink alias: {path.name}",
+    )
+
+
 def _verify_original_file(root: Path, original: Mapping[str, Any]) -> None:
     path = root / original["path"]
     _assert_no_symlink_components(root, path, label="P05A retained shard")
+    _require(path.is_file(), "P05A retained shard is missing")
+    _require_single_link(path)
     _require(
-        path.is_file()
-        and _inode(path) == original["inode"]
+        _inode(path) == original["inode"]
+        and path.stat().st_size == original["size_bytes"]
         and sha256_file(path, max_bytes=MAX_PRODUCTION_SHARD_BYTES)
         == original["sha256"],
         "P05A retained shard bytes changed or original inode differs",
@@ -469,7 +604,7 @@ def _verify_original_file(root: Path, original: Mapping[str, Any]) -> None:
 
 
 def _verify_shard_events(
-    root: Path, payload: Mapping[str, Any]
+    root: Path, payload: Mapping[str, Any], *, sealed: bool = False
 ) -> tuple[RetainedVerification, ...]:
     """Reconcile durable original publishers and completed retry proof."""
     state = payload["p05a"]
@@ -483,7 +618,14 @@ def _verify_shard_events(
         request = requests[item["attempt_id"]]
         if kind == "publication":
             _require(
-                set(item) == {"attempt_id", "shard_id", "path", "sha256", "inode"}
+                set(item)
+                == {"attempt_id", "shard_id", "path", "sha256", "inode", "size_bytes"}
+                and isinstance(item["inode"], list)
+                and len(item["inode"]) == 2
+                and all(type(value) is int and value >= 0 for value in item["inode"])
+                and item["inode"][1] > 0
+                and type(item["size_bytes"]) is int
+                and 0 <= item["size_bytes"] <= MAX_PRODUCTION_SHARD_BYTES
                 and shard_id not in original
                 and _shard_phase(shard_id) in {None, request.phase},
                 "P05A durable original publication is inconsistent",
@@ -533,15 +675,24 @@ def _verify_shard_events(
             "P05A completed shard differs from its durable original publication",
         )
         assert event is not None
-        _verify_original_file(root, event)
+        if sealed:
+            _require(
+                (root / event["path"]).stat().st_size == event["size_bytes"],
+                "P05A sealed shard size differs from its durable publication",
+            )
+        else:
+            _verify_original_file(root, event)
         represented.add(shard_id)
 
     pending = payload["pending_shard"]
     if pending is not None and state["pending_sha256"] is not None:
         shard_id = pending["shard_id"]
         event = original.get(shard_id)
+        temporary = root / pending["temp_path"]
+        candidate = temporary if temporary.exists() else root / pending["path"]
         _require(
             event is not None
+            and candidate.stat().st_size == event["size_bytes"]
             and event["path"] == pending["path"]
             and event["attempt_id"] == state["shard_attempts"].get(shard_id)
             and event["inode"] == state["pending_inode"]
@@ -585,9 +736,11 @@ class RecoveryWriter:
         payload: dict[str, Any],
         limits: RecoveryLimits,
         read_meter: ReadMeter,
+        supervisor: RunSupervisor,
     ) -> None:
         self._root, self._fd, self._payload = root, fd, payload
         self._limits, self._read_meter = limits, read_meter
+        self._supervisor = supervisor
 
     @property
     def missing_shards(self) -> tuple[str, ...]:
@@ -692,9 +845,11 @@ class RecoveryWriter:
         kind: AttemptKind = "initial",
     ) -> AttemptRequest:
         """Durably reserve a unique phase-bounded attempt before work starts."""
+        self._assert_locked_root()
         _require(not self._state["terminal"], "P05A terminal attempt cannot run")
         _require(self._active() is None, "P05A attempt has unsettled spending")
         journal = _check_journal(self._root, self._payload)
+        history = _check_supervisor(self._supervisor, self._payload)
         _check_accounting(self._payload, self._limits, self._read_meter)
         _verify_shard_events(self._root, self._payload)
         _require(
@@ -738,6 +893,12 @@ class RecoveryWriter:
             "P05A phase CPU reservation exceeds the registered partition",
         )
         record = asdict(request)
+        _append_supervisor(
+            self._supervisor,
+            self._payload,
+            history,
+            SupervisorEvent("reserve", _bytes(record)),
+        )
         self._append("reserve", record)
         attempts.append({"request": record, "receipt": None})
         self._checkpoint()
@@ -745,6 +906,7 @@ class RecoveryWriter:
 
     def revalidate_retained(self, shard_id: str, regenerated: bytes) -> None:
         """Check separately regenerated bytes without replacing the retained file."""
+        _check_supervisor(self._supervisor, self._payload)
         active = self._active()
         _require(
             active is not None, "P05A revalidation needs a metered same phase retry"
@@ -791,6 +953,7 @@ class RecoveryWriter:
 
     def publish(self, shard_id: str, data: bytes) -> None:
         """Record an in-flight file, sync its exact bytes, and publish once."""
+        _check_supervisor(self._supervisor, self._payload)
         active = self._active()
         _require(active is not None, "P05A shard needs an active metered attempt")
         assert active is not None
@@ -840,6 +1003,7 @@ class RecoveryWriter:
             "path": paths[shard_id],
             "sha256": digest,
             "inode": self._state["pending_inode"],
+            "size_bytes": len(data),
         }
         self._state["shard_events"].append(self._append("publication", record))
         self._state["pending_sha256"] = digest
@@ -855,6 +1019,7 @@ class RecoveryWriter:
 
     def settle_attempt(self) -> MeterReceipt:
         """Persist the independently recovered charge for the active attempt."""
+        self._assert_locked_root()
         active = self._active()
         _require(active is not None, "P05A has no active attempt to settle")
         assert active is not None
@@ -881,6 +1046,10 @@ class RecoveryWriter:
             <= self._state["phase_caps"][bucket],
             "P05A settled phase CPU exceeds the registered partition",
         )
+        event = SupervisorEvent("settle", _bytes(asdict(receipt)))
+        history = _check_supervisor(self._supervisor, self._payload, event)
+        if not history or history[-1] != event:
+            _append_supervisor(self._supervisor, self._payload, history, event)
         self._append("settle", asdict(receipt))
         self._state["spent_cpu_microseconds"] += receipt.cpu_microseconds
         for name in _PEAK_FIELDS:
@@ -893,6 +1062,7 @@ class RecoveryWriter:
 
     def seal(self, status: Literal["completed", "censored"], reason: str) -> None:
         """Publish an immutable terminal marker; a seal can never be reopened."""
+        self._assert_locked_root()
         _require(
             status in {"completed", "censored"} and bool(reason), "invalid P05A seal"
         )
@@ -900,9 +1070,17 @@ class RecoveryWriter:
         _require(
             self._payload["pending_shard"] is None, "P05A cannot seal pending writes"
         )
-        _check_journal(self._root, self._payload)
+        journal = _check_journal(self._root, self._payload)
         _check_accounting(self._payload, self._limits, self._read_meter)
         _verify_shard_events(self._root, self._payload)
+        candidate = _local_seal_event(self._root, self._payload, journal)
+        if candidate is None:
+            _check_supervisor(self._supervisor, self._payload)
+        else:
+            checkpoint = _check_seal_history(self._supervisor, self._payload, candidate)
+            _require(
+                not checkpoint.finalized, "P05A supervisor seal is already finalized"
+            )
         terminal = {"status": status, "reason": reason}
         prior = self._state["terminal"]
         if status == "censored":
@@ -945,11 +1123,32 @@ class RecoveryWriter:
         _require(
             len(data) <= MAX_PRODUCTION_METADATA_BYTES, "P05A manifest is too large"
         )
-        self._budget_growth(retained=len(data), temporary=len(data))
-        _write_manifest_draft(draft, data)
+        intent = _seal_event(data)
+        checkpoint = _check_seal_history(self._supervisor, self._payload, intent)
+        self._budget_growth(
+            retained=len(data), temporary=len(data) if checkpoint.inode is None else 0
+        )
+        history = checkpoint.history
+        _require(not checkpoint.finalized, "P05A supervisor seal is already finalized")
+        if not checkpoint.authorized:
+            _append_supervisor(self._supervisor, self._payload, history, intent)
+            history = (*history, intent)
+        if checkpoint.inode is None:
+            _write_manifest_draft(draft, data)
+            event = _seal_link(intent, _inode(draft))
+            _append_supervisor(self._supervisor, self._payload, history, event)
+            history = (*history, event)
+        else:
+            _check_manifest_draft(self._root, intent, checkpoint.inode)
         _publish_without_replace(draft, path)
         draft.unlink()
         _sync_dir(draft.parent)
+        _append_supervisor(
+            self._supervisor,
+            self._payload,
+            history,
+            SupervisorEvent("finalize", intent.record),
+        )
 
 
 def _final_payload(
@@ -968,6 +1167,30 @@ def _final_payload(
         "attempt_journal_sha256": attempt_journal_sha256,
         "missing_shard_ids": list(missing),
     }
+
+
+def _local_seal_event(
+    root: Path, payload: Mapping[str, Any], journal: _JournalPosition
+) -> SupervisorEvent | None:
+    if not payload["p05a"]["seal_requested"]:
+        return None
+    completed = {row["shard_id"] for row in payload["completed_shards"]}
+    missing = tuple(
+        row["shard_id"]
+        for row in payload["expected_shards"]
+        if row["shard_id"] not in completed
+    )
+    return _seal_event(
+        _bytes(
+            _final_payload(
+                payload,
+                payload["p05a"]["terminal"],
+                sha256_file(root / _LEDGER, max_bytes=MAX_PRODUCTION_METADATA_BYTES),
+                journal.sha256,
+                missing,
+            )
+        )
+    )
 
 
 def _admitted_recovery_limits(
@@ -1234,6 +1457,10 @@ def _check_pending(
     actual = None
     if temp_exists:
         _require(_inode(temp) == token, "P05A pending temporary inode is unknown")
+        _require(
+            temp.stat().st_nlink == (2 if published else 1),
+            "P05A pending temporary file has foreign hardlink aliases",
+        )
         actual = sha256_file(temp, max_bytes=MAX_PRODUCTION_SHARD_BYTES)
         _require(
             digest is None or actual == digest, "P05A pending temporary bytes changed"
@@ -1241,7 +1468,9 @@ def _check_pending(
     recovery = {}
     if published:
         _require(
-            isinstance(digest, str) and _inode(target) == token,
+            isinstance(digest, str)
+            and _inode(target) == token
+            and target.stat().st_nlink == (2 if temp_exists else 1),
             "P05A unverified bytes occupy a pending target",
         )
         assert isinstance(digest, str)
@@ -1253,9 +1482,12 @@ def _check_pending(
     return recovery, actual
 
 
-def _restore(writer: RecoveryWriter, *, recovered: bool) -> None:
+def _restore(
+    writer: RecoveryWriter, *, recovered: bool, retain_terminal_draft: bool
+) -> None:
     root, payload = writer._root, writer._payload
-    for member in (_NEXT, _STAGED_MANIFEST):
+    drafts = (_NEXT,) if retain_terminal_draft else (_NEXT, _STAGED_MANIFEST)
+    for member in drafts:
         path = root / member
         if path.exists():
             _inode(path)
@@ -1284,13 +1516,14 @@ def open_p05a_writer(
     run_id: str,
     *,
     read_meter: ReadMeter,
+    supervisor: RunSupervisor,
     expected_identity: ProductionIdentity | None = None,
 ) -> Iterator[RecoveryWriter]:
     """Open a fresh package or explicitly resume its exact committed identity.
 
-    A caller must use a meter reader fixed by the committed execution adapter.
-    It must verify durable supervisor evidence and account for all attempted
-    work, including startup, checkpoints, interruptions and finalization.
+    The execution adapter must supply authenticated meter receipts and durable
+    supervisor history from outside the package rollback boundary. It must
+    account for startup, checkpoints, interruptions and finalization.
     """
     repo = repo.resolve(strict=True)
     admission = inspect_p05a_run(repo, run_id)
@@ -1313,13 +1546,15 @@ def open_p05a_writer(
             limits,
             phase_caps,
         )
+        _check_supervisor(supervisor, payload)
         _ensure_dirs(repo, root.parent)
         root.mkdir(mode=0o700)
         _sync_dir(root.parent)
         with _locked(root) as fd:
+            _check_supervisor(supervisor, payload)
             (root / _NEXT.parent).mkdir(mode=0o700)
             _sync_dir(root)
-            writer = RecoveryWriter(root, fd, payload, limits, read_meter)
+            writer = RecoveryWriter(root, fd, payload, limits, read_meter, supervisor)
             writer._budget_growth(retained=len(_bytes(_journal_header(payload))))
             _create_attempt_journal(root, payload)
             writer._checkpoint(fresh=True)
@@ -1332,6 +1567,7 @@ def open_p05a_writer(
         ledger = root / _LEDGER
         _assert_no_symlink_components(root, ledger, label="P05A ledger")
         _require(ledger.is_file(), "P05A resume requires the durable initial ledger")
+        _require_single_link(ledger)
         payload = _duplicate_safe_json(ledger)
         _require(
             isinstance(payload, dict)
@@ -1343,7 +1579,7 @@ def open_p05a_writer(
             and payload["p05a"].get("phase_caps") == phase_caps,
             "P05A resume phase allowances differ from the admission",
         )
-        _check_journal(root, payload)
+        journal = _check_journal(root, payload)
         recovery, temp_digest = _check_pending(root, payload, expected)
         plan_resume = preflight_p05a_resume(
             repo,
@@ -1360,8 +1596,42 @@ def open_p05a_writer(
         )
         pending_charge = _check_accounting(payload, limits, read_meter)
         _verify_shard_events(root, payload)
-        writer = RecoveryWriter(root, fd, payload, limits, read_meter)
-        _restore(writer, recovered=bool(plan_resume.recovered_shards))
+        allowed_tail = (
+            SupervisorEvent("settle", _bytes(asdict(pending_charge[1])))
+            if pending_charge is not None
+            else _local_seal_event(root, payload, journal)
+        )
+        staged_inode = None
+        if allowed_tail is not None and allowed_tail.kind == "seal":
+            checkpoint = _check_seal_history(supervisor, payload, allowed_tail)
+            _require(
+                not checkpoint.finalized, "P05A supervisor seal is already finalized"
+            )
+            staged_inode = checkpoint.inode
+            history = checkpoint.history
+        else:
+            history = _check_supervisor(supervisor, payload, allowed_tail)
+        draft = root / _STAGED_MANIFEST
+        if draft.exists() or staged_inode is not None:
+            _require(
+                draft.is_file()
+                and allowed_tail is not None
+                and allowed_tail.kind == "seal"
+                and history[len(_local_supervisor_history(payload)) :][:1]
+                == (allowed_tail,),
+                "P05A interrupted finalization draft differs from the supervisor seal",
+            )
+            assert allowed_tail is not None
+            _check_manifest_draft(root, allowed_tail, staged_inode)
+        writer = RecoveryWriter(root, fd, payload, limits, read_meter, supervisor)
+        if pending_charge is not None and history == _local_supervisor_history(payload):
+            assert allowed_tail is not None
+            _append_supervisor(supervisor, payload, history, allowed_tail)
+        _restore(
+            writer,
+            recovered=bool(plan_resume.recovered_shards),
+            retain_terminal_draft=staged_inode is not None,
+        )
         if pending_charge is not None:
             writer._record_receipt(*pending_charge)
         writer._checkpoint()
@@ -1387,18 +1657,32 @@ class SealedPackage:
     metered_attempts: tuple[MeterReceipt, ...]
     retained_verifications: tuple[RetainedVerification, ...] = ()
     attempt_requests: tuple[AttemptRequest, ...] = ()
+    shard_sizes: tuple[tuple[str, int], ...] = ()
 
     def read_shard(self, shard_id: str) -> bytes:
         """Return only a previously verified shard, rechecking bytes at use."""
         shard = next((row for row in self.shards if row.shard_id == shard_id), None)
         if shard is None:
             raise ProductionResumeError(f"P05A sealed shard is absent: {shard_id}")
-        _require(not self.root.is_symlink(), "P05A sealed root was aliased")
-        _assert_no_symlink_components(self.root, shard.path, label="P05A sealed shard")
-        with shard.path.open("rb") as stream:
-            body = stream.read(MAX_PRODUCTION_SHARD_BYTES + 1)
+        _assert_no_symlink_components(
+            Path(self.root.anchor), shard.path, label="P05A sealed shard"
+        )
+        try:
+            fd = os.open(shard.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as stream:
+                info = os.fstat(stream.fileno())
+                _require(
+                    stat.S_ISREG(info.st_mode) and info.st_nlink == 1,
+                    f"P05A sealed shard is aliased or non-regular: {shard_id}",
+                )
+                body = stream.read(MAX_PRODUCTION_SHARD_BYTES + 1)
+        except OSError as exc:
+            raise ProductionResumeError(
+                f"P05A sealed shard is unreadable: {shard_id}"
+            ) from exc
         _require(
-            len(body) <= MAX_PRODUCTION_SHARD_BYTES
+            len(body) == info.st_size == dict(self.shard_sizes)[shard_id]
+            and len(body) <= MAX_PRODUCTION_SHARD_BYTES
             and hashlib.sha256(body).hexdigest() == shard.sha256,
             f"P05A sealed shard bytes changed: {shard_id}",
         )
@@ -1425,10 +1709,10 @@ def _sealed_rows(
         )
         path = root / row["path"]
         _assert_no_symlink_components(root, path, label="P05A sealed shard")
+        _require(path.is_file(), f"P05A sealed shard is missing: {row['shard_id']}")
+        _require_single_link(path)
         _require(
-            path.is_file()
-            and sha256_file(path, max_bytes=MAX_PRODUCTION_SHARD_BYTES)
-            == row["sha256"],
+            sha256_file(path, max_bytes=MAX_PRODUCTION_SHARD_BYTES) == row["sha256"],
             f"P05A sealed shard bytes changed: {row['shard_id']}",
         )
         found[row["shard_id"]] = VerifiedShard(
@@ -1438,14 +1722,22 @@ def _sealed_rows(
     return tuple(found.values())
 
 
-def verify_sealed_p05a(
+@dataclass(frozen=True, slots=True)
+class _VerifiedSeal:
+    package: SealedPackage
+    payload: Mapping[str, Any]
+    checkpoint: _SealingCheckpoint
+
+
+def _verify_seal(
     repo: Path,
     run_id: str,
     *,
     expected_identity: ProductionIdentity,
     read_meter: ReadMeter,
-) -> SealedPackage:
-    """Independently verify complete or censored custody before scientific readback."""
+    supervisor: RunSupervisor,
+    locked_cleanup_fd: int | None = None,
+) -> _VerifiedSeal:
     repo = repo.resolve(strict=True)
     registry = load_mission_registry(repo, mission_path=P05A_MISSION_REL)
     _assert_mission_branch(repo, registry)
@@ -1492,6 +1784,7 @@ def verify_sealed_p05a(
     for member in (manifest, ledger):
         _assert_no_symlink_components(root, member, label="P05A sealed metadata")
         _require(member.is_file(), f"P05A sealed metadata is absent: {member.name}")
+    _require_single_link(ledger)
     current = _duplicate_safe_json(ledger)
     final = _duplicate_safe_json(manifest)
     assert admission.config is not None
@@ -1544,7 +1837,7 @@ def verify_sealed_p05a(
         _check_accounting(current, config, read_meter) is None,
         "P05A sealed package carries unknown spending",
     )
-    authenticated = _verify_shard_events(root, current)
+    authenticated = _verify_shard_events(root, current, sealed=True)
     _require(
         terminal["status"] != "completed" or not _missing_verifications(current),
         "P05A sealed retained shard requires completed same-phase retry verification",
@@ -1563,16 +1856,38 @@ def verify_sealed_p05a(
         *(row.relative_path for row in rows),
     }
     manifest_digest = sha256_file(manifest, max_bytes=MAX_PRODUCTION_METADATA_BYTES)
+    intent = SupervisorEvent("seal", _bytes({"manifest_sha256": manifest_digest}))
+    checkpoint = _check_seal_history(supervisor, current, intent)
     interrupted_link = _STAGED_MANIFEST.as_posix() in files
-    if interrupted_link:
-        duplicate = root / _STAGED_MANIFEST
+    if locked_cleanup_fd is None:
         _require(
-            _inode(duplicate) == _inode(manifest)
-            and sha256_file(duplicate, max_bytes=MAX_PRODUCTION_METADATA_BYTES)
-            == manifest_digest,
-            "P05A sealed package contains a foreign finalization draft",
+            not interrupted_link,
+            "P05A sealed archive contains a staged finalization draft",
         )
-        required.add(_STAGED_MANIFEST.as_posix())
+        _require_single_link(manifest)
+        _require(checkpoint.finalized, "P05A supervisor finalization is incomplete")
+    else:
+        held, actual = os.fstat(locked_cleanup_fd), root.lstat()
+        _require(
+            (held.st_dev, held.st_ino) == (actual.st_dev, actual.st_ino)
+            and stat.S_ISDIR(actual.st_mode),
+            "P05A interrupted finalization root differs from its exclusive lock",
+        )
+        _require(
+            not checkpoint.finalized
+            and checkpoint.inode is not None
+            and _inode(manifest) == checkpoint.inode,
+            "P05A interrupted manifest has no matching unfinalized supervisor link",
+        )
+        if interrupted_link:
+            duplicate = root / _STAGED_MANIFEST
+            _require(
+                _inode(duplicate) == checkpoint.inode and manifest.stat().st_nlink == 2,
+                "P05A interrupted package contains a foreign finalization draft",
+            )
+            required.add(_STAGED_MANIFEST.as_posix())
+        else:
+            _require_single_link(manifest)
     _require(
         files == required
         and directories
@@ -1591,7 +1906,7 @@ def verify_sealed_p05a(
         and retained + temporary <= config.combined_bytes,
         "P05A sealed archive exceeds the registered storage envelope",
     )
-    return SealedPackage(
+    package = SealedPackage(
         root,
         expected_identity,
         terminal["status"],
@@ -1607,4 +1922,89 @@ def verify_sealed_p05a(
         tuple(_decode_receipt(row["receipt"]) for row in current["p05a"]["attempts"]),
         authenticated,
         tuple(_requests(current["p05a"]).values()),
+        tuple(
+            sorted(
+                (shard_id, event["size_bytes"])
+                for shard_id, event in _publications(current["p05a"]).items()
+            )
+        ),
     )
+
+    return _VerifiedSeal(package, current, checkpoint)
+
+
+def verify_sealed_p05a(
+    repo: Path,
+    run_id: str,
+    *,
+    expected_identity: ProductionIdentity,
+    read_meter: ReadMeter,
+    supervisor: RunSupervisor,
+) -> SealedPackage:
+    """Verify exact, alias-free sealed custody and independent terminal history."""
+    return _verify_seal(
+        repo,
+        run_id,
+        expected_identity=expected_identity,
+        read_meter=read_meter,
+        supervisor=supervisor,
+    ).package
+
+
+def finish_interrupted_p05a_seal(
+    repo: Path,
+    run_id: str,
+    *,
+    expected_identity: ProductionIdentity,
+    read_meter: ReadMeter,
+    supervisor: RunSupervisor,
+) -> None:
+    """Finish only the authenticated final link transaction under an exclusive lock."""
+    repo = repo.resolve(strict=True)
+    registry = load_mission_registry(repo, mission_path=P05A_MISSION_REL)
+    admission = inspect_p05a_run(repo, run_id)
+    root = _resolve_registered_destination(
+        repo, registry, registered_root=admission.registered_root, destination=None
+    )
+    with _locked(root) as fd:
+        verified = _verify_seal(
+            repo,
+            run_id,
+            expected_identity=expected_identity,
+            read_meter=read_meter,
+            supervisor=supervisor,
+            locked_cleanup_fd=fd,
+        )
+        # Make the already verified terminal name durable before unlinking the
+        # staged name, including death just after link() and before its fsync.
+        os.fsync(fd)
+        if verified.package.interrupted_final_link:
+            pending_fd = os.open(
+                _STAGED_MANIFEST.parent,
+                os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                dir_fd=fd,
+            )
+            try:
+                info = os.stat(
+                    _STAGED_MANIFEST.name, dir_fd=pending_fd, follow_symlinks=False
+                )
+                _require(
+                    stat.S_ISREG(info.st_mode)
+                    and info.st_nlink == 2
+                    and [info.st_dev, info.st_ino] == verified.checkpoint.inode,
+                    "P05A staged manifest changed before interrupted cleanup",
+                )
+                os.unlink(_STAGED_MANIFEST.name, dir_fd=pending_fd)
+                os.fsync(pending_fd)
+            finally:
+                os.close(pending_fd)
+        _require_single_link(root / _MANIFEST)
+        _append_supervisor(
+            supervisor,
+            verified.payload,
+            verified.checkpoint.history,
+            SupervisorEvent(
+                "finalize",
+                _bytes({"manifest_sha256": verified.package.manifest_sha256}),
+            ),
+        )

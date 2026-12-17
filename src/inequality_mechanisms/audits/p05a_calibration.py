@@ -30,6 +30,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_calibration import (
     canonical_bytes,
     reconcile_calibration,
 )
+from inequality_mechanisms.experiments.planar_paths.p05a_graph import ExpectedGraphCache
 from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
     P05A_STUDY_ID,
     load_p05a_protocol,
@@ -39,6 +40,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
     SealedPackage,
     verify_sealed_p05a,
 )
+from inequality_mechanisms.experiments.planar_paths.p05a_supervisor import RunSupervisor
 from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
 from inequality_mechanisms.experiments.v4.population_execution_identity import (
     execution_identity_issues,
@@ -204,6 +206,8 @@ def verify_p05a_calibration(
     *,
     read_meter: ReadMeter,
     read_phase_proof: ReadPhaseProof | None = None,
+    supervisor: RunSupervisor | None = None,
+    expected_source_revision: str | None = None,
 ) -> dict[str, Any]:
     """Recompute the full numerical receipt from both exact metered raw phases.
 
@@ -213,8 +217,14 @@ def verify_p05a_calibration(
     repo = repo_root.resolve(strict=True)
     run = inspect_p05a_run(repo, P05A_CALIBRATION_ID)
     inputs = verify_p05a_admitted_inputs(repo, run, read_only=True)
-    if read_phase_proof is None:
-        raise ValueError("P05A production phase-journal adapter is unbound")
+    if (
+        read_phase_proof is None
+        or supervisor is None
+        or expected_source_revision is None
+    ):
+        raise ValueError(
+            "P05A production supervisor or trusted source identity is unbound"
+        )
     assert run.config is not None
     allowance = read_object(repo / run.config.path)["allowance"]
     protocol = load_p05a_protocol(repo)
@@ -225,15 +235,23 @@ def verify_p05a_calibration(
     path = repo / run.registered_root / "manifest.json"
     _assert_no_symlink_components(repo, path, label="P05A calibration manifest")
     manifest = read_object(path)
+    require(
+        manifest["identity"]["source_revision"] == expected_source_revision,
+        "P05A manifest source contradicts the independently expected revision",
+    )
     identity = ProductionIdentity(
-        source_revision=manifest["identity"]["source_revision"],
+        source_revision=expected_source_revision,
         config_digest=inputs.config_digest,
         bank_digest=inputs.bank_digest,
         task_digest=inputs.task_digest,
         campaign_id=inputs.campaign_id,
     )
     sealed = verify_sealed_p05a(
-        repo, P05A_CALIBRATION_ID, expected_identity=identity, read_meter=read_meter
+        repo,
+        P05A_CALIBRATION_ID,
+        expected_identity=identity,
+        read_meter=read_meter,
+        supervisor=supervisor,
     )
     require(
         sealed.status == "completed", "P05A calibration archive has incomplete work"
@@ -286,7 +304,7 @@ def verify_p05a_calibration(
                 require(
                     set(batch) == {"schema_version", "shard_id", "rows"}
                     and batch["schema_version"]
-                    == "planar.paths.p05a.calibration_batch.v2"
+                    == "planar.paths.p05a.calibration_batch.v3"
                     and batch["shard_id"] == shard_id
                     and isinstance(batch["rows"], list),
                     "P05A calibration batch has a stale or malformed identity",
@@ -300,10 +318,27 @@ def verify_p05a_calibration(
                     "P05A raw attempts differ from their exact case batch inventory",
                 )
                 result.extend(batch["rows"])
-        return result
+
+        # Group adjacent clock levels and objective rows over the same overlay.
+        def group(row: Mapping[str, Any]) -> tuple[str, int, int, str, str]:
+            key, setting = row["attempt"]["key"], row["attempt"]["setting"]
+            return (
+                key["case_id"],
+                setting["grid_n"],
+                setting["edge_samples"],
+                key["bank_id"],
+                key["task_id"],
+            )
+
+        return sorted(result, key=group)
 
     report = reconcile_calibration(
-        protocol, binding, rows("generation"), rows("independent_replay")
+        protocol,
+        binding,
+        rows("generation"),
+        rows("independent_replay"),
+        generation_graph=ExpectedGraphCache(repo, protocol),
+        replay_graph=ExpectedGraphCache(repo, protocol),
     )
     require(
         read("refinement") == report,

@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import re
 from collections.abc import Mapping
 from dataclasses import asdict, replace
 from typing import Any
@@ -14,10 +13,20 @@ from inequality_mechanisms.experiments.planar_paths.acceptance import (
     Attempt,
     AttemptKey,
 )
+from inequality_mechanisms.experiments.planar_paths.loss_study import (
+    _stationary_disposition,
+    nominal_loss_model,
+    stationary_point_evidence,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_graph import ExpectedGraph
+from inequality_mechanisms.experiments.planar_paths.p05a_scores import (
+    verify_primary_score,
+    verify_timed_steps,
+)
 from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
+from inequality_mechanisms.metrics.quasistatic_losses import LossStatus
 
-P05A_OBSERVATION_SCHEMA = "planar.paths.p05a.solver_observation.v2"
-_SHA256 = re.compile(r"[0-9a-f]{64}")
+P05A_OBSERVATION_SCHEMA = "planar.paths.p05a.solver_observation.v3"
 _TASK_FIELDS = ("q_start", "q_goal", "direction")
 _POLICIES = {"timed_loss": "with_waits", "timed_loss_no_wait": "no_waits"}
 
@@ -130,63 +139,49 @@ def _stationary(
     graph: Mapping[str, Any],
     task: Mapping[str, Any],
     protocol: PlanarProtocol,
+    key: AttemptKey,
+    expected_graph: ExpectedGraph,
 ) -> str:
-    point = row.get("stationary_point")
-    model = protocol.config["p04_losses"]
-    robot = protocol.config["robot"]
-    if (
-        not isinstance(point, Mapping)
-        or point.get("vertex") != graph["start"]
-        or graph["start"] != graph["goal"]
-        or _point(point.get("q")) != _point(task["q_start"])
-        or point.get("world_direction") != task["direction"]
-        or point.get("force_magnitude") != model["force_magnitude"]
-        or point.get("effort_limits") != robot["effort_box_each_axis"]
-        or type(point.get("in_domain")) is not bool
-    ):
+    if graph["start"] != graph["goal"] or task["q_start"] != task["q_goal"]:
+        raise ValueError(
+            "P05A stationary certificate requires coincident frozen endpoints"
+        )
+    vertex = graph["start"]
+    proof = stationary_point_evidence(
+        expected_graph.arms[key.arm_id],
+        _point(task["q_start"]),
+        vertex,
+        _point(task["direction"]),
+        nominal_loss_model(protocol.config),
+        in_domain=expected_graph.node_eligible(vertex, key.domain_id),
+        edge_n=graph["edge_samples"],
+    )
+    if canonical_bytes(row.get("stationary_point")) != canonical_bytes(proof):
         raise ValueError(
             "P05A stationary mounted-point certificate is missing or stale"
         )
-    status = point.get("status")
-    expected = (
-        "infeasible"
-        if not point["in_domain"] or status == "certified_infeasible_effort"
-        else "zero_motion"
-        if status in {"certified_feasible", "zero_motion"}
-        else "unresolved"
+    fixed, timed, reason = _stationary_disposition(
+        LossStatus[proof["status"].upper()], in_domain=proof["in_domain"]
     )
-    if not point["in_domain"]:
-        reason = "stationary_endpoint_outside_domain"
-    elif expected == "infeasible":
-        reason = "proven_stationary_effort_failure"
-    elif expected == "zero_motion":
-        reason = "certified_stationary"
-    else:
-        reason = "unresolved_stationary_effort"
-    returned_reason = row.get("reason") or (row.get("reachability") or {}).get("reason")
-    if returned_reason != reason:
-        raise ValueError("P05A stationary reason contradicts the physical certificate")
-    if row.get("status") != expected:
+    if row.get("status") != (timed if key.timed else fixed):
         raise ValueError(
             "P05A stationary outcome disagrees with its static effort certificate"
         )
-    if expected == "zero_motion":
-        upper = _point(point.get("effort_upper"))
-        if any(
-            v < 0 or v > lim
-            for v, lim in zip(upper, point["effort_limits"], strict=True)
-        ):
-            raise ValueError("P05A stationary effort exceeds its certified limits")
-
+    returned_reason = row.get("reason") or (row.get("reachability") or {}).get("reason")
+    if returned_reason != reason:
+        raise ValueError("P05A stationary reason contradicts the physical certificate")
     return reason
 
 
-def check_measured_clock(row: Mapping[str, Any], ticks: int) -> None:
-    """Catch stale clocks even before a complete successor record is assembled."""
+def check_measured_clock(
+    row: Mapping[str, Any], ticks: int, *, stationary: bool = False
+) -> None:
+    """Require the exact horizon dictated by the frozen mounted endpoints."""
     reported = _count(row.get("ticks"), "measured horizon")
-    if reported != ticks and not (reported == 0 and "stationary_point" in row):
+    expected = 0 if stationary else _count(ticks, "requested horizon", minimum=1)
+    if reported != expected:
         raise ValueError(
-            f"P05A measured horizon {reported} differs from requested {ticks}"
+            f"P05A measured horizon {reported} differs from expected {expected}"
         )
 
 
@@ -229,7 +224,12 @@ def _timed_path(
                 "P05A timed witness gives one vertex inconsistent coordinates"
             )
         if step["edge_index"] is None:
-            if source != target or q0 != q1 or key.objective == "timed_loss_no_wait":
+            if (
+                source != target
+                or q0 != q1
+                or end != begin + 1
+                or key.objective == "timed_loss_no_wait"
+            ):
                 raise ValueError("P05A invalid wait in timed witness")
             observed_waits += end - begin
         elif (
@@ -287,10 +287,15 @@ def _timed_outcome(
     graph: Mapping[str, Any],
     task: Mapping[str, Any],
     row: Mapping[str, Any],
+    expected_graph: ExpectedGraph,
 ) -> Attempt:
     setting = attempt.setting
     assert setting.timed_ticks is not None and attempt.key.timed
-    check_measured_clock(row, setting.timed_ticks)
+    stationary = task["q_start"] == task["q_goal"]
+    check_measured_clock(row, setting.timed_ticks, stationary=stationary)
+    if not stationary and row.get("stationary_point") is not None:
+        raise ValueError("P05A moving timing result asserts a stationary certificate")
+    expected_graph.check_witness(attempt.key, row)
     if row.get("policy") != _POLICIES[attempt.key.objective]:
         raise ValueError("P05A timing policy differs from its frozen attempt")
     status, value, bound = (
@@ -306,13 +311,37 @@ def _timed_outcome(
     bound = None if bound is None else _finite(bound, "optimistic bound")
     if bound is not None and value is not None and bound > value:
         raise ValueError("P05A optimistic bound exceeds the certified timing loss")
-    stationary = task["q_start"] == task["q_goal"]
     if stationary:
-        certified_reason = _stationary(row, graph, task, protocol)
-        if _count(row.get("ticks"), "measured horizon") != 0:
-            raise ValueError("P05A stationary result has a nonzero measured horizon")
-        _near(row.get("duration"), 0.0, "stationary duration")
-        _near(row.get("tick_duration"), 0.0, "stationary tick duration")
+        certified_reason = _stationary(
+            row, graph, task, protocol, attempt.key, expected_graph
+        )
+        fields = (
+            "move_ticks",
+            "wait_ticks",
+            "move_time",
+            "wait_time",
+            "copper",
+            "drag",
+            "shaft_work",
+            "external_work",
+            "power_residual",
+            "actuator_travel",
+        )
+        if (
+            _finite(row.get("duration"), "stationary duration") != 0.0
+            or _finite(row.get("tick_duration"), "stationary tick duration") != 0.0
+            or row["steps"]
+            or any(
+                (_finite(row.get(name), f"stationary {name}", nonnegative=False) != 0)
+                if status == "zero_motion"
+                else row.get(name) is not None
+                for name in fields
+            )
+            or (status != "zero_motion" and row["q_vertices"])
+        ):
+            raise ValueError(
+                "P05A stationary timing record has movement or nonzero work"
+            )
         if reach.get("certified_exact_horizon") is not (
             status == "zero_motion"
         ) or reach.get("optimistic_exact_horizon") is not (status != "infeasible"):
@@ -339,19 +368,22 @@ def _timed_outcome(
         )
 
     model = protocol.config["p04_losses"]
-    duration = (
+    dt = (
         model["timed_sensitivity"]["duration_factor"]
         * math.dist(task["q_goal"], task["q_start"])
-        / model["q_feed"]
+        / (model["q_feed"] * setting.timed_ticks)
     )
-    _near(row.get("duration"), duration, "physical deadline")
-    _near(
-        row.get("tick_duration"),
-        duration / setting.timed_ticks,
-        "physical tick duration",
-    )
+    duration = dt * setting.timed_ticks
+    for name, expected, label in (
+        ("duration", duration, "physical deadline"),
+        ("tick_duration", dt, "physical tick duration"),
+    ):
+        actual = _finite(row.get(name), label)
+        if actual <= 0.0 or not math.isclose(actual, expected, rel_tol=1e-12):
+            raise ValueError(f"P05A inconsistent {label}")
     if value is not None:
         _timed_path(row, graph, task, protocol, attempt.key, setting.timed_ticks)
+        verify_timed_steps(protocol, expected_graph, attempt.key, row, dt)
     elif (
         row.get("steps")
         or row.get("q_vertices")
@@ -412,6 +444,7 @@ def _primary_outcome(
     graph: Mapping[str, Any],
     task: Mapping[str, Any],
     row: Mapping[str, Any],
+    expected_graph: ExpectedGraph,
 ) -> Attempt:
     objective = attempt.key.objective
     if row.get("objective") != objective:
@@ -419,30 +452,44 @@ def _primary_outcome(
     status, value = row.get("status"), row.get("value")
     value = None if value is None else _finite(value, "primary objective value")
     route = row.get("route_witness")
-    if status == "zero_motion" or "stationary_point" in row:
-        _stationary(row, graph, task, protocol)
-    if route is not None:
-        points = _vertices(
-            route.get("q_vertices"), task=task, protocol=protocol, key=attempt.key
-        )
-        nodes = route.get("nodes", route.get("path"))
-        edges = route.get("edge_indices")
-        if (
-            len(nodes) != len(points)
-            or len(edges) != len(points) - 1
-            or nodes[0] != graph["start"]
-            or nodes[-1] != graph["goal"]
-            or any(_count(n, "route node") >= graph["node_count"] for n in nodes)
-            or any(_count(e, "route edge") >= graph["edge_count"] for e in edges)
+    stationary_loss = objective == "loss" and task["q_start"] == task["q_goal"]
+    expected_graph.check_witness(attempt.key, row)
+    if stationary_loss:
+        _stationary(row, graph, task, protocol, attempt.key, expected_graph)
+        if status == "zero_motion":
+            if value != 0.0 or row.get("duration") != 0.0 or route is None:
+                raise ValueError("P05A invalid stationary fixed-feed loss or duration")
+            for field in (
+                "loss",
+                "duration",
+                "actuator_travel",
+                "copper",
+                "drag",
+                "shaft_work",
+                "external_work",
+                "power_residual",
+            ):
+                if route.get(field) != 0.0:
+                    raise ValueError(f"P05A invalid stationary fixed-feed {field}")
+            if (
+                route.get("rate_upper") != [math.nextafter(0.0, math.inf)] * 2
+                or route.get("effort_upper") != row["stationary_point"]["effort_upper"]
+            ):
+                raise ValueError(
+                    "P05A invalid stationary fixed-feed rate or effort bounds"
+                )
+        elif any(
+            item is not None
+            for item in (value, route, row.get("duration"), row.get("optimistic_loss"))
         ):
-            raise ValueError("P05A primary witness has inconsistent graph operands")
-        if objective == "loss":
-            _near(
-                route.get("loss"),
-                value if value is not None else 0.0,
-                "primary route loss",
+            raise ValueError("P05A failed stationary fixed-feed result has a score")
+    else:
+        if row.get("stationary_point") is not None or status == "zero_motion":
+            raise ValueError(
+                "P05A moving fixed-feed result asserts a stationary certificate"
             )
-    elif value is not None or status in {"success", "zero_motion"}:
+        verify_primary_score(protocol, expected_graph, attempt.key, row)
+    if route is None and (value is not None or status in {"success", "zero_motion"}):
         raise ValueError("P05A feasible primary route has no witness")
     reason = row.get("reason")
     if status in {"success", "zero_motion"}:
@@ -500,6 +547,8 @@ def validate_execution_operand(
     protocol: PlanarProtocol,
     attempt: Attempt,
     operand: Mapping[str, Any],
+    *,
+    expected_graph: ExpectedGraph,
 ) -> Attempt:
     """Derive the reduced outcome from measured, task-bound solver operands."""
     key, setting = attempt.key, attempt.setting
@@ -520,26 +569,8 @@ def validate_execution_operand(
     ):
         raise ValueError("P05A execution task digest or physical endpoints differ")
     graph, row = operand["graph"], operand["witness"]
-    if (
-        not isinstance(graph, Mapping)
-        or not isinstance(row, Mapping)
-        or set(graph)
-        != {
-            "grid_n",
-            "edge_samples",
-            "sha256",
-            "node_count",
-            "edge_count",
-            "start",
-            "goal",
-        }
-        or not isinstance(graph["sha256"], str)
-        or _SHA256.fullmatch(graph["sha256"]) is None
-        or max(_count(graph["start"], "start node"), _count(graph["goal"], "goal node"))
-        >= _count(graph["node_count"], "graph node count", minimum=1)
-    ):
-        raise ValueError("P05A measured graph identity is malformed")
-    _count(graph["edge_count"], "graph edge count")
+    if not isinstance(graph, Mapping) or not isinstance(row, Mapping):
+        raise ValueError("P05A measured graph or row identity is malformed")
     if _count(graph["grid_n"], "measured grid") != setting.grid_n:
         raise ValueError("P05A measured grid differs from the frozen setting")
     if (
@@ -550,12 +581,22 @@ def validate_execution_operand(
         raise ValueError(
             "P05A measured quadrature order differs from the frozen setting"
         )
+    expected_graph.check_identity(graph)
+    if (
+        graph["case_id"] != key.case_id
+        or graph["bank_id"] != key.bank_id
+        or graph["task_id"] != key.task_id
+        or any(graph[name] != task[name] for name in _TASK_FIELDS)
+    ):
+        raise ValueError(
+            "P05A measured graph does not represent the frozen case and task"
+        )
     if row.get("arm_id") != key.arm_id or row.get("domain") != key.domain_id:
         raise ValueError("P05A solver operand has a foreign arm or domain")
     result = (
-        _timed_outcome(protocol, attempt, graph, task, row)
+        _timed_outcome(protocol, attempt, graph, task, row, expected_graph)
         if key.timed
-        else _primary_outcome(protocol, attempt, graph, task, row)
+        else _primary_outcome(protocol, attempt, graph, task, row, expected_graph)
     )
     if operand["witness_sha256"] != digest_operands(row):
         raise ValueError("P05A solver witness digest differs")
