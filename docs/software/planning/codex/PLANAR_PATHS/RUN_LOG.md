@@ -287,3 +287,30 @@
   is ready for the owner, with the next work at P04.
   [Generation](verification/p03_generation.json) ·
   [Independent readback](verification/p03_readback.json)
+
+## P04 resumed and admitted
+
+- Reconfirmed the P03 closeout and all historical locks. The owner
+  directed continuation through P05 under the existing gates.
+- Restored the exact SciPy 1.17.1 OpenBLAS wheel from the Phase B
+  backend record. SHA-256 is
+  `e18f12c6b0bc5a592ed23d3f7b891f68fd7f8241d69b7883769eb5d5dfb52696`.
+  The read-only inherited execution-identity check reported zero issues
+  for all NumPy/SciPy dispatch paths, one numerical thread and the local
+  archive volume. The P03 resource record retains its original identity.
+- Added the dimensionless P04 contract under ADR-036. Fit and reuse
+  duration-independent loss moments, preserve signed winding/drag terms
+  and use two-sided interval constraints for continuous effort and rate.
+  Exact-duration forward search includes all positive integer move
+  lengths and charged waits. Compare the same graph with waits disabled.
+- The smallest and largest retained graph development probes used 4.83
+  and 12.45 CPU seconds per task block, including all loss scenarios,
+  both domains, timed solves, traces and serialization. Peak process RSS
+  was 519,061,504 bytes. The 12-block scale at the slower observed probe
+  is about 150 CPU seconds before publication and independent replay.
+  [Development profile](verification/p04_development_profile.json)
+- Admit the fixed 12-task P04 smoke with 600 aggregate generation CPU
+  seconds, 450 independent readback CPU seconds, 128 MiB retained,
+  144 MiB combined and 2 GiB process-tree RSS. The inherited P03 graph
+  bytes are reused following authentication. P05 calibration and
+  deterministic roots retain their separate qualification requirements.
