@@ -83,3 +83,12 @@ Owner review remains pending.
 
 [Software gate receipt](verification/software_gate.json) ·
 [Live historical failure](verification/historical_live_regression_failure.log)
+
+## P05A.1 corrective entry
+
+The owner approved P05A.1 software work and checks on draft PR #35.
+The clean reviewed source was `a0b2c27c`. The supplied package passed
+all SHA-256 checks. Its untouched pytest reproducer exited 1 with
+the expected seven failures and two passes in 5.84 seconds.
+The v1 result tree and historical audit retained their pinned Git
+identities. P05A scientific runs remain reserved.
