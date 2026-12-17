@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import math
+import resource
+import sys
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -62,8 +64,15 @@ from inequality_mechanisms.metrics.quasistatic_losses import (
 )
 from inequality_mechanisms.metrics.velocity import velocity_capability_from_snapshot
 from inequality_mechanisms.search.timed_paths import (
+    FloatArray,
+    IndexArray,
+    Mask,
     solve_timed_path,
     timed_work_cardinality,
+)
+from inequality_mechanisms.search.timed_paths_streaming import (
+    solve_timed_path_streaming,
+    streaming_memory,
 )
 from inequality_mechanisms.search.widest import (
     DemandEdge,
@@ -407,6 +416,55 @@ def _timed_inputs(
     return costs, unknown, waits, _unknown(ev.status)
 
 
+@dataclass(frozen=True, slots=True)
+class StreamedTiming:
+    """P05A development settings, exclusive of a run or funding decision."""
+
+    edge_block_size: int = 1024
+    cache_bytes: int = 16 * 1024**2
+    solver_ceiling_bytes: int = 768 * 1024**2
+    max_relaxations: int | None = None
+    max_duration_cells: int | None = None
+
+
+def _timing_event(emit: Emit | None, phase: str, **data: Any) -> None:
+    if emit is not None:
+        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        emit(
+            {
+                "event": "streaming_loss_phase",
+                "phase": phase,
+                "worker_cpu_seconds": time.process_time(),
+                "worker_peak_rss_bytes": rss
+                * (1 if sys.platform == "darwin" else 1024),
+                **data,
+            }
+        )
+
+
+def _loss_storage(constraints: LossConstraints) -> int:
+    """Count the actual binary arrays held by one streamed model envelope."""
+    return sum(
+        getattr(owner, item.name).nbytes
+        for owner in (constraints, constraints.edges)
+        for item in fields(owner)
+        if isinstance(getattr(owner, item.name), np.ndarray)
+    )
+
+
+def _timeout_cost(
+    constraints: LossConstraints, dt: float, indices: IndexArray | None = None
+) -> tuple[FloatArray, Mask]:
+    ev = constraints.evaluate(dt, indices=indices)
+    losses = np.where(
+        (_available(ev.status) | (ev.status == LossStatus.UNRESOLVED_LIMIT))
+        & np.isfinite(ev.total),
+        ev.total,
+        math.inf,
+    )
+    return losses, _unknown(ev.status)
+
+
 def _timed_routes(
     arrays: Arrays,
     prepared: LossConstraints,
@@ -415,11 +473,13 @@ def _timed_routes(
     domain: str,
     dt: float,
     ticks: int,
-    timed: tuple[Any, Any, Any, Any],
+    timed: tuple[Any, Any, Any, Any] | None,
     arm_index: int,
+    streaming: StreamedTiming | None = None,
+    emit: Emit | None = None,
 ) -> dict[str, Any]:
     start, goal = map(int, arrays["endpoints"])
-    edges, costs, unknown = arrays["directed_edges"], timed[0], timed[1]
+    edges = arrays["directed_edges"]
     edge_ids = (
         np.flatnonzero(arrays["b_edges"])
         if domain == HISTORICAL_DOMAIN_ID
@@ -430,19 +490,63 @@ def _timed_routes(
         if domain == HISTORICAL_DOMAIN_ID
         else arrays["node_valid"]
     )
-    waits, wait_unknown = np.where(nodes, timed[2], math.inf), timed[3] & nodes
+    if streaming is None:
+        assert timed is not None
+        wait_values, wait_mask = timed[2:]
+    else:
+        wait_values, wait_mask = _timeout_cost(wait, dt)
+    waits, wait_unknown = np.where(nodes, wait_values, math.inf), wait_mask & nodes
+    historical = domain == HISTORICAL_DOMAIN_ID
     results = {}
     for allow in (True, False):
-        solved = solve_timed_path(
-            len(nodes),
-            edges[edge_ids],
-            costs[edge_ids],
-            start,
-            goal,
-            wait_loss=waits if allow else None,
-            move_unresolved=unknown[edge_ids],
-            wait_unresolved=wait_unknown if allow else None,
-        )
+        if streaming is None:
+            assert timed is not None
+            solved = solve_timed_path(
+                len(nodes),
+                edges[edge_ids],
+                timed[0][edge_ids],
+                start,
+                goal,
+                wait_loss=waits if allow else None,
+                move_unresolved=timed[1][edge_ids],
+                wait_unresolved=wait_unknown if allow else None,
+            )
+        else:
+
+            def cost_block(
+                indices: IndexArray, duration: int
+            ) -> tuple[FloatArray, Mask]:
+                physical_indices = edge_ids[indices] if historical else indices
+                return _timeout_cost(prepared, dt * duration, physical_indices)
+
+            pass_name = "with_waits" if allow else "no_waits"
+
+            def relay(event: dict[str, Any]) -> None:
+                _timing_event(
+                    emit,
+                    event["event"],
+                    domain=domain,
+                    policy=pass_name,
+                    details={k: v for k, v in event.items() if k != "event"},
+                )
+
+            candidate_edges = edges[edge_ids] if historical else edges
+            solved = solve_timed_path_streaming(
+                len(nodes),
+                candidate_edges,
+                ticks,
+                start,
+                goal,
+                cost_block,
+                wait_loss=waits if allow else None,
+                wait_unresolved=wait_unknown if allow else None,
+                edge_block_size=streaming.edge_block_size,
+                cache_bytes=streaming.cache_bytes,
+                max_relaxations=streaming.max_relaxations,
+                max_duration_cells=streaming.max_duration_cells,
+                max_working_bytes=streaming.solver_ceiling_bytes,
+                emit=relay,
+            )
         rec = asdict(solved)
         details = []
         sums = np.zeros(4)
@@ -509,6 +613,18 @@ def _timed_routes(
     return results
 
 
+def _zero_duration_timing(n: int, start: int, goal: int) -> dict[str, Any]:
+    return {
+        mode: asdict(
+            solve_timed_path(
+                n, np.empty((0, 2), dtype=int), np.empty((0, 0)), start, goal
+            )
+        )
+        | {"duration": 0.0}
+        for mode in ("with_waits", "no_waits")
+    }
+
+
 def evaluate_loss_task(
     arrays: Arrays,
     arms: Mapping[str, AtlasArm],
@@ -521,7 +637,11 @@ def evaluate_loss_task(
     timelines: bool,
     emit: Emit | None = None,
     unconstrained: Iterable[Mapping[str, Any]] = (),
+    timing_engine: StreamedTiming | None = None,
+    primary_loss: bool = True,
 ) -> list[dict[str, Any]]:
+    if not primary_loss and (timing_engine is None or ticks is None or sensitivities):
+        raise ValueError("timed-only loss requires the candidate engine and clock")
     spec = configuration["p04_losses"]
     robot = configuration["robot"]
     model = LossModel(
@@ -545,13 +665,39 @@ def evaluate_loss_task(
     references = {
         (row["evaluating_arm"], row["domain"]): row["sampled"] for row in unconstrained
     }
-    edge_index = {tuple(map(int, edge)): j for j, edge in enumerate(structure)}
+    edge_index = (
+        {tuple(map(int, edge)): j for j, edge in enumerate(structure)}
+        if references
+        else {}
+    )
+    if timing_engine is not None and ticks is not None:
+        bound = streaming_memory(
+            len(q),
+            len(structure),
+            ticks,
+            edge_block_size=timing_engine.edge_block_size,
+            cache_bytes=timing_engine.cache_bytes,
+        )
+        if bound.total_bytes > timing_engine.solver_ceiling_bytes:
+            raise ValueError(
+                "streaming timing working-memory estimate exceeds the ceiling"
+            )
+        _timing_event(
+            emit,
+            "adapter_preflight",
+            graph_array_bytes=sum(v.nbytes for v in arrays.values()),
+            declared_solver_bytes=bound.total_bytes,
+            native_cost_block_scratch_allowance_bytes=2048
+            * timing_engine.edge_block_size,
+        )
     for i, (name, arm) in enumerate(arms.items()):
         models = (
             tuple(dict.fromkeys(item[0] for item in scenarios.values()))
             if sensitivities
             else (model,)
         )
+        if timing_engine is not None:
+            _timing_event(emit, "coefficient_setup_started", arm_id=name)
         prepared = prepare_loss_constraints_many(
             arm,
             q[structure[:, 0]],
@@ -571,6 +717,13 @@ def evaluate_loss_task(
             )
         timed = None
         nominal_constraints = prepared[model]
+        if timing_engine is not None:
+            _timing_event(
+                emit,
+                "coefficient_setup_completed",
+                arm_id=name,
+                model_envelope_bytes=_loss_storage(nominal_constraints),
+            )
         wait_constraints: LossConstraints | None = None
         dt = 0.0
         if ticks is not None:
@@ -588,7 +741,45 @@ def evaluate_loss_task(
                     (model,),
                     edge_n_samples=edge_n,
                 )[model]
-                timed = _timed_inputs(nominal_constraints, wait_constraints, dt, ticks)
+                if timing_engine is None:
+                    timed = _timed_inputs(
+                        nominal_constraints, wait_constraints, dt, ticks
+                    )
+                else:
+                    _timing_event(
+                        emit,
+                        "wait_coefficients_prepared",
+                        arm_id=name,
+                        model_envelope_bytes=_loss_storage(wait_constraints),
+                    )
+        if not primary_loss:
+            assert ticks is not None
+            for domain in DOMAINS:
+                output.append(
+                    {
+                        "arm_id": name,
+                        "domain": domain,
+                        "scenario": "nominal",
+                        "timed": (
+                            _timed_routes(
+                                arrays,
+                                nominal_constraints,
+                                wait_constraints,
+                                domain=domain,
+                                dt=dt,
+                                ticks=ticks,
+                                timed=None,
+                                arm_index=i,
+                                streaming=timing_engine,
+                                emit=emit,
+                            )
+                            if wait_constraints is not None
+                            else _zero_duration_timing(len(q), start, goal)
+                        ),
+                    }
+                )
+            del prepared, nominal_constraints, wait_constraints
+            continue
         for scenario, (current, feed, a, b) in scenarios.items():
             if scenario != "nominal" and not sensitivities:
                 continue
@@ -659,21 +850,11 @@ def evaluate_loss_task(
                             ticks=ticks,
                             timed=timed,
                             arm_index=i,
+                            streaming=timing_engine,
+                            emit=emit,
                         )
-                        if timed is not None and wait_constraints is not None
-                        else {
-                            mode: asdict(
-                                solve_timed_path(
-                                    len(q),
-                                    np.empty((0, 2), dtype=int),
-                                    np.empty((0, 0)),
-                                    start,
-                                    goal,
-                                )
-                            )
-                            | {"duration": 0.0}
-                            for mode in ("with_waits", "no_waits")
-                        }
+                        if wait_constraints is not None
+                        else _zero_duration_timing(len(q), start, goal)
                     )
                 if (
                     timelines
@@ -688,6 +869,9 @@ def evaluate_loss_task(
                         task.direction,
                     )
                 output.append(record)
+        if timing_engine is not None:
+            _timing_event(emit, "arm_loss_completed", arm_id=name)
+            del prepared, nominal_constraints, wait_constraints, constraints, evaluated
     return output
 
 
@@ -719,6 +903,7 @@ def loss_blocks(
     *,
     emit: Emit,
     sample_task_keys: set[str] | None = None,
+    timing_engine: StreamedTiming | None = None,
 ) -> Iterable[tuple[str, dict[str, Any]]]:
     config = protocol.config
     setup = config["numerics"]["smoke_resolution"]
@@ -759,6 +944,7 @@ def loss_blocks(
                     timelines=True,
                     emit=emit,
                     unconstrained=original["rows"],
+                    timing_engine=timing_engine,
                 )
                 yield (
                     f"{prefix}/results",

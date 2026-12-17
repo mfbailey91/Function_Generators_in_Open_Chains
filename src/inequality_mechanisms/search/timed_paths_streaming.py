@@ -1,0 +1,491 @@
+"""Bounded-memory exact-deadline solver for the prospective planar study."""
+
+from __future__ import annotations
+
+import math
+import time
+from collections import OrderedDict, deque
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from typing import Any
+
+import numpy as np
+from numpy.typing import ArrayLike
+
+from inequality_mechanisms.search.timed_paths import (
+    FloatArray,
+    IndexArray,
+    Mask,
+    TimedPathResult,
+    TimedStatus,
+    TimedStep,
+    _Budget,
+    _directed_edges,
+    _integer,
+    _losses,
+    _uncertain,
+)
+
+MoveCosts = Callable[[IndexArray, int], tuple[FloatArray, Mask]]
+Notify = Callable[[dict[str, Any]], None]
+
+
+@dataclass(frozen=True, slots=True)
+class HopBounds:
+    """Shortest directed move counts, using node count for unreachable nodes."""
+
+    from_start: IndexArray
+    to_goal: IndexArray
+
+
+@dataclass(frozen=True, slots=True)
+class StreamingMemory:
+    """Conservative solver working arrays and cache, exclusive of its caller."""
+
+    topology_and_labels_bytes: int
+    block_scratch_bytes: int
+    cache_bytes: int
+
+    @property
+    def total_bytes(self) -> int:
+        return (
+            self.topology_and_labels_bytes + self.block_scratch_bytes + self.cache_bytes
+        )
+
+
+def streaming_memory(
+    node_count: int,
+    edge_count: int,
+    horizon: int,
+    *,
+    edge_block_size: int,
+    cache_bytes: int,
+) -> StreamingMemory:
+    """Estimate peak solver memory before committing to the label allocation.
+
+    Count one binary64 label table, compact CSR, index/sort temporaries, a
+    conservative Python BFS queue and traceback allowance, and in-flight block
+    vectors. The supplied cost evaluator's own scratch, preparation, process
+    baseline and watchdog margin are separate charges.
+    """
+    n = _integer(node_count, "node count", minimum=1)
+    e = _integer(edge_count, "edge count")
+    h = _integer(horizon, "horizon")
+    block = min(e, _integer(edge_block_size, "edge block size", minimum=1))
+    return StreamingMemory(
+        8 * n * (h + 1) + 258 * n + 190 * e + 512 * (h + 1),
+        320 * block,
+        _integer(cache_bytes, "cost cache bytes"),
+    )
+
+
+def _csr(vertices: IndexArray, n: int) -> tuple[IndexArray, IndexArray]:
+    order = np.asarray(np.argsort(vertices, kind="stable"), dtype=np.int64)
+    offsets = np.empty(n + 1, dtype=np.int64)
+    offsets[0] = 0
+    np.cumsum(np.bincount(vertices, minlength=n), out=offsets[1:])
+    return offsets, order
+
+
+def _hop_search(
+    offsets: IndexArray, edge_order: IndexArray, targets: IndexArray, start: int
+) -> IndexArray:
+    n = len(offsets) - 1
+    hops = np.full(n, n, dtype=np.int64)
+    hops[start] = 0
+    queue = deque([start])
+    while queue:
+        u = queue.popleft()
+        for i in range(int(offsets[u]), int(offsets[u + 1])):
+            v = int(targets[edge_order[i]])
+            if hops[v] == n:
+                hops[v] = hops[u] + 1
+                queue.append(v)
+    return hops
+
+
+def _operands(
+    node_count: int, edges: ArrayLike, start: int, goal: int
+) -> tuple[int, IndexArray, int, int]:
+    n = _integer(node_count, "node count", minimum=1)
+    start, goal = _integer(start, "start"), _integer(goal, "goal")
+    if start >= n or goal >= n:
+        raise ValueError("start and goal must be vertices in the graph")
+    return n, _directed_edges(edges, n), start, goal
+
+
+def directed_hop_bounds(
+    node_count: int, edges: ArrayLike, start: int, goal: int
+) -> HopBounds:
+    """Compute forward and reverse minimum hops on an actual directed overlay."""
+    n, pairs, start, goal = _operands(node_count, edges, start, goal)
+    source, target = pairs.T
+    return HopBounds(
+        _hop_search(*_csr(source, n), target, start),
+        _hop_search(*_csr(target, n), source, goal),
+    )
+
+
+class _DurationWorkExhausted(Exception):
+    """Candidate duration evaluation budget exhausted."""
+
+
+class _CostBlocks:
+    """Evaluate only requested cells, with an optional byte-capped exact cache."""
+
+    def __init__(
+        self, read: MoveCosts, capacity: int, cell_ceiling: int | None
+    ) -> None:
+        self.read = read
+        self.capacity = capacity
+        self.cell_ceiling = cell_ceiling
+        self.cache: OrderedDict[tuple[int, bytes], tuple[FloatArray, Mask, int]] = (
+            OrderedDict()
+        )
+        self.bytes = self.peak_bytes = self.visited = self.computed = 0
+
+    def __call__(self, ids: IndexArray, duration: int) -> tuple[FloatArray, Mask]:
+        self.visited += len(ids)
+        key = duration, ids.tobytes() if self.capacity else b""
+        hit = self.cache.get(key)
+        if hit is not None:
+            self.cache.move_to_end(key)
+            return hit[0], hit[1]
+        if (
+            self.cell_ceiling is not None
+            and self.computed + len(ids) > self.cell_ceiling
+        ):
+            raise _DurationWorkExhausted
+        loss, unclear = self.read(ids, duration)
+        loss = _losses(loss, "streamed move losses")
+        if loss.shape != ids.shape:
+            raise ValueError("streamed move costs must match the requested edges")
+        unclear = _uncertain(unclear, ids.shape, "streamed move unresolved")
+        self.computed += len(ids)
+        charge = len(key[1]) + loss.nbytes + unclear.nbytes + 768
+        if charge <= self.capacity:
+            while self.bytes + charge > self.capacity:
+                _, (_, _, remove) = self.cache.popitem(last=False)
+                self.bytes -= remove
+            self.cache[key] = loss.copy(), unclear.copy(), charge
+            self.bytes += charge
+            self.peak_bytes = max(self.peak_bytes, self.bytes)
+        return loss, unclear
+
+
+@dataclass(slots=True)
+class _Search:
+    source: IndexArray
+    target: IndexArray
+    bound: HopBounds
+    costs: _CostBlocks
+    horizon: int
+    block_size: int
+    budget: _Budget
+    saw_uncertainty: bool = False
+    states: int = 0
+
+    def forward(
+        self,
+        start: int,
+        waits: FloatArray,
+        wait_unclear: Mask,
+        *,
+        optimistic: bool,
+    ) -> FloatArray | None:
+        h, n = self.horizon, len(waits)
+        labels = np.full((h + 1, n), np.inf)
+        labels[0, start] = 0.0
+        to_goal = self.bound.to_goal
+        edge_remainder = to_goal[self.target]
+        source_bound = self.bound.from_start[self.source]
+        wait_cost = _effective(waits, wait_unclear, optimistic)
+        finite_wait = np.isfinite(wait_cost)
+        self.states = 0
+        for tick in range(h):
+            current = labels[tick]
+            available = np.isfinite(current)
+            self.states += int(np.count_nonzero(available))
+            remaining = h - tick
+            can_wait = available & (to_goal < remaining) & (to_goal < n)
+            self.saw_uncertainty |= bool(np.any(can_wait & wait_unclear))
+            stop = np.flatnonzero(can_wait & finite_wait)
+            if not self.budget.fits(len(stop)):
+                return None
+            candidate = _total(current[stop], wait_cost[stop])
+            labels[tick + 1, stop] = np.minimum(labels[tick + 1, stop], candidate)
+            active = available[self.source] & (source_bound <= tick)
+            candidate_edges = np.flatnonzero(
+                active & (edge_remainder < remaining) & (edge_remainder < n)
+            )
+            if not len(candidate_edges):
+                continue
+            for duration in range(
+                1, remaining - int(np.min(edge_remainder[candidate_edges])) + 1
+            ):
+                # Apply directed hop pruning before requesting a duration.
+                ids = candidate_edges[
+                    edge_remainder[candidate_edges] <= remaining - duration
+                ]
+                for offset in range(0, len(ids), self.block_size):
+                    block = ids[offset : offset + self.block_size]
+                    pair_loss, unclear = self.costs(block, duration)
+                    self.saw_uncertainty |= bool(np.any(unclear))
+                    cost = _effective(pair_loss, unclear, optimistic)
+                    finite = np.isfinite(cost)
+                    used = block[finite]
+                    if not self.budget.fits(len(used)):
+                        return None
+                    candidate = _total(current[self.source[used]], cost[finite])
+                    np.minimum.at(labels[tick + duration], self.target[used], candidate)
+        self.states += int(np.count_nonzero(np.isfinite(labels[h])))
+        return labels
+
+    def recover(
+        self,
+        labels: FloatArray,
+        source: int,
+        target: int,
+        waits: FloatArray,
+        incoming: tuple[IndexArray, IndexArray],
+    ) -> tuple[TimedStep, ...]:
+        tick, node = self.horizon, target
+        offsets, by_target = incoming
+        steps = []
+        while tick:
+            objective = labels[tick, node]
+            predecessor: tuple[int, int, int, float] | None = None
+            if labels[tick - 1, node] + waits[node] == objective:
+                predecessor = (tick - 1, node, -1, float(waits[node]))
+            incoming_ids = by_target[offsets[node] : offsets[node + 1]]
+            for depart in range(tick):
+                live = np.isfinite(labels[depart, self.source[incoming_ids]])
+                ids = incoming_ids[live]
+                for offset in range(0, len(ids), self.block_size):
+                    block = ids[offset : offset + self.block_size]
+                    cost, unclear = self.costs(block, tick - depart)
+                    with np.errstate(over="ignore"):
+                        total = labels[depart, self.source[block]] + cost
+                    for part in np.flatnonzero((total == objective) & ~unclear):
+                        edge = int(block[part])
+                        choice = (
+                            depart,
+                            int(self.source[edge]),
+                            edge,
+                            float(cost[part]),
+                        )
+                        if predecessor is None or choice < predecessor:
+                            predecessor = choice
+                if predecessor is not None and predecessor[0] == depart:
+                    break
+            if predecessor is None:
+                raise RuntimeError(
+                    "streamed timing label has no reproducible predecessor"
+                )
+            depart, previous, edge, step_loss = predecessor
+            steps.append(
+                TimedStep(
+                    previous, node, depart, tick, edge if edge >= 0 else None, step_loss
+                )
+            )
+            tick, node = depart, previous
+        if node != source:
+            raise RuntimeError("streamed timing witness starts at the wrong vertex")
+        return tuple(reversed(steps))
+
+
+def _effective(loss: FloatArray, mask: Mask, optimistic: bool) -> FloatArray:
+    if optimistic:
+        return np.where(mask & ~np.isfinite(loss), 0.0, loss)
+    return np.where(mask, np.inf, loss)
+
+
+def _total(prefix: FloatArray, loss: FloatArray) -> FloatArray:
+    with np.errstate(over="ignore"):
+        total = prefix + loss
+    if not np.all(np.isfinite(total)):
+        raise ValueError("accumulated timed loss exceeds the finite numeric range")
+    return total
+
+
+def solve_timed_path_streaming(
+    node_count: int,
+    edges: ArrayLike,
+    horizon: int,
+    start: int,
+    goal: int,
+    move_costs: MoveCosts,
+    *,
+    wait_loss: ArrayLike | None = None,
+    wait_unresolved: ArrayLike | None = None,
+    edge_block_size: int = 1024,
+    cache_bytes: int = 0,
+    max_relaxations: int | None = None,
+    max_duration_cells: int | None = None,
+    max_working_bytes: int | None = None,
+    emit: Notify | None = None,
+) -> TimedPathResult:
+    """Find an exact-deadline optimum from a stable indexed duration evaluator.
+
+    Costs and unresolved flags have the dense solver's meaning. Directed
+    forward and reverse hop bounds are optimistic, independent of duration
+    feasibility. The certified pass ignores unresolved arcs. An optimistic
+    pass is necessary only if a certified prefix can encounter an unresolved
+    arc or wait. Use one label table at a time and replay certified predecessors
+    with the same deterministic tie order as the dense solver.
+    """
+    h = _integer(horizon, "horizon")
+    block = _integer(edge_block_size, "edge block size", minimum=1)
+    cache_bytes = _integer(cache_bytes, "cache bytes")
+    raw = np.asarray(edges)
+    bound = streaming_memory(
+        node_count, len(raw), h, edge_block_size=block, cache_bytes=cache_bytes
+    )
+    if max_working_bytes is not None and bound.total_bytes > _integer(
+        max_working_bytes, "timing memory ceiling", minimum=1
+    ):
+        raise ValueError("streaming timing working-memory estimate exceeds the ceiling")
+    n, pairs, start, goal = _operands(node_count, raw, start, goal)
+    source, target = pairs.T
+    waits = (
+        np.full(n, np.inf) if wait_loss is None else _losses(wait_loss, "wait losses")
+    )
+    if waits.shape != (n,) or wait_loss is None and wait_unresolved is not None:
+        raise ValueError("wait feasibility needs a per-vertex wait cost")
+    unclear_wait = _uncertain(wait_unresolved, waits.shape, "wait unresolved")
+    ceiling = (
+        None if max_relaxations is None else _integer(max_relaxations, "relaxation cap")
+    )
+    duration_ceiling = (
+        None
+        if max_duration_cells is None
+        else _integer(max_duration_cells, "duration cell cap")
+    )
+    incoming = _csr(target, n)
+    hops = HopBounds(
+        _hop_search(*_csr(source, n), target, start),
+        _hop_search(*incoming, source, goal),
+    )
+    min_hops = int(hops.from_start[goal])
+    keep = (
+        (hops.from_start[source] < n)
+        & (hops.to_goal[target] < n)
+        & (hops.from_start[source] + hops.to_goal[target] < h)
+    )
+    if emit is not None:
+        emit(
+            {
+                "event": "timing_topology",
+                "node_count": n,
+                "directed_edges": len(pairs),
+                "horizon_ticks": h,
+                "structurally_eligible_edges": int(np.count_nonzero(keep)),
+                "minimum_hops": min_hops if min_hops < n else None,
+                "structural_tick_shortage": min_hops < n and min_hops > h,
+                "declared_working_bytes": bound.total_bytes,
+                **asdict(bound),
+            }
+        )
+    if min_hops == n or min_hops > h:
+        return TimedPathResult("infeasible", h)
+    if h == 0:
+        return TimedPathResult("success", h, 0.0, 0.0, move_ticks=0, wait_ticks=0)
+
+    costs = _CostBlocks(move_costs, cache_bytes, duration_ceiling)
+    budget = _Budget(ceiling)
+    search = _Search(source, target, hops, costs, h, block, budget)
+    elapsed = time.process_time()
+    if emit is not None:
+        emit(
+            {
+                "event": "timing_label_allocation",
+                "label_shape": [h + 1, n],
+                "passes_live": 1,
+            }
+        )
+    try:
+        certified = search.forward(start, waits, unclear_wait, optimistic=False)
+    except _DurationWorkExhausted:
+        certified = None
+        if emit is not None:
+            emit({"event": "timing_duration_work_exhausted", "phase": "certified"})
+    if emit is not None:
+        _emit_pass(emit, "certified", search, elapsed)
+    if certified is None:
+        return TimedPathResult(
+            "budget_exhausted", h, attempted_relaxations=budget.attempted
+        )
+    known = float(certified[h, goal])
+    incumbent = math.isfinite(known)
+    start_replay = time.process_time()
+    try:
+        steps = (
+            search.recover(
+                certified, start, goal, _effective(waits, unclear_wait, False), incoming
+            )
+            if incumbent
+            else ()
+        )
+    except _DurationWorkExhausted:
+        if emit is not None:
+            emit({"event": "timing_duration_work_exhausted", "phase": "reconstruction"})
+        return TimedPathResult(
+            "budget_exhausted",
+            h,
+            attempted_relaxations=budget.attempted,
+        )
+    del certified
+    if emit is not None:
+        emit(
+            {
+                "event": "timing_reconstruction",
+                "steps": len(steps),
+                "cpu_seconds": time.process_time() - start_replay,
+            }
+        )
+    optimistic = known
+    status: TimedStatus = "success" if incumbent else "infeasible"
+    if search.saw_uncertainty:
+        elapsed = time.process_time()
+        try:
+            potential = search.forward(start, waits, unclear_wait, optimistic=True)
+        except _DurationWorkExhausted:
+            potential = None
+            if emit is not None:
+                emit({"event": "timing_duration_work_exhausted", "phase": "optimistic"})
+        if emit is not None:
+            _emit_pass(emit, "optimistic", search, elapsed)
+        if potential is None:
+            status, optimistic = "budget_exhausted", math.inf
+        else:
+            optimistic = float(potential[h, goal])
+            if optimistic < known:
+                status = "unresolved"
+    move_ticks = sum(
+        step.duration_ticks for step in steps if step.edge_index is not None
+    )
+    return TimedPathResult(
+        status,
+        h,
+        known if incumbent else None,
+        optimistic if math.isfinite(optimistic) else None,
+        steps,
+        move_ticks if incumbent else None,
+        h - move_ticks if incumbent else None,
+        budget.attempted,
+    )
+
+
+def _emit_pass(emit: Notify, phase: str, search: _Search, start: float) -> None:
+    emit(
+        {
+            "event": "timing_pass_completed",
+            "phase": phase,
+            "cpu_seconds": time.process_time() - start,
+            "reachable_states": search.states,
+            "duration_cells_visited_cumulative": search.costs.visited,
+            "duration_cells_evaluated_cumulative": search.costs.computed,
+            "cache_peak_bytes": search.costs.peak_bytes,
+            "attempted_relaxations_cumulative": search.budget.attempted,
+        }
+    )
