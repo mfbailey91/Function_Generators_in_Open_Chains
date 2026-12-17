@@ -158,3 +158,14 @@ the calibration reader still relies on the solver for global timed
 optimality. No new scientific attempts or resource keys were verified,
 and all five reserved roots remain closed. The corrective review
 and machine-read verification receipts are in `corrective_02/`.
+
+## P05A.3 baseline
+
+The owner requested implementation of the E0–E6 software sprint in
+draft PR #35. The companion package verified all eight payload hashes
+and matched the attached plan and roadmap. On clean revision
+`588d253a4af17ab84ed498bc869fe53276775c12`, the pinned baseline checker
+exited 0 after pytest reproduced 11 failures and eight passing
+controls. The separate fixture check returned one failure and one
+pass. Raw logs and original inputs are in `corrective_03/reproducer/`.
+All five science IDs remain reserved.
