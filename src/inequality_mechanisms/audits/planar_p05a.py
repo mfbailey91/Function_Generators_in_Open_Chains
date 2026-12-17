@@ -7,6 +7,11 @@ from pathlib import Path
 from typing import Any
 from unicodedata import normalize
 
+from inequality_mechanisms.audits.p05a_memory import (
+    MEMORY_SCHEMA,
+    verified_historical_dimensions,
+    verify_memory_envelope,
+)
 from inequality_mechanisms.audits.planar_paths import (
     PLANAR_MISSION_BRANCH,
     PlanarRunAdmission,
@@ -227,7 +232,9 @@ def verify_p05a_admitted_inputs(
         )
         or admission["retained_bytes"] > admission["peak_combined_bytes"]
         or admission["peak_rss_bytes"] > 2 * 1024**3
+        or type(admission.get("workers")) is not int
         or admission.get("workers") != 1
+        or type(admission.get("numeric_threads")) is not int
         or admission.get("numeric_threads") != 1
         or not isinstance(config.get("limits"), Mapping)
     ):
@@ -298,33 +305,27 @@ def _verify_memory_budget(repo: Path, config: Mapping[str, Any], ceiling: int) -
     ):
         raise RunAdmissionError("P05A memory preflight requires the exact proof path")
     memory = _duplicate_safe_json(_verified_input_file(repo, pointer))
-    components = {
-        "lattice_and_connectors",
-        "static_and_fixed_route",
-        "timing_solver_and_coefficients",
-        "native_preparation_temporaries",
-        "worker_and_library_baseline",
-        "supervisor_and_publication",
-    }
-    if (
-        not isinstance(memory, Mapping)
-        or memory.get("schema_version") != "planar.paths.p05a.memory_preflight.v1"
+    if not isinstance(memory, Mapping) or (
+        memory.get("schema_version") != MEMORY_SCHEMA
         or memory.get("run_id") != run_id
         or memory.get("study_id") != P05A_STUDY_ID
         or memory.get("protocol_sha256") != P05A_PROTOCOL_SHA256
-        or memory.get("settings") != config["settings"]
-        or not isinstance(memory.get("component_upper_bytes"), Mapping)
-    ):
-        raise RunAdmissionError("P05A memory proof has a foreign design identity")
-    charges = memory["component_upper_bytes"]
-    if (
-        set(charges) != components
-        or any(type(value) is not int or value <= 0 for value in charges.values())
-        or sum(charges.values()) + 256 * 1024**2 > ceiling
     ):
         raise RunAdmissionError(
-            "P05A whole-process estimate exceeds the watchdog margin"
+            "P05A memory proof requires the current v2 graph and study identity"
         )
+    try:
+        verify_memory_envelope(
+            memory,
+            settings=config["settings"],
+            graph=verified_historical_dimensions(repo, run_id),
+            ceiling_bytes=ceiling,
+            edge_block_size=1024,
+            cache_bytes=16 * 1024**2,
+            verified_phase_bounds=None,
+        )
+    except ValueError as exc:
+        raise RunAdmissionError(str(exc)) from exc
 
 
 def preflight_p05a_fresh(

@@ -28,6 +28,7 @@ from inequality_mechanisms.experiments.planar_paths.load_study import (
     load_tasks,
 )
 from inequality_mechanisms.experiments.planar_paths.mounted_batch import lift_mounted_q
+from inequality_mechanisms.experiments.planar_paths.p05a_protocol import P05A_STUDY_ID
 from inequality_mechanisms.experiments.planar_paths.protocol import (
     FULL_DOMAIN_ID,
     HISTORICAL_DOMAIN_ID,
@@ -511,6 +512,7 @@ def _timed_routes(
     timed: tuple[Any, Any, Any, Any] | None,
     arm_index: int,
     streaming: StreamedTiming | None = None,
+    evaluated_edge_samples: int | None = None,
     emit: Emit | None = None,
 ) -> dict[str, Any]:
     start, goal = map(int, arrays["endpoints"])
@@ -529,7 +531,32 @@ def _timed_routes(
         assert timed is not None
         wait_values, wait_mask = timed[2:]
     else:
-        wait_values, wait_mask = _timeout_cost(wait, dt)
+        block_size = streaming.edge_block_size
+        if block_size <= 0:
+            raise ValueError("streamed wait preparation requires a positive block size")
+        wait_values = np.full(len(nodes), math.inf)
+        wait_mask = np.zeros(len(nodes), dtype=np.bool_)
+        attempted = computed = 0
+        try:
+            for start_index in range(0, len(nodes), block_size):
+                stop_index = min(start_index + block_size, len(nodes))
+                idx = np.arange(start_index, stop_index, dtype=np.int64)
+                attempted += len(idx)
+                (
+                    wait_values[start_index:stop_index],
+                    wait_mask[start_index:stop_index],
+                ) = _timeout_cost(wait, dt, idx)
+                computed += len(idx)
+        finally:
+            _timing_event(
+                emit,
+                "wait_cost_preparation",
+                domain=domain,
+                wait_cells_attempted=attempted,
+                wait_cells_evaluated=computed,
+                completed=computed == len(nodes),
+                block_size=block_size,
+            )
     waits, wait_unknown = np.where(nodes, wait_values, math.inf), wait_mask & nodes
     historical = domain == HISTORICAL_DOMAIN_ID
     results = {}
@@ -588,36 +615,59 @@ def _timed_routes(
         rec = asdict(solved)
         if streaming is not None:
             rec["p05a_reachability"] = _candidate_timing_status(solved, structural)
+        if evaluated_edge_samples is not None:
+            rec["evaluated_edge_samples"] = evaluated_edge_samples
         details = []
         sums = np.zeros(4)
         travel = 0.0
-        for step in solved.steps:
-            duration = (step.arrival_tick - step.depart_tick) * dt
-            if step.edge_index is None:
-                ev = wait.evaluate(duration, indices=np.array([step.source]))
-                edge_id = None
-            else:
-                edge_id = int(edge_ids[step.edge_index])
-                ev = prepared.evaluate(duration, indices=np.array([edge_id]))
-                travel += float(arrays["travel"][arm_index, edge_id])
-            if not _available(ev.status)[0] or not math.isclose(
-                float(ev.total[0]), step.loss, rel_tol=1e-12, abs_tol=1e-12
-            ):
-                raise ValueError("Timed P04 witness failed directed-edge replay")
-            parts = [
-                float(getattr(ev, key)[0])
-                for key in ("copper", "drag", "shaft_work", "external_work")
-            ]
-            sums += parts
-            details.append(
-                {
-                    **asdict(step),
-                    "edge_index": edge_id,
-                    "power_terms": parts,
-                    "rate_upper": ev.rate_upper[0].tolist(),
-                    "effort_upper": ev.effort_upper[0].tolist(),
-                }
-            )
+        attempted_wait = completed_wait = attempted_move = completed_move = 0
+        replay_pass = False
+        try:
+            for step in solved.steps:
+                duration = (step.arrival_tick - step.depart_tick) * dt
+                if step.edge_index is None:
+                    attempted_wait += 1
+                    ev = wait.evaluate(duration, indices=np.array([step.source]))
+                    completed_wait += 1
+                    edge_id = None
+                else:
+                    attempted_move += 1
+                    edge_id = int(edge_ids[step.edge_index])
+                    ev = prepared.evaluate(duration, indices=np.array([edge_id]))
+                    completed_move += 1
+                    travel += float(arrays["travel"][arm_index, edge_id])
+                if not _available(ev.status)[0] or not math.isclose(
+                    float(ev.total[0]), step.loss, rel_tol=1e-12, abs_tol=1e-12
+                ):
+                    raise ValueError("Timed P04 witness failed directed-edge replay")
+                parts = [
+                    float(getattr(ev, key)[0])
+                    for key in ("copper", "drag", "shaft_work", "external_work")
+                ]
+                sums += parts
+                details.append(
+                    {
+                        **asdict(step),
+                        "edge_index": edge_id,
+                        "power_terms": parts,
+                        "rate_upper": ev.rate_upper[0].tolist(),
+                        "effort_upper": ev.effort_upper[0].tolist(),
+                    }
+                )
+            replay_pass = True
+        finally:
+            if streaming is not None:
+                _timing_event(
+                    emit,
+                    "timing_witness_replay",
+                    domain=domain,
+                    policy=pass_name,
+                    move_cells_attempted=attempted_move,
+                    wait_cells_attempted=attempted_wait,
+                    move_cells_evaluated=completed_move,
+                    wait_cells_evaluated=completed_wait,
+                    completed=replay_pass,
+                )
         terms = {
             "copper": float(sums[0]),
             "drag": float(sums[1]),
@@ -653,23 +703,157 @@ def _timed_routes(
     return results
 
 
-def _zero_duration_timing(
-    n: int, start: int, goal: int, *, candidate: bool
-) -> dict[str, Any]:
-    solved = solve_timed_path(
-        n, np.empty((0, 2), dtype=int), np.empty((0, 0)), start, goal
-    )
-    result = asdict(solved) | {"duration": 0.0}
-    if candidate:
-        result["p05a_reachability"] = _candidate_timing_status(
-            solved,
-            {
-                "minimum_hops": 0 if start == goal else None,
-                "structural_tick_shortage": False,
-                "structurally_eligible_edges": 0,
-            },
+def _stationary_disposition(
+    point_status: LossStatus, *, in_domain: bool
+) -> tuple[str, str, str]:
+    """Fixed status, timing status and reason for one physical stationary point."""
+    if not in_domain:
+        return "infeasible", "infeasible", "stationary_endpoint_outside_domain"
+    if point_status == LossStatus.CERTIFIED_FEASIBLE:
+        return "zero_motion", "zero_motion", "certified_stationary"
+    if point_status == LossStatus.CERTIFIED_INFEASIBLE_EFFORT:
+        return "infeasible", "infeasible", "proven_stationary_effort_failure"
+    return "unresolved_feasibility", "unresolved", "unresolved_stationary_effort"
+
+
+def _stationary_loss(
+    arrays: Arrays,
+    arms: Mapping[str, AtlasArm],
+    task: IntegratedMotionTask,
+    scenarios: Mapping[str, tuple[LossModel, float, int, int]],
+    *,
+    edge_n: int,
+    timed: bool,
+    primary: bool,
+    sensitivities: bool,
+    timelines: bool,
+    provenance: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Certify the actual mounted point before admitting an empty path."""
+    q = arrays["q"]
+    start, goal = map(int, arrays["endpoints"])
+    if not (
+        np.array_equal(q[start], task.q_start) and np.array_equal(q[goal], task.q_goal)
+    ):
+        raise ValueError("Stationary loss endpoints differ from their exact mounted Q")
+    records = []
+    for arm_id, arm in arms.items():
+        point = prepare_loss_edges(
+            arm, q[[start]], q[[start]], task.direction, edge_n_samples=edge_n
         )
-    return {mode: dict(result) for mode in ("with_waits", "no_waits")}
+        for scenario, (model, feed, vertex, _) in scenarios.items():
+            if scenario != "nominal" and not sensitivities:
+                continue
+            evaluated = point.qualify(model).evaluate(0.0)
+            point_status = LossStatus(int(evaluated.status[0]))
+            exact_q = q[vertex].tolist()
+            terms = _totals(evaluated, [0], evaluated.duration, np.zeros(1))
+            for domain in DOMAINS:
+                in_domain = all(arrays["node_valid"][[start, goal]]) and (
+                    domain != HISTORICAL_DOMAIN_ID
+                    or all(arrays["b_nodes"][[start, goal]])
+                )
+                fixed_status, timed_status, reason = _stationary_disposition(
+                    point_status, in_domain=in_domain
+                )
+                certified = fixed_status == "zero_motion"
+                evidence = {
+                    "vertex": vertex,
+                    "q": exact_q,
+                    "status": point_status.name.lower(),
+                    "in_domain": in_domain,
+                    "force_magnitude": model.force_magnitude,
+                    "world_direction": list(task.direction),
+                    "effort_limits": list(model.effort_limits),
+                    "effort_upper": [
+                        value if math.isfinite(value) else None
+                        for value in terms["effort_upper"]
+                    ],
+                }
+                row: dict[str, Any] = {
+                    **provenance,
+                    "arm_id": arm_id,
+                    "domain": domain,
+                    "scenario": scenario,
+                    "stationary_point": evidence,
+                }
+                if primary:
+                    path = (
+                        {"path": [vertex], "edge_indices": [], "q_vertices": [exact_q]}
+                        | terms
+                        if certified
+                        else None
+                    )
+                    row.update(
+                        {
+                            "status": fixed_status,
+                            "reason": reason,
+                            "loss_route": path,
+                            "optimistic_loss": terms["loss"] if certified else None,
+                            "edge_status_counts": {
+                                item.name.lower(): 0 for item in LossStatus
+                            },
+                            "q_feed": feed,
+                            "normalized_model": asdict(model),
+                            "direct_output_linear": {
+                                "status": point_status.name.lower(),
+                                "loss": terms["loss"]
+                                if point_status == LossStatus.CERTIFIED_FEASIBLE
+                                else None,
+                                "duration": 0.0,
+                            },
+                        }
+                    )
+                    if timelines and certified and scenario in {"nominal", "reverse"}:
+                        row["torque_speed"] = {
+                            "status": "zero_motion",
+                            "samples": [],
+                            "elapsed_thirds": [],
+                        }
+                if scenario == "nominal" and timed:
+                    possible = timed_status != "infeasible"
+                    result = {
+                        **provenance,
+                        "status": timed_status,
+                        "reason": reason,
+                        "loss": terms["loss"] if certified else None,
+                        "optimistic_loss": terms["loss"] if certified else None,
+                        "horizon_ticks": 0,
+                        "ticks": 0,
+                        "move_ticks": 0 if certified else None,
+                        "wait_ticks": 0 if certified else None,
+                        "attempted_relaxations": 0,
+                        "steps": [],
+                        "q_vertices": [exact_q] if certified else [],
+                        "stationary_point": evidence,
+                        "duration": 0.0,
+                        "tick_duration": 0.0,
+                        "move_time": 0.0 if certified else None,
+                        "wait_time": 0.0 if certified else None,
+                        "p05a_reachability": {
+                            "reason": reason,
+                            "optimistic_minimum_hops": 0,
+                            "structurally_eligible_edges": 0,
+                            "certified_exact_horizon": certified,
+                            "optimistic_exact_horizon": possible,
+                        },
+                        **{
+                            key: terms[key] if certified else None
+                            for key in (
+                                "copper",
+                                "drag",
+                                "shaft_work",
+                                "external_work",
+                                "power_residual",
+                                "actuator_travel",
+                            )
+                        },
+                    }
+                    row["timed"] = {
+                        mode: dict(result) for mode in ("with_waits", "no_waits")
+                    }
+                records.append(row)
+    return records
 
 
 def evaluate_loss_task(
@@ -708,6 +892,24 @@ def evaluate_loss_task(
         "feed_double": (model, 2 * spec["q_feed"], start, goal),
         "reverse": (model, spec["q_feed"], goal, start),
     }
+    successor = configuration.get("study_id") == P05A_STUDY_ID
+    provenance = {"evaluated_edge_samples": edge_n} if successor else {}
+    evaluated_edge_samples = edge_n if successor else None
+    if task.q_start == task.q_goal:
+        return _stationary_loss(
+            arrays,
+            arms,
+            task,
+            scenarios,
+            edge_n=edge_n,
+            timed=ticks is not None,
+            primary=primary_loss,
+            sensitivities=sensitivities,
+            timelines=timelines,
+            provenance=provenance,
+        )
+    if start == goal:
+        raise ValueError("Different physical loss endpoints share a graph vertex")
     output = []
     references = {
         (row["evaluating_arm"], row["domain"]): row["sampled"] for row in unconstrained
@@ -779,31 +981,31 @@ def evaluate_loss_task(
                 * math.dist(task.q_start, task.q_goal)
                 / (spec["q_feed"] * ticks)
             )
-            if dt > 0.0:
-                wait_constraints = prepare_loss_constraints_many(
-                    arm,
-                    q,
-                    q,
-                    task.direction,
-                    (model,),
-                    edge_n_samples=edge_n,
-                )[model]
-                if timing_engine is None:
-                    timed = _timed_inputs(
-                        nominal_constraints, wait_constraints, dt, ticks
-                    )
-                else:
-                    _timing_event(
-                        emit,
-                        "wait_coefficients_prepared",
-                        arm_id=name,
-                        model_envelope_bytes=_loss_storage(wait_constraints),
-                    )
+            if dt <= 0.0:
+                raise ValueError("Moving loss requires a positive tick duration")
+            wait_constraints = prepare_loss_constraints_many(
+                arm,
+                q,
+                q,
+                task.direction,
+                (model,),
+                edge_n_samples=edge_n,
+            )[model]
+            if timing_engine is None:
+                timed = _timed_inputs(nominal_constraints, wait_constraints, dt, ticks)
+            else:
+                _timing_event(
+                    emit,
+                    "wait_coefficients_prepared",
+                    arm_id=name,
+                    model_envelope_bytes=_loss_storage(wait_constraints),
+                )
         if not primary_loss:
-            assert ticks is not None
+            assert ticks is not None and wait_constraints is not None
             for domain in DOMAINS:
                 output.append(
                     {
+                        **provenance,
                         "arm_id": name,
                         "domain": domain,
                         "scenario": "nominal",
@@ -818,11 +1020,8 @@ def evaluate_loss_task(
                                 timed=None,
                                 arm_index=i,
                                 streaming=timing_engine,
+                                evaluated_edge_samples=evaluated_edge_samples,
                                 emit=emit,
-                            )
-                            if wait_constraints is not None
-                            else _zero_duration_timing(
-                                len(q), start, goal, candidate=timing_engine is not None
                             )
                         ),
                     }
@@ -863,6 +1062,7 @@ def evaluate_loss_task(
                 )
                 record.update(
                     {
+                        **provenance,
                         "arm_id": name,
                         "domain": domain,
                         "scenario": scenario,
@@ -889,23 +1089,19 @@ def evaluate_loss_task(
                         }
                     record["unconstrained_p03"] = replay_checks
                 if scenario == "nominal" and ticks is not None:
-                    record["timed"] = (
-                        _timed_routes(
-                            arrays,
-                            nominal_constraints,
-                            wait_constraints,
-                            domain=domain,
-                            dt=dt,
-                            ticks=ticks,
-                            timed=timed,
-                            arm_index=i,
-                            streaming=timing_engine,
-                            emit=emit,
-                        )
-                        if wait_constraints is not None
-                        else _zero_duration_timing(
-                            len(q), start, goal, candidate=timing_engine is not None
-                        )
+                    assert wait_constraints is not None
+                    record["timed"] = _timed_routes(
+                        arrays,
+                        nominal_constraints,
+                        wait_constraints,
+                        domain=domain,
+                        dt=dt,
+                        ticks=ticks,
+                        timed=timed,
+                        arm_index=i,
+                        streaming=timing_engine,
+                        evaluated_edge_samples=evaluated_edge_samples,
+                        emit=emit,
                     )
                 if (
                     timelines

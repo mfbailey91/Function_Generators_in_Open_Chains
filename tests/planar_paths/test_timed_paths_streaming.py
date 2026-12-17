@@ -252,3 +252,151 @@ def test_candidate_reason_distinguishes_structural_and_constraint_failures() -> 
     assert unresolved["reason"] == "unresolved_feasibility"
     assert unresolved["certified_exact_horizon"] is False
     assert unresolved["optimistic_exact_horizon"] is True
+
+
+@pytest.mark.parametrize("cache_bytes", [0, 2**24])
+@pytest.mark.parametrize("cap", [None, 4])
+def test_terminal_accounting_includes_reconstruction(cache_bytes, cap) -> None:
+    costs = np.array([[1.0, 10.0], [4.0, 10.0], [4.0, 10.0]])
+    visits = []
+    journal = []
+
+    def evaluate(ids, duration):
+        visits.extend((int(i), duration) for i in ids)
+        return costs[ids, duration - 1], np.zeros(len(ids), dtype=bool)
+
+    result = solve_timed_path_streaming(
+        3,
+        [(0, 1), (0, 2), (2, 1)],
+        2,
+        0,
+        1,
+        evaluate,
+        wait_loss=[np.inf, 1.0, np.inf],
+        cache_bytes=cache_bytes,
+        max_duration_cells=cap,
+        emit=journal.append,
+    )
+    if cap is None:
+        assert (result.status, result.loss) == ("success", 2)
+    else:
+        assert result.status == "budget_exhausted"
+    terminal = journal[-1]
+    assert terminal["event"] == "timing_terminal"
+    assert terminal["duration_cells_evaluated_cumulative"] == len(visits)
+    assert terminal["duration_cells_requested_cumulative"] == (
+        terminal["duration_cells_evaluated_cumulative"]
+        + terminal["duration_cache_hits_cumulative"]
+        + terminal["duration_cells_denied_cumulative"]
+    )
+    assert terminal["attempted_relaxations_cumulative"] == result.attempted_relaxations
+    if cap is not None:
+        assert terminal["phase"] == "reconstruction"
+        assert terminal["duration_cells_denied_cumulative"] > 0
+
+
+@pytest.mark.parametrize(
+    ("edges", "horizon", "goal", "reason"),
+    [
+        ([(0, 1), (1, 2)], 1, 2, "structural_tick_shortage"),
+        ([(0, 1)], 2, 2, "structurally_disconnected"),
+        ([], 0, 0, "zero_horizon"),
+    ],
+)
+def test_terminal_accounting_covers_topological_early_exits(
+    edges, horizon, goal, reason
+) -> None:
+    journal = []
+
+    def evaluate(ids, duration):
+        pytest.fail("topological early exit evaluated a duration")
+
+    solve_timed_path_streaming(
+        3, edges, horizon, 0, goal, evaluate, emit=journal.append
+    )
+    terminal = journal[-1]
+    assert terminal["event"] == "timing_terminal"
+    assert terminal["reason"] == reason
+    assert terminal["duration_cells_evaluated_cumulative"] == 0
+    assert terminal["attempted_relaxations_cumulative"] == 0
+
+
+def test_terminal_accounting_retains_inflight_callback_failure() -> None:
+    journal = []
+
+    def evaluate(ids, duration):
+        raise RuntimeError("injected duration evaluator failure")
+
+    with pytest.raises(RuntimeError, match="injected"):
+        solve_timed_path_streaming(2, [(0, 1)], 2, 0, 1, evaluate, emit=journal.append)
+    terminal = journal[-1]
+    assert terminal["event"] == "timing_terminal"
+    assert terminal["status"] == "failed"
+    assert terminal["duration_cells_inflight"] == 1
+    assert terminal["duration_cells_evaluated_cumulative"] == 0
+
+
+def test_terminal_distinguishes_censored_optimistic_pass_and_keeps_witness() -> None:
+    pairs = [(0, 1), (1, 3), (0, 2), (2, 3)]
+    losses = np.array([[0.0, np.inf], [np.inf, np.inf], [1.0, np.inf], [1.0, np.inf]])
+    unclear = np.array([[False, False], [True, False], [False, False], [False, False]])
+    events = []
+
+    def evaluate(ids, duration):
+        return losses[ids, duration - 1], unclear[ids, duration - 1]
+
+    result = solve_timed_path_streaming(
+        4, pairs, 2, 0, 3, evaluate, max_relaxations=3, emit=events.append
+    )
+    assert result.status == "budget_exhausted" and result.loss == 2
+    assert result.steps
+    terminal = events[-1]
+    assert terminal["event"] == "timing_terminal"
+    assert terminal["phase"] == "optimistic"
+    assert terminal["reason"] == "relaxation_limit"
+    assert terminal["attempted_relaxations_cumulative"] == 3
+    assert terminal["relaxations_denied_cumulative"] > 0
+    assert any(e["event"] == "timing_pass_censored" for e in events)
+
+
+def test_memory_ceiling_rejection_and_exact_boundary_report_terminal_work() -> None:
+    working = streaming_memory(2, 1, 1, edge_block_size=1, cache_bytes=0)
+    journal = []
+    calls = 0
+
+    def evaluate(ids, duration):
+        nonlocal calls
+        calls += len(ids)
+        return np.ones(len(ids)), np.zeros(len(ids), dtype=bool)
+
+    with pytest.raises(ValueError, match="working-memory estimate"):
+        solve_timed_path_streaming(
+            2,
+            [(0, 1)],
+            1,
+            0,
+            1,
+            evaluate,
+            edge_block_size=1,
+            max_working_bytes=working.total_bytes - 1,
+            emit=journal.append,
+        )
+    assert calls == 0
+    terminal = journal[-1]
+    assert terminal["event"] == "timing_terminal"
+    assert terminal["reason"] == "memory_limit"
+    assert terminal["duration_cells_requested_cumulative"] == 0
+
+    result = solve_timed_path_streaming(
+        2,
+        [(0, 1)],
+        1,
+        0,
+        1,
+        evaluate,
+        edge_block_size=1,
+        max_working_bytes=working.total_bytes,
+        emit=journal.append,
+    )
+    assert result.status == "success" and result.loss == 1
+    assert calls == journal[-1]["duration_cells_evaluated_cumulative"] == 2
