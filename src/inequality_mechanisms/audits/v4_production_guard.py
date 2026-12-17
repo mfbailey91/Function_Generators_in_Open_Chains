@@ -21,6 +21,9 @@ from typing import Any, Literal
 MISSION_REL = Path("docs/software/planning/codex/V4_8_COMPLETION/mission.json")
 PLANAR_MISSION_REL = Path("docs/software/planning/codex/PLANAR_PATHS/mission.json")
 PLANAR_RESULT_PARENT = Path("results/planar_paths/planar_2r_v1")
+P05A_MISSION_REL = Path("docs/software/planning/codex/PLANAR_P05A/mission.json")
+P05A_RESULT_PARENT = Path("results/planar_paths/planar_2r_p05a_v1")
+P05A_RESUME_SCHEMA = "planar.paths.resume.p05a.v1"
 _V4_RESULT_PARENT = Path("results/v4_review")
 RESUME_LEDGER_NAME = "resume.json"
 RESUME_SCHEMA = "v4.production.resume.v2"
@@ -349,7 +352,8 @@ def _require_result_root(value: Any, *, parent: Path) -> str:
     relative = _canonical_relative_path(value, label="result root")
     path = Path(relative)
     if path.parent != parent or (
-        parent == PLANAR_RESULT_PARENT and _PLANAR_RUN_ID.fullmatch(path.name) is None
+        parent in {PLANAR_RESULT_PARENT, P05A_RESULT_PARENT}
+        and _PLANAR_RUN_ID.fullmatch(path.name) is None
     ):
         raise MissionRegistryError(
             f"result roots must be one exact package under {parent.as_posix()}"
@@ -383,14 +387,28 @@ def load_mission_registry(
             "mission.json must be inside the repository"
         ) from exc
     _assert_no_symlink_components(repo, source, label="mission registry")
-    result_parent = (
-        PLANAR_RESULT_PARENT
-        if source == repo / PLANAR_MISSION_REL
-        else _V4_RESULT_PARENT
-    )
+    candidates = {
+        repo / PLANAR_MISSION_REL: PLANAR_RESULT_PARENT,
+        repo / P05A_MISSION_REL: P05A_RESULT_PARENT,
+    }
+    result_parent = candidates.get(source, _V4_RESULT_PARENT)
     payload = _duplicate_safe_json(source)
     if not isinstance(payload, Mapping):
         raise MissionRegistryError("mission.json must contain one JSON object")
+    looks_like_p05a = (
+        payload.get("schema_version") == "planar.paths.mission.p05a.v1"
+        or payload.get("study_id") == P05A_RESULT_PARENT.name
+    )
+    if (source == repo / P05A_MISSION_REL) != looks_like_p05a or (
+        looks_like_p05a
+        and (
+            payload.get("schema_version") != "planar.paths.mission.p05a.v1"
+            or payload.get("study_id") != P05A_RESULT_PARENT.name
+        )
+    ):
+        raise MissionRegistryError(
+            "P05A mission schema, study and registry path must agree"
+        )
     mission_id = payload.get("mission_id")
     branch = payload.get("branch")
     if not isinstance(mission_id, str) or not mission_id:
@@ -448,7 +466,7 @@ def load_mission_registry(
     if len(set(roots)) != len(roots):
         raise MissionRegistryError("registered result roots must be unique")
 
-    if result_parent == PLANAR_RESULT_PARENT:
+    if result_parent in {PLANAR_RESULT_PARENT, P05A_RESULT_PARENT}:
         for value in roots:
             _assert_no_symlink_components(
                 repo, repo / value, label="planar result root"
@@ -666,15 +684,26 @@ def _assert_planar_admission(
     *,
     expected_shards: Mapping[str, str] | None = None,
 ) -> None:
-    if registry.mission_path != repo / PLANAR_MISSION_REL:
-        return
-    from inequality_mechanisms.audits.planar_paths import (
-        _verify_admitted_inputs,
-        inspect_planar_run,
-    )
+    run_id = Path(registered_root).name
+    if registry.mission_path == repo / P05A_MISSION_REL:
+        from inequality_mechanisms.audits.planar_p05a import (
+            inspect_p05a_run,
+            verify_p05a_admitted_inputs,
+        )
 
-    run = inspect_planar_run(repo, Path(registered_root).name)
-    if inputs != _verify_admitted_inputs(repo, run):
+        run = inspect_p05a_run(repo, run_id)
+        qualified = verify_p05a_admitted_inputs(repo, run)
+    elif registry.mission_path == repo / PLANAR_MISSION_REL:
+        from inequality_mechanisms.audits.planar_paths import (
+            _verify_admitted_inputs,
+            inspect_planar_run,
+        )
+
+        run = inspect_planar_run(repo, run_id)
+        qualified = _verify_admitted_inputs(repo, run)
+    else:
+        return
+    if inputs != qualified:
         raise ProductionSourceError("planar identity differs from admitted inputs")
     if expected_shards is not None and dict(run.expected_shards) != dict(
         expected_shards
@@ -862,9 +891,11 @@ def preflight_resume_generation(
         raise ProductionResumeError("resume requires a regular resume.json ledger")
 
     _validate_production_identity(expected_identity)
-    if registry.mission_path == repo / PLANAR_MISSION_REL:
-        if recoverable_shards or pending_temp_sha256 is not None:
-            raise ProductionResumeError("planar resume requires absent shard targets")
+    is_p05a = registry.mission_path == repo / P05A_MISSION_REL
+    is_planar_v1 = registry.mission_path == repo / PLANAR_MISSION_REL
+    if is_planar_v1 and (recoverable_shards or pending_temp_sha256 is not None):
+        raise ProductionResumeError("planar resume requires absent shard targets")
+    if is_planar_v1 or is_p05a:
         _assert_planar_admission(
             repo,
             registry,
@@ -899,9 +930,13 @@ def preflight_resume_generation(
         "completed_shards",
         "pending_shard",
     }
+    if is_p05a:
+        required_keys.add("p05a")
     if set(payload) != required_keys:
         raise ProductionResumeError("resume ledger field set mismatch")
-    if payload.get("schema_version") != RESUME_SCHEMA:
+    if payload.get("schema_version") != (
+        P05A_RESUME_SCHEMA if is_p05a else RESUME_SCHEMA
+    ):
         raise ProductionResumeError("resume ledger schema mismatch")
     if payload.get("mission_id") != registry.mission_id:
         raise ProductionResumeError("resume ledger mission identity mismatch")
@@ -955,6 +990,23 @@ def preflight_resume_generation(
             )
         )
     pending_payload = payload.get("pending_shard")
+    if is_p05a:
+        additional = payload["p05a"]
+        if not isinstance(additional, Mapping) or "pending_sha256" not in additional:
+            raise ProductionResumeError(
+                "P05A resume ledger lacks a pending digest field"
+            )
+        authenticated = additional["pending_sha256"]
+        if authenticated is not None:
+            _require_digest(authenticated, label="P05A pending publication sha256")
+        if (
+            authenticated is not None
+            and pending_payload is None
+            or any(digest != authenticated for digest in recovery.values())
+        ):
+            raise ProductionResumeError(
+                "P05A recovered bytes lack a durable pending hash"
+            )
     pending: PendingShard | None = None
     if pending_payload is not None:
         if not isinstance(pending_payload, Mapping) or set(pending_payload) != {
@@ -1068,7 +1120,7 @@ def preflight_resume_generation(
         missing.append(
             ShardTarget(shard_id=shard_id, relative_path=relative, path=path)
         )
-    if not missing and not recovered:
+    if not is_p05a and not missing and not recovered:
         raise ProductionResumeError("package has no missing shards and may not resume")
 
     locks = verify_mission_locks(repo, registry)
@@ -1102,7 +1154,7 @@ def preflight_finalized_duplicate_cleanup(
     """Authorize cleanup of the final manifest's interrupted duplicate link."""
     repo = Path(repo_root).expanduser().resolve(strict=True)
     registry = load_mission_registry(repo, mission_path=mission_path)
-    if registry.mission_path == repo / PLANAR_MISSION_REL:
+    if registry.mission_path in {repo / PLANAR_MISSION_REL, repo / P05A_MISSION_REL}:
         raise ProductionResumeError("planar runs use append-only resume preflight")
     _assert_mission_branch(repo, registry)
     root = _resolve_registered_destination(
@@ -1157,7 +1209,7 @@ def preflight_initialization_recovery(
     """Recover an exact root interrupted before ``resume.json`` publication."""
     repo = Path(repo_root).expanduser().resolve(strict=True)
     registry = load_mission_registry(repo, mission_path=mission_path)
-    if registry.mission_path == repo / PLANAR_MISSION_REL:
+    if registry.mission_path in {repo / PLANAR_MISSION_REL, repo / P05A_MISSION_REL}:
         raise ProductionResumeError("planar runs use append-only resume preflight")
     _assert_mission_branch(repo, registry)
     root = _resolve_registered_destination(

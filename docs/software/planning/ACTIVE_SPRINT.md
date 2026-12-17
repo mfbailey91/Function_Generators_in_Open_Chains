@@ -20,6 +20,13 @@ outstanding. C4 remains closed. P06–P08, 3R, obstacles, full dynamics,
 hardware, games, paid infrastructure, and release remain outside the
 activated planar 2R study.
 
+## P05A software hardening
+
+P05A is active on the same draft planar review branch as a
+software-only successor. Its separately frozen clock design and
+output registry reserve all scientific runs pending adoption and
+resource qualification. [P05A decision and gates](codex/PLANAR_P05A/README.md)
+
 ## Separate V4.8 mission
 
 **Current focus:** Owner-authorized continuous V4.4–V4.8 completion attempt on `codex/v4.8-completion-drive`, beginning with V4.4 review corrections and tracking. The owner authorized this expanded sequence on 2026-12-08: implementation and evidence through V4.8, then review. The [Codex completion package](codex/V4_8_COMPLETION/README.md) defines the execution and handoff. Historical evidence remains frozen.
