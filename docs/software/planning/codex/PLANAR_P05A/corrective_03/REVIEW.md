@@ -42,4 +42,4 @@ The [readiness checklist](DIAGNOSTIC_READINESS.md) records the prospective produ
 
 ## Reproduce
 
-Use the recorded Python environment and the exact commands in the software and readback receipts on a clean source checkout. Each test or readback uses the admitted archival data or an isolated software fixture. Run the unchanged external checks as recorded. The baseline checker applies to the pinned predecessor. Review and verification were committed separately from source.
+Use the recorded Python environment and the exact commands in the software and readback receipts on a clean source checkout. Each test or readback uses the admitted archival data or an isolated software fixture. Run the unchanged external checks as recorded. The baseline checker applies to the pinned predecessor. Verification commit `5b516ce62ba978c2e1b8629e91cb461e91600ebd` is separate from the source candidate.
