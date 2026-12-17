@@ -58,7 +58,7 @@ def calibration_shards(protocol: PlanarProtocol) -> dict[str, str]:
 
 
 def _batch_inventory(protocol: PlanarProtocol) -> dict[str, list[bytes]]:
-    expected = defaultdict(list)
+    expected: dict[str, list[bytes]] = defaultdict(list)
     anchor_ticks = protocol.config["numerics"]["calibration_reference"]["timed_ticks"]
     for resource in build_resource_workload(protocol.config, scope="calibration"):
         key = resource.key
