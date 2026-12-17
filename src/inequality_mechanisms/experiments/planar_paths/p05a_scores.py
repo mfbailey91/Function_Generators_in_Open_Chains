@@ -159,6 +159,11 @@ def verify_primary_score(
             optimum["edge_status_counts"],
             "edge statuses",
         )
+        optimum_route = optimum["loss_route"]
+        if (route is None) != (optimum_route is None):
+            raise ValueError(
+                "P05A fixed-feed witness contradicts the certified incumbent"
+            )
         if route is not None:
             used = route["edge_indices"]
             if not np.all(_available(evaluation.status[used])):
@@ -175,9 +180,7 @@ def verify_primary_score(
                 _equal(route.get(name), expected, f"fixed-feed {name}")
             _equal(row.get("duration"), fields["duration"], "fixed-feed duration")
             _equal(row.get("value"), fields["loss"], "fixed-feed score")
-            _equal(
-                fields["loss"], optimum["loss_route"]["loss"], "fixed-feed path optimum"
-            )
+            _equal(fields["loss"], optimum_route["loss"], "fixed-feed path optimum")
         else:
             _equal(row.get("duration"), None, "unscored fixed-feed duration")
         return

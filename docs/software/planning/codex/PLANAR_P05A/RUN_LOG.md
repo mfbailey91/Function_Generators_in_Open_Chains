@@ -131,3 +131,13 @@ the inherited environment lacked threadpoolctl. Installed the pinned
 3.6.0 wheel into isolated scratch and repeated the original checker.
 Original test, review and expected JSON, environment and both logs are in
 `corrective_02/reproducer/`. Proceed with D1–D5 before the integrated gates.
+
+The decoding path now uses trusted mounted graph identities and checks
+directed witnesses, clocks, sampled and fixed objective values, and
+selected timed moves and holds. Software fixtures verified portable
+seals, same-phase retry and externally durable run history. Independent
+review reproduced false structural timing and omitted fixed-feed
+incumbents. Both now have dedicated regression tests and source
+corrections. Gates started on `d2b716e9` and `5f732fe7` were superseded.
+Restart acceptance on the resulting clean source revision. All five
+scientific run IDs remain reserved.
