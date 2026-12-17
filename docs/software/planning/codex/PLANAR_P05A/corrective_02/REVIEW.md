@@ -48,4 +48,4 @@ Streamed timing masks its owned wait buffers before storing them. The 2 GiB ceil
 
 ## Reproduce
 
-Use the clean source revision and the recorded environment with one thread per numerical library. Run the exact commands in the software and readback receipts. The native miniature graphs and Git publication tests use test-owned temporary roots. The command for the unchanged baseline checker only applies to its pinned predecessor revision. The two historical probe commands verify their archived censors and return exit 1. Review and verification were committed separately from source.
+Use the clean source revision and the recorded environment with one thread per numerical library. Run the exact commands in the software and readback receipts. The native miniature graphs and Git publication tests use test-owned temporary roots. The command for the unchanged baseline checker only applies to its pinned predecessor revision. The two historical probe commands verify their archived censors and return exit 1. Verification commit `0b8703eb6e29fd181555ea5211c6960fc0f01d70` is separate from the source candidate.
