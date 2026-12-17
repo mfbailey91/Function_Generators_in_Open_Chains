@@ -216,3 +216,13 @@ uncertainty arises in the expanded domain.
 [P04 run manifest](../../../../../results/planar_paths/planar_2r_v1/p04_loss_fixtures_v1/manifest.json) ·
 [P04 independent readback](verification/p04_readback.json) ·
 [P04 regression](verification/p04_regression.json)
+
+## P05 bounded review
+
+The fine spatial and fine timing probes both reached the process-tree
+RSS watchdog. The original calibration and deterministic scopes remain
+reserved. The bounded review publishes the attempted coverage, both
+censors and the verified coarse comparisons for owner review.
+
+[Review packet](P05_REVIEW.md) ·
+[Offline HTML readout](../../../../../results/planar_paths/planar_2r_v1/p05_review_v1/index.html)

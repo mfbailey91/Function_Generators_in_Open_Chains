@@ -355,3 +355,46 @@
   calibration still requires a qualified roster-wide bound and
   registered calibration budget. Admission to the deterministic
   matrix also requires the complete numerical acceptance gate.
+
+## P05 resource settlement and review
+
+- Source and prospective fine probe admission are `8a22f6b6`.
+  The two sequential commands `scripts/run_planar_p05_probe.py`
+  with their registered IDs both exited 1 as typed RSS censors.
+  The spatial probe spent 604.676 CPU seconds through publication.
+  Its cold lattice used 412.980 seconds, directional certificates
+  76.499 seconds, attachments 0.866 seconds and sampled travel/load
+  10.128 seconds. Loss work was stopped after at least 96.398 CPU
+  seconds. The timing probe spent 183.327 CPU seconds through
+  publication. It used 106.055, 18.722, 0.879 and 2.483 seconds
+  for the same completed phases. Its loss phase was stopped after
+  at least 47.846 CPU seconds. Aggregate RSS upper readings were
+  1,882,882,048 and 1,949,876,224 bytes against the 2 GiB ceiling.
+  The timing run ended with a forced watchdog kill and its sampled
+  archive storage high-water is a lower bound.
+- `scripts/check_planar_p05_probe.py` independently authenticated
+  both exact archives and returned the expected censor exit 1
+  after 3.293 and 3.345 CPU seconds respectively. Both witness
+  shards are absent. Their measurements settle in evidence
+  commit `14ba44d7`; no probe rows fill the complete matrix.
+- `03a26d99` prepares a case-batch evaluator that shares the cold
+  lattice and exact direction tables across their actual operands.
+  It preserves route, deadline, loss and endpoint replay data.
+  The small fixture carries eight tasks, 144 primary and 48 timed
+  rows. The production resource-evidence adapter and a qualified
+  repeat of the fine loss run remain open. Qualification presently
+  covers 0 of 150 calibration resource keys. The complete scientific
+  denominators remain 0 of 2,880 calibration attempts and 0 of
+  39,168 deterministic attempts.
+- P05 review source and admission are `21b250f4`. The review
+  admission corrects the P03 source revision transcription to
+  the value in its existing manifest and independent readback.
+  `scripts/run_planar_p05_review.py` published the four bounded
+  review shards. `scripts/check_planar_p05_review.py` passed and
+  reproduced them with manifest
+  `7132231b49127d79ed462e073a685945ddb516ae8956f247c06ac64f38eb4e1c`.
+  It verifies 216 primary smoke attempts and 72 paired rows, with
+  69 common finite optima and three feasible incumbents with
+  unresolved optimality. Review publication is complete. Full
+  scientific execution is `incomplete_execution`. Owner review
+  remains pending.
