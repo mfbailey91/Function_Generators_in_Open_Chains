@@ -945,8 +945,28 @@
       "reason": "Requires passed numerical gates and a qualified full-study envelope including replay."
     },
     "p05_review_v1": {
-      "status": "reserved",
-      "reason": "Requires independently verified P01\u2013P04 evidence and explicit unresolved findings."
+      "status": "admitted",
+      "reason": "Reproduce the authenticated smoke and bounded fine observations with the full P05 scope held.",
+      "inputs": {
+        "config": {
+          "path": "configs/planar_paths/p05_review_v1.json",
+          "sha256": "bc8c49d4b26a73773f50f4b5497efedfa96deff117f7dc6578071acc38c71dfe"
+        },
+        "bank": {
+          "path": "results/v3_review/v3_6d_span_corpus/registry.json",
+          "sha256": "f9441830305ffb02e5e233d25f8f3c1bd73cf3960bcb5b4c1737c2bcef85f59e"
+        },
+        "task": {
+          "path": "configs/v4/integrated_task_bank_v1.json",
+          "sha256": "fe52833119900220ac2ca45b2ff23149fe9f5307bf34659799cb11d2071de432"
+        }
+      },
+      "expected_shards": {
+        "status": "status.json",
+        "paired": "paired_smoke.json",
+        "refinement": "refinement_inventory.json",
+        "index": "index.html"
+      }
     },
     "p02_travel_replay_v2": {
       "status": "admitted",
