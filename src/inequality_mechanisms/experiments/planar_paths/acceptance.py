@@ -17,7 +17,14 @@ if TYPE_CHECKING:
 
 _COMPARED_ARMS = ("fourbar", "span_matched_gearbox")
 _TIMED_OBJECTIVES = ("timed_loss", "timed_loss_no_wait")
-_FEASIBLE_STATUSES = {"success", "ok", "zero_motion", "feasible", "certified_feasible"}
+_FEASIBLE_STATUSES = {
+    "success",
+    "ok",
+    "zero_motion",
+    "feasible",
+    "certified_feasible",
+    "certified_incumbent",
+}
 _INFEASIBLE_STATUSES = {"infeasible", "unreachable", "certified_infeasible"}
 _SHA256 = re.compile(r"[a-f0-9]{64}")
 Axis = Literal["grid", "edge_samples", "timed_grid", "timed_ticks"]
@@ -98,6 +105,10 @@ class Attempt:
             raise ValueError(
                 "attempt status disagrees with its feasibility classification"
             )
+        if self.status == "certified_incumbent" and (
+            self.value is not None or self.value_kind is not None
+        ):
+            raise ValueError("an unresolved optimum cannot supply an optimum value")
         if self.value is not None and (
             self.feasible is not True
             or type(self.value) not in (int, float)

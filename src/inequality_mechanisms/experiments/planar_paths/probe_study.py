@@ -6,13 +6,8 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from threadpoolctl import threadpool_limits  # type: ignore[import-untyped]
-
 from inequality_mechanisms.audits.planar_study_package import read_object, require
 from inequality_mechanisms.audits.v4_production_guard import _git, sha256_file
-from inequality_mechanisms.experiments.planar_paths.calibration_probe import (
-    run_calibration_probe,
-)
 from inequality_mechanisms.experiments.planar_paths.protocol import load_planar_protocol
 from inequality_mechanisms.experiments.planar_paths.static_study import (
     PACKET,
@@ -26,6 +21,11 @@ from inequality_mechanisms.experiments.v4.population_execution_identity import (
     capture_population_environment,
     execution_identity_issues,
     resource_execution_identity,
+)
+from threadpoolctl import threadpool_limits  # type: ignore[import-untyped]
+
+from inequality_mechanisms.experiments.planar_paths.calibration_probe import (
+    run_calibration_probe,
 )
 
 PROBES = {
@@ -96,10 +96,14 @@ def run_probe(repo: Path, run_id: str) -> Path:
     def generate(emit: Emit) -> Iterable[tuple[str, bytes]]:
         yield "witness", json_bytes(compute_probe(repo, config, emit))
 
+    def validate(admitted: Mapping[str, Any]) -> None:
+        require(admitted == config, "P05 probe admission changed")
+        _validate(repo, admitted, run_id)
+
     return run_admitted_study(
         repo,
         run_id,
         expected=PROBE_SHARDS,
-        validate=lambda admitted: _validate(repo, admitted, run_id),
+        validate=validate,
         produce=generate,
     )

@@ -1,0 +1,175 @@
+"""Frozen P05 case batches and objective admission into the refinement ledger."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
+from inequality_mechanisms.experiments.planar_paths.study_run import Emit
+
+from inequality_mechanisms.experiments.planar_paths.acceptance import (
+    Attempt,
+    AttemptKey,
+    RefinementSetting,
+)
+from inequality_mechanisms.experiments.planar_paths.calibration_probe import (
+    iter_calibration_case,
+)
+from inequality_mechanisms.experiments.planar_paths.calibration_resources import (
+    Scope,
+    build_resource_workload,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class CalibrationBatch:
+    """Compatible work for one case and one physical solver setting."""
+
+    case_id: str
+    grid_n: int
+    edge_samples: int
+    ticks: int
+    primary: bool
+    timed: bool
+
+
+def calibration_batches(
+    config: Mapping[str, Any],
+    *,
+    scope: Scope,
+    deterministic_setting: RefinementSetting | None = None,
+) -> tuple[CalibrationBatch, ...]:
+    """Schedule the common primary/timed anchor once under its full horizon."""
+    work = build_resource_workload(
+        config, scope=scope, deterministic_setting=deterministic_setting
+    )
+    anchor_ticks = config["numerics"]["calibration_reference"]["timed_ticks"]
+    families: dict[tuple[str, int, int, int], set[bool]] = {}
+    for item in work:
+        level = item.key.setting
+        key = (
+            item.key.case_id,
+            level.grid_n,
+            level.edge_samples,
+            level.timed_ticks or anchor_ticks,
+        )
+        families.setdefault(key, set()).add(item.attempts[0].timed)
+    return tuple(
+        CalibrationBatch(*key, primary=False in represented, timed=True in represented)
+        for key, represented in sorted(families.items())
+    )
+
+
+def evaluate_batch(
+    repo: Path,
+    protocol: PlanarProtocol,
+    batch: CalibrationBatch,
+    *,
+    scope: Scope,
+    input_digests: Mapping[AttemptKey, str],
+    emit: Emit,
+) -> Iterable[tuple[Mapping[str, Any], tuple[Attempt, ...]]]:
+    """Stream complete per-task operands with their bound acceptance rows."""
+    for observation in iter_calibration_case(
+        repo,
+        protocol,
+        batch.case_id,
+        grid_n=batch.grid_n,
+        edge_n=batch.edge_samples,
+        ticks=batch.ticks,
+        include_timed=batch.timed,
+        scope=scope,
+        emit=emit,
+    ):
+        yield (
+            observation,
+            tuple(bind_batch_attempts(batch, (observation,), input_digests)),
+        )
+
+
+def bind_batch_attempts(
+    batch: CalibrationBatch,
+    observations: Iterable[Mapping[str, Any]],
+    input_digests: Mapping[AttemptKey, str],
+) -> Iterable[Attempt]:
+    """Bind actual route witnesses and keep uncertainty out of finite optima."""
+    primary_setting = RefinementSetting(batch.grid_n, batch.edge_samples)
+    timed_setting = RefinementSetting(batch.grid_n, batch.edge_samples, batch.ticks)
+    expected_resolution = {
+        "grid_n": batch.grid_n,
+        "edge_n_samples": batch.edge_samples,
+        "timed_ticks": batch.ticks,
+    }
+    for observation in observations:
+        if (
+            observation["case_id"] != batch.case_id
+            or observation["resolution"] != expected_resolution
+            or observation["status"] != "completed"
+        ):
+            raise ValueError("P05 task observation does not match its frozen batch")
+        task_key = (batch.case_id, observation["bank_id"], observation["task_id"])
+        if batch.primary:
+            for row in observation["route_results"]:
+                objective = row["objective"]
+                key = AttemptKey(*task_key, row["arm_id"], row["domain"], objective)
+                status = row["status"]
+                value = row["value"]
+                feasible = _feasibility(status)
+                if status == "unresolved_optimum" and value is not None:
+                    status, feasible, value = "certified_incumbent", True, None
+                ideal = (
+                    objective == "load"
+                    and row.get("capacity_status") == "unbounded_ideal_direction"
+                    and feasible is True
+                )
+                yield Attempt(
+                    key,
+                    primary_setting,
+                    input_digests[key],
+                    status,
+                    feasible,
+                    value,
+                    reason=row.get("reason")
+                    or (row["status"] if status != row["status"] else None),
+                    endpoint_limited=row.get("sampled_endpoint_limited")
+                    if feasible
+                    else None,
+                    value_kind="ideal_unbounded" if ideal else None,
+                )
+        if batch.timed:
+            for row in observation["timed_results"]:
+                key = AttemptKey(
+                    *task_key,
+                    row["arm_id"],
+                    row["domain"],
+                    _TIMED_OBJECTIVES[row["policy"]],
+                )
+                status = row["status"]
+                value = row["loss"]
+                feasible = _feasibility(status)
+                if status in {"unresolved", "budget_exhausted"} and value is not None:
+                    status, feasible, value = "certified_incumbent", True, None
+                yield Attempt(
+                    key,
+                    timed_setting,
+                    input_digests[key],
+                    status,
+                    feasible,
+                    value,
+                    reason=row.get("reason")
+                    or (row["status"] if status != row["status"] else None),
+                )
+
+
+_TIMED_OBJECTIVES = {"with_waits": "timed_loss", "no_waits": "timed_loss_no_wait"}
+
+
+def _feasibility(status: str) -> bool | None:
+    if status in {"success", "zero_motion"}:
+        return True
+    if status in {"infeasible", "unreachable"}:
+        return False
+    return None

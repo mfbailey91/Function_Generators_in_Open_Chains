@@ -12,12 +12,16 @@ from typing import Any
 import numpy as np
 
 from inequality_mechanisms.experiments.planar_paths.load_lattice import (
+    NestedLattice,
     attach_task,
     build_nested_lattice,
 )
 from inequality_mechanisms.experiments.planar_paths.load_study import (
+    Arrays,
+    FloatArray,
     _bound_block,
     _require_same_optimum,
+    _route_enclosure,
     build_task_force_arrays,
     graph_from_arrays,
 )
@@ -28,20 +32,26 @@ from inequality_mechanisms.experiments.planar_paths.protocol import (
     PlanarProtocol,
 )
 from inequality_mechanisms.experiments.planar_paths.study_run import Emit
+from inequality_mechanisms.experiments.v4.controls import AtlasArm
 from inequality_mechanisms.experiments.v4.integrated_motion import IntegratedMotionTask
 from inequality_mechanisms.experiments.v4.span_common_physical_bank import (
     load_frozen_v3_6d_registry,
     realize_mounted_cases,
 )
 from inequality_mechanisms.experiments.v4.span_controlled_atlas import arms_for_realized
-from inequality_mechanisms.metrics.edge_force_bounds import EdgeBoundStatus
+from inequality_mechanisms.metrics.edge_force_bounds import (
+    EdgeBoundStatus,
+    EdgeEffortBounds,
+)
 from inequality_mechanisms.search.widest import (
+    RouteResult,
     solve_load_travel,
     threshold_oracle,
     threshold_route,
 )
 
 PROBE_SCHEMA = "planar.paths.p05.qualification_probe.v1"
+CALIBRATION_SCHEMA = "planar.paths.p05.study_cell.v1"
 _DOMAINS = (HISTORICAL_DOMAIN_ID, FULL_DOMAIN_ID)
 _ASSURANCE = {
     "geometry": "cold nested paired lattice and exact mounted task attachments",
@@ -68,21 +78,7 @@ def _probe_task(
         raise ValueError(
             "qualification probe requires a frozen calibration case and task"
         )
-    numerics = protocol.config["numerics"]
-    anchor = numerics["calibration_reference"]
-    ladder = (
-        (grid_n, numerics["grid_ladder"], anchor["grid_n"]),
-        (edge_n, numerics["edge_samples_ladder"], anchor["edge_samples"]),
-        (ticks, numerics["timed_ticks_ladder"], anchor["timed_ticks"]),
-    )
-    if (
-        any(
-            type(setting) is not int or setting not in values
-            for setting, values, _ in ladder
-        )
-        or sum(setting != reference for setting, _, reference in ladder) > 1
-    ):
-        raise ValueError("probe settings must be on one frozen refinement axis")
+    _frozen_setting(protocol, grid_n, edge_n, ticks, single_axis=True)
     return IntegratedMotionTask.from_bank_row(
         next(
             task
@@ -92,6 +88,28 @@ def _probe_task(
             if task["task_id"] == task_id
         )
     )
+
+
+def _frozen_setting(
+    protocol: PlanarProtocol, grid_n: int, edge_n: int, ticks: int, *, single_axis: bool
+) -> None:
+    numerics = protocol.config["numerics"]
+    anchor = numerics["calibration_reference"]
+    ladder = (
+        (grid_n, numerics["grid_ladder"], anchor["grid_n"]),
+        (edge_n, numerics["edge_samples_ladder"], anchor["edge_samples"]),
+        (ticks, numerics["timed_ticks_ladder"], anchor["timed_ticks"]),
+    )
+    if any(
+        type(setting) is not int or setting not in values
+        for setting, values, _ in ladder
+    ) or (
+        single_axis
+        and sum(setting != reference for setting, _, reference in ladder) > 1
+    ):
+        raise ValueError(
+            "settings must use frozen levels and one frozen refinement axis"
+        )
 
 
 @contextmanager
@@ -134,6 +152,9 @@ def _meter_phase(
 def _loss_observations(
     rows: Sequence[Mapping[str, Any]],
     arms: tuple[str, ...],
+    *,
+    timed_expected: bool = True,
+    q: FloatArray | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Retain exactly the loss/timing rows actually returned by the evaluator."""
     expected = {(arm, domain) for arm in arms for domain in _DOMAINS}
@@ -160,9 +181,21 @@ def _loss_observations(
                 "edge_status_counts": row["edge_status_counts"],
             }
         )
-        if set(row["timed"]) != {"with_waits", "no_waits"}:
+        if q is not None:
+            fixed[-1].update(
+                {
+                    "route_witness": path,
+                    "direct_output_linear": row["direct_output_linear"],
+                    "matched_feasible_controls": row.get(
+                        "matched_feasible_controls", {}
+                    ),
+                }
+            )
+        windows = row.get("timed", {})
+        expected_modes = {"with_waits", "no_waits"} if timed_expected else set()
+        if set(windows) != expected_modes:
             raise ValueError("qualification probe has an incomplete timing pair")
-        for mode, outcome in row["timed"].items():
+        for mode, outcome in windows.items():
             timed.append(
                 {
                     "arm_id": row["arm_id"],
@@ -178,42 +211,50 @@ def _loss_observations(
                     "declared_one_pass_work": outcome.get("declared_one_pass_work"),
                 }
             )
+            if q is not None:
+                steps = outcome.get("steps", [])
+                timed[-1].update(
+                    {
+                        key: outcome.get(key)
+                        for key in (
+                            "move_time",
+                            "wait_time",
+                            "duration",
+                            "tick_duration",
+                            "copper",
+                            "drag",
+                            "external_work",
+                            "shaft_work",
+                            "power_residual",
+                            "actuator_travel",
+                        )
+                    }
+                )
+                timed[-1]["steps"] = steps
+                timed[-1]["q_vertices"] = (
+                    q[
+                        [steps[0]["source"], *(step["target"] for step in steps)]
+                    ].tolist()
+                    if steps
+                    else []
+                )
     return fixed, timed
 
 
-def run_calibration_probe(
+def _cold_lattice(
     repo: Path,
     protocol: PlanarProtocol,
     case_id: str,
-    bank_id: str,
-    task_id: str,
     *,
     grid_n: int,
     edge_n: int,
-    ticks: int,
+    identifier: str,
+    timings: list[dict[str, Any]],
     emit: Emit,
-) -> dict[str, Any]:
-    """Compute one real case/task/setting across the frozen arms and domains.
-
-    The caller supplies the guarded resource envelope and publication. There
-    is no filesystem writing here. An interrupted probe yields no completed
-    result row, and the external event journal identifies unfinished work.
-    """
-    task = _probe_task(
-        protocol,
-        case_id,
-        bank_id,
-        task_id,
-        grid_n=grid_n,
-        edge_n=edge_n,
-        ticks=ticks,
-    )
-    identifier = f"{case_id}/{bank_id}/{task_id}/{grid_n}.{edge_n}.{ticks}"
+) -> tuple[dict[str, AtlasArm], NestedLattice]:
     config = protocol.config
     arm_ids = tuple(config["matrix"]["arm_ids"])
-    timings: list[dict[str, Any]] = []
     full = protocol.domain(case_id, FULL_DOMAIN_ID)
-
     with _meter_phase("cold_lattice", identifier, timings, emit) as measured:
         registry = load_frozen_v3_6d_registry(repo_root=repo)
         selected = next(
@@ -240,7 +281,20 @@ def run_calibration_probe(
             }
         )
 
-    direction = np.asarray([task.direction], dtype=np.float64)
+    return arms, lattice
+
+
+def _direction_bounds(
+    arms: Mapping[str, AtlasArm],
+    lattice: NestedLattice,
+    direction: FloatArray,
+    *,
+    edge_n: int,
+    identifier: str,
+    timings: list[dict[str, Any]],
+    emit: Emit,
+) -> dict[str, EdgeEffortBounds]:
+    base_edge_count = len(lattice.edge_ids)
     with _meter_phase("direction_bounds", identifier, timings, emit) as measured:
         bounds = {
             name: _bound_block(
@@ -252,6 +306,22 @@ def run_calibration_probe(
             {"arm_count": len(arms), "directed_edges_per_arm": base_edge_count}
         )
 
+    return bounds
+
+
+def _attached_arrays(
+    lattice: NestedLattice,
+    arms: Mapping[str, AtlasArm],
+    bounds: Mapping[str, EdgeEffortBounds],
+    direction: FloatArray,
+    task: IntegratedMotionTask,
+    *,
+    edge_n: int,
+    identifier: str,
+    timings: list[dict[str, Any]],
+    emit: Emit,
+) -> Arrays:
+    base_edge_count, node_count = len(lattice.edge_ids), len(lattice.q_nodes)
     with _meter_phase("exact_attachments", identifier, timings, emit) as measured:
         query = attach_task(lattice, arms, task)
         arrays = build_task_force_arrays(
@@ -274,12 +344,84 @@ def run_calibration_probe(
                 "goal": query.goal,
             }
         )
-    del bounds, query, lattice
+    return arrays
 
+
+def _sampled_path_operands(
+    arrays: Arrays,
+    arm: int,
+    result: RouteResult,
+    index_order: np.ndarray[Any, Any],
+    sorted_keys: np.ndarray[Any, Any],
+) -> dict[str, Any]:
+    if not result.path:
+        return {"route_witness": None, "endpoint_limit": None}
+    nodes = list(result.path)
+    pairs = list(zip(nodes, nodes[1:]))
+    n = len(arrays["q"])
+    used = np.asarray([a * n + b for a, b in pairs], dtype=np.int64)
+    offsets = np.searchsorted(sorted_keys, used)
+    if np.any(offsets >= len(sorted_keys)) or np.any(sorted_keys[offsets] != used):
+        raise ValueError("sampled route uses a directed edge outside the archive")
+    edge_ids = index_order[offsets].tolist()
+    lower, upper = _route_enclosure(
+        arrays,
+        arm,
+        result.path,
+        dict(zip(pairs, edge_ids, strict=True)),
+    )
+    endpoints = [nodes[0], nodes[-1]]
+    related = {
+        field: float(np.max(arrays[field][arm, endpoints]))
+        for field in ("node_nominal", "node_lower", "node_upper")
+    }
+    endpoint_hi = related["node_upper"]
+    return {
+        "route_witness": {
+            "nodes": nodes,
+            "q_vertices": arrays["q"][nodes].tolist(),
+            "edge_indices": edge_ids,
+            "interpolation": "mounted_q_output_linear",
+        },
+        "endpoint_limit": {
+            "sampled_endpoint_demand": related["node_nominal"],
+            "sampled_endpoint_limited": result.demand == related["node_nominal"],
+            "endpoint_demand_lower": related["node_lower"],
+            "endpoint_demand_upper": endpoint_hi
+            if math.isfinite(endpoint_hi)
+            else None,
+            "route_demand_lower": lower,
+            "route_demand_upper": upper,
+            "certified_exact_endpoint_limit_on_route": (
+                upper is not None and upper <= related["node_lower"]
+            ),
+        },
+    }
+
+
+def _evaluate_arrays(
+    arrays: Arrays,
+    arms: Mapping[str, AtlasArm],
+    task: IntegratedMotionTask,
+    config: Mapping[str, Any],
+    *,
+    edge_n: int,
+    ticks: int | None,
+    identifier: str,
+    timings: list[dict[str, Any]],
+    emit: Emit,
+    retain_paths: bool = False,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    arm_ids = tuple(arms)
     start, goal = map(int, arrays["endpoints"])
     travel_load: list[dict[str, Any]] = []
     certificate_counts = []
     with _meter_phase("sampled_travel_load", identifier, timings, emit) as measured:
+        if retain_paths:
+            src, dst = arrays["directed_edges"].T
+            keys = src * len(arrays["q"]) + dst
+            index_order = np.argsort(keys)
+            sorted_keys = keys[index_order]
         for i, name in enumerate(arm_ids):
             for domain in _DOMAINS:
                 graph = graph_from_arrays(arrays, i, domain)
@@ -325,6 +467,16 @@ def run_calibration_probe(
                             "vertices": len(result.path),
                         }
                     )
+                    if retain_paths:
+                        travel_load[-1].update(
+                            _sampled_path_operands(
+                                arrays,
+                                i,
+                                result,
+                                index_order,
+                                sorted_keys,
+                            )
+                        )
                 codes = arrays["edge_bound_status"][i]
                 if domain == HISTORICAL_DOMAIN_ID:
                     codes = codes[arrays["b_edges"]]
@@ -353,27 +505,51 @@ def run_calibration_probe(
             timelines=False,
             emit=emit,
         )
-        fixed, timed = _loss_observations(physical_loss, arm_ids)
+        fixed, timed = _loss_observations(
+            physical_loss,
+            arm_ids,
+            timed_expected=ticks is not None,
+            q=arrays["q"] if retain_paths else None,
+        )
         measured["fixed_attempts"] = len(fixed)
         measured["timed_attempts"] = len(timed)
         measured["actual_timed_relaxations"] = sum(
             item["attempted_relaxations"] for item in timed
         )
 
+    return travel_load + fixed, timed, certificate_counts
+
+
+def _observation(
+    case_id: str,
+    bank_id: str,
+    task: IntegratedMotionTask,
+    arms: Sequence[str],
+    timings: list[dict[str, Any]],
+    *,
+    grid_n: int,
+    edge_n: int,
+    ticks: int,
+    routes: list[dict[str, Any]],
+    timed: list[dict[str, Any]],
+    certificate_counts: list[dict[str, Any]],
+    schema: str = PROBE_SCHEMA,
+    scope: str = "physical_qualification_probe",
+) -> dict[str, Any]:
     return {
-        "schema_version": PROBE_SCHEMA,
-        "scope": "physical_qualification_probe",
+        "schema_version": schema,
+        "scope": scope,
         "status": "completed",
         "case_id": case_id,
         "bank_id": bank_id,
-        "task_id": task_id,
+        "task_id": task.task_id,
         "resolution": {
             "grid_n": grid_n,
             "edge_n_samples": edge_n,
             "timed_ticks": ticks,
         },
         "coverage": _ASSURANCE,
-        "arms": list(arm_ids),
+        "arms": list(arms),
         "domains": list(_DOMAINS),
         "task": {
             "q_start": task.q_start,
@@ -381,7 +557,230 @@ def run_calibration_probe(
             "direction": task.direction,
         },
         "phase_measurements": timings,
-        "route_results": travel_load + fixed,
+        "route_results": routes,
         "timed_results": timed,
         "edge_certificate_counts": certificate_counts,
     }
+
+
+def run_calibration_probe(
+    repo: Path,
+    protocol: PlanarProtocol,
+    case_id: str,
+    bank_id: str,
+    task_id: str,
+    *,
+    grid_n: int,
+    edge_n: int,
+    ticks: int,
+    emit: Emit,
+) -> dict[str, Any]:
+    """Compute one real case/task/setting across the frozen arms and domains.
+
+    The caller supplies the guarded resource envelope and publication. There
+    is no filesystem writing here. An interrupted probe yields no completed
+    result row, and the external event journal identifies unfinished work.
+    """
+    task = _probe_task(
+        protocol,
+        case_id,
+        bank_id,
+        task_id,
+        grid_n=grid_n,
+        edge_n=edge_n,
+        ticks=ticks,
+    )
+    identifier = f"{case_id}/{bank_id}/{task_id}/{grid_n}.{edge_n}.{ticks}"
+
+    timings: list[dict[str, Any]] = []
+    arms, lattice = _cold_lattice(
+        repo,
+        protocol,
+        case_id,
+        grid_n=grid_n,
+        edge_n=edge_n,
+        identifier=identifier,
+        timings=timings,
+        emit=emit,
+    )
+    direction = np.asarray([task.direction], dtype=np.float64)
+    bounds = _direction_bounds(
+        arms,
+        lattice,
+        direction,
+        edge_n=edge_n,
+        identifier=identifier,
+        timings=timings,
+        emit=emit,
+    )
+    arrays = _attached_arrays(
+        lattice,
+        arms,
+        bounds,
+        direction,
+        task,
+        edge_n=edge_n,
+        identifier=identifier,
+        timings=timings,
+        emit=emit,
+    )
+    del bounds, lattice
+    routes, timed, certificates = _evaluate_arrays(
+        arrays,
+        arms,
+        task,
+        protocol.config,
+        edge_n=edge_n,
+        ticks=ticks,
+        identifier=identifier,
+        timings=timings,
+        emit=emit,
+    )
+    return _observation(
+        case_id,
+        bank_id,
+        task,
+        tuple(arms),
+        timings,
+        grid_n=grid_n,
+        edge_n=edge_n,
+        ticks=ticks,
+        routes=routes,
+        timed=timed,
+        certificate_counts=certificates,
+    )
+
+
+def iter_calibration_case(
+    repo: Path,
+    protocol: PlanarProtocol,
+    case_id: str,
+    *,
+    grid_n: int,
+    edge_n: int,
+    ticks: int,
+    emit: Emit,
+    scope: str = "calibration",
+    include_timed: bool = True,
+) -> Iterator[dict[str, Any]]:
+    """Yield frozen task observations from one shared cold case and setting.
+
+    Tasks sharing an exact world direction reuse a single direction's
+    certificate table. The cold lattice and each directional setup are
+    charged once. Timing applies to the fixed smoke tasks during calibration.
+    Deterministic execution uses the setting admitted by its caller.
+    """
+    if scope not in {"calibration", "deterministic"}:
+        raise ValueError("expected calibration or deterministic scope")
+    if scope == "deterministic" and include_timed:
+        raise ValueError("deterministic scope excludes timed diagnostics")
+    config = protocol.config
+    roster = config["matrix"]["scopes"][scope]
+    if case_id not in roster["case_ids"]:
+        raise ValueError(f"case lies outside the frozen {scope} inventory")
+    _frozen_setting(
+        protocol, grid_n, edge_n, ticks, single_axis=(scope == "calibration")
+    )
+
+    wanted = {
+        (bank, task_id)
+        for bank, ids in roster["task_ids_by_bank"].items()
+        for task_id in ids
+    }
+    groups: dict[tuple[float, float], list[tuple[str, IntegratedMotionTask]]] = {}
+    found = set()
+    for bank in protocol.task_bank["banks"]:
+        bank_id = bank["bank_id"]
+        for row in bank["tasks"]:
+            key = (bank_id, row["task_id"])
+            if key in wanted:
+                if key in found:
+                    raise ValueError("duplicate task in frozen probe inventory")
+                found.add(key)
+                task = IntegratedMotionTask.from_bank_row(row)
+                groups.setdefault(task.direction, []).append((bank_id, task))
+    if not wanted or found != wanted:
+        raise ValueError("incomplete frozen probe inventory")
+
+    identifier = f"{scope}/{case_id}/{grid_n}.{edge_n}.{ticks}"
+    cold_phases: list[dict[str, Any]] = []
+    arms, lattice = _cold_lattice(
+        repo,
+        protocol,
+        case_id,
+        grid_n=grid_n,
+        edge_n=edge_n,
+        identifier=identifier,
+        timings=cold_phases,
+        emit=emit,
+    )
+    timed_roster = config["matrix"]["scopes"]["smoke"]["task_ids_by_bank"]
+    for direction_index, (world_direction, group) in enumerate(groups.items()):
+        direction = np.asarray([world_direction], dtype=np.float64)
+        phases = cold_phases
+        cold_phases = []
+        direction_prefix = f"{identifier}/direction_{direction_index:02d}"
+        bounds = _direction_bounds(
+            arms,
+            lattice,
+            direction,
+            edge_n=edge_n,
+            identifier=direction_prefix,
+            timings=phases,
+            emit=emit,
+        )
+        for bank_id, task in group:
+            task_prefix = f"{identifier}/{bank_id}/{task.task_id}"
+            arrays = _attached_arrays(
+                lattice,
+                arms,
+                bounds,
+                direction,
+                task,
+                edge_n=edge_n,
+                identifier=task_prefix,
+                timings=phases,
+                emit=emit,
+            )
+            timed_ticks = (
+                ticks
+                if include_timed and task.task_id in timed_roster.get(bank_id, ())
+                else None
+            )
+            routes, timed, certificates = _evaluate_arrays(
+                arrays,
+                arms,
+                task,
+                config,
+                edge_n=edge_n,
+                ticks=timed_ticks,
+                identifier=task_prefix,
+                timings=phases,
+                emit=emit,
+                retain_paths=True,
+            )
+            del arrays
+            observation = _observation(
+                case_id,
+                bank_id,
+                task,
+                tuple(arms),
+                phases,
+                grid_n=grid_n,
+                edge_n=edge_n,
+                ticks=ticks,
+                routes=routes,
+                timed=timed,
+                certificate_counts=certificates,
+                schema=CALIBRATION_SCHEMA,
+                scope=scope,
+            )
+            observation["task"].update({"x_start": task.x_start, "x_goal": task.x_goal})
+            observation["timing_applicable"] = timed_ticks is not None
+            observation["shared_preparation"] = {
+                "case_stage": f"{identifier}/cold_lattice",
+                "direction_stage": f"{direction_prefix}/direction_bounds",
+            }
+            phases = []
+            yield observation
+        del bounds
