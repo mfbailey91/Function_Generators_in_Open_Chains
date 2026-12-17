@@ -19,6 +19,13 @@ from inequality_mechanisms.experiments.planar_paths.calibration_resources import
     Scope,
     build_resource_workload,
 )
+from inequality_mechanisms.experiments.planar_paths.p05a_operands import (
+    P05A_OBSERVATION_SCHEMA,
+    check_measured_clock,
+    execution_operand,
+    validate_execution_operand,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_protocol import P05A_STUDY_ID
 from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
 from inequality_mechanisms.experiments.planar_paths.study_run import Emit
 
@@ -86,7 +93,11 @@ def evaluate_batch(
     ):
         yield (
             observation,
-            tuple(bind_batch_attempts(batch, (observation,), input_digests)),
+            tuple(
+                bind_batch_attempts(
+                    batch, (observation,), input_digests, protocol=protocol
+                )
+            ),
         )
 
 
@@ -94,6 +105,8 @@ def bind_batch_attempts(
     batch: CalibrationBatch,
     observations: Iterable[Mapping[str, Any]],
     input_digests: Mapping[AttemptKey, str],
+    *,
+    protocol: PlanarProtocol | None = None,
 ) -> Iterable[Attempt]:
     """Bind actual route witnesses and keep uncertainty out of finite optima."""
     primary_setting = RefinementSetting(batch.grid_n, batch.edge_samples)
@@ -115,6 +128,17 @@ def bind_batch_attempts(
             not batch.timed and observation["timed_results"]
         ):
             raise ValueError("unplanned work was emitted by a frozen batch")
+        current = observation.get("schema_version") == P05A_OBSERVATION_SCHEMA
+        if (
+            protocol is not None
+            and protocol.config.get("study_id") == P05A_STUDY_ID
+            and not current
+        ):
+            raise ValueError("P05A solver observation uses a legacy measurement schema")
+        if current and protocol is None:
+            raise ValueError(
+                "P05A measured observation requires frozen task validation"
+            )
         if batch.primary:
             for row in observation["route_results"]:
                 objective = row["objective"]
@@ -129,7 +153,7 @@ def bind_batch_attempts(
                     and row.get("capacity_status") == "unbounded_ideal_direction"
                     and feasible is True
                 )
-                yield Attempt(
+                attempt = Attempt(
                     key,
                     primary_setting,
                     input_digests[key],
@@ -145,8 +169,10 @@ def bind_batch_attempts(
                     else None,
                     value_kind="ideal_unbounded" if ideal else None,
                 )
+                yield _verified_attempt(protocol, current, attempt, observation, row)
         if batch.timed:
             for row in observation["timed_results"]:
+                check_measured_clock(row, batch.ticks)
                 key = AttemptKey(
                     *task_key,
                     row["arm_id"],
@@ -164,7 +190,7 @@ def bind_batch_attempts(
                         True,
                         None,
                     )
-                yield Attempt(
+                attempt = Attempt(
                     key,
                     timed_setting,
                     input_digests[key],
@@ -175,6 +201,36 @@ def bind_batch_attempts(
                     or (row.get("reachability") or {}).get("reason")
                     or (row["status"] if status != row["status"] else None),
                 )
+
+                yield _verified_attempt(protocol, current, attempt, observation, row)
+
+
+def execution_for_row(
+    observation: Mapping[str, Any],
+    row: Mapping[str, Any],
+    key: AttemptKey,
+) -> dict[str, Any]:
+    """Attach unmodified solver and graph operands for versioned publication."""
+    if observation.get("schema_version") != P05A_OBSERVATION_SCHEMA:
+        raise ValueError("P05A solver observation has no versioned measured operands")
+    return execution_operand(
+        key, row=row, graph=observation["measured_graph"], task=observation["task"]
+    )
+
+
+def _verified_attempt(
+    protocol: PlanarProtocol | None,
+    current: bool,
+    attempt: Attempt,
+    observation: Mapping[str, Any],
+    row: Mapping[str, Any],
+) -> Attempt:
+    if not current:
+        return attempt
+    assert protocol is not None
+    return validate_execution_operand(
+        protocol, attempt, execution_for_row(observation, row, attempt.key)
+    )
 
 
 _TIMED_OBJECTIVES = {"with_waits": "timed_loss", "no_waits": "timed_loss_no_wait"}

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
+from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
+from p05a1_operands_fixture import synthetic_execution
 
 from inequality_mechanisms.experiments.planar_paths.acceptance import (
     Attempt,
@@ -56,16 +59,32 @@ def inventory() -> tuple[PlanarProtocol, dict[str, Any], tuple[Attempt, ...]]:
     }
     digests = frozen_input_digests(protocol, contract_sha256=workload)
     attempts = tuple(
-        Attempt(key, work.key.setting, digests[key], "success", True, 1.0)
+        Attempt(
+            key,
+            work.key.setting,
+            digests[key],
+            "success",
+            True,
+            1.0,
+            reason="certified_optimum" if key.timed else None,
+        )
         for work in build_resource_workload(protocol.config, scope="calibration")
         for key in work.attempts
     )
     return protocol, binding, attempts
 
 
-def _rows(rows, binding, phase):
+def _rows(protocol, rows, binding, phase):
     digest = hashlib.sha256(canonical_bytes(binding)).hexdigest()
-    return [bound_raw_attempt(r, binding_sha256=digest, phase=phase) for r in rows]
+    return [
+        bound_raw_attempt(
+            r,
+            execution=synthetic_execution(protocol, r),
+            binding_sha256=digest,
+            phase=phase,
+        )
+        for r in rows
+    ]
 
 
 def test_complete_test_only_inventory_passes_both_families(inventory) -> None:
@@ -73,8 +92,8 @@ def test_complete_test_only_inventory_passes_both_families(inventory) -> None:
     report = reconcile_calibration(
         protocol,
         binding,
-        _rows(attempts, binding, "generation"),
-        _rows(attempts, binding, "independent_replay"),
+        _rows(protocol, attempts, binding, "generation"),
+        _rows(protocol, attempts, binding, "independent_replay"),
     )
     assert report["status"] == "pass"
     assert report["inventory"]["valid_unique_attempts"] == 2880
@@ -94,17 +113,26 @@ def test_incomplete_or_uncertain_calibration_cannot_select_setting(
     if variant == "primary_only":
         attempts = tuple(a for a in attempts if not a.key.timed)
     elif variant == "incumbent":
+        index = next(
+            i for i, attempt in enumerate(attempts) if attempt.key.objective == "loss"
+        )
         attempts = (
-            replace(attempts[0], status="certified_incumbent", value=None),
-            *attempts[1:],
+            *attempts[:index],
+            replace(
+                attempts[index],
+                status="certified_incumbent",
+                value=None,
+                reason="unresolved_optimum",
+            ),
+            *attempts[index + 1 :],
         )
     else:
         attempts = attempts[1:]
     report = reconcile_calibration(
         protocol,
         binding,
-        _rows(attempts, binding, "generation"),
-        _rows(attempts, binding, "independent_replay"),
+        _rows(protocol, attempts, binding, "generation"),
+        _rows(protocol, attempts, binding, "independent_replay"),
     )
     assert report["status"] != "pass"
     assert report["selected_setting"] is None
@@ -112,8 +140,8 @@ def test_incomplete_or_uncertain_calibration_cannot_select_setting(
 
 def test_duplicate_changed_inputs_and_unverified_replay_are_rejected(inventory) -> None:
     protocol, binding, attempts = inventory
-    raw = _rows(attempts, binding, "generation")
-    replay = _rows(attempts, binding, "independent_replay")
+    raw = _rows(protocol, attempts, binding, "generation")
+    replay = _rows(protocol, attempts, binding, "independent_replay")
     with pytest.raises(ValueError, match="duplicate"):
         reconcile_calibration(protocol, binding, raw + raw[:1], replay)
     with pytest.raises(ValueError, match="omitted"):
@@ -131,6 +159,7 @@ def test_duplicate_changed_inputs_and_unverified_replay_are_rejected(inventory) 
             protocol,
             binding,
             _rows(
+                protocol,
                 (replace(attempts[0], input_sha256="2" * 64), *attempts[1:]),
                 binding,
                 "generation",
@@ -190,6 +219,7 @@ def test_batch_flags_apply_before_task_preparation(monkeypatch, inventory) -> No
         counters["timed"] += ticks is not None
         return [], [], []
 
+    monkeypatch.setattr(engine, "_measured_graph", lambda *_: {})
     monkeypatch.setattr(engine, "_cold_lattice", cold)
     monkeypatch.setattr(engine, "_direction_bounds", direction)
     monkeypatch.setattr(engine, "_attached_arrays", attach)
@@ -418,3 +448,87 @@ def test_phase_proofs_bind_replay_shard_bytes_and_separate_cpu_partitions() -> N
     proofs.pop("attempt_0002")
     with pytest.raises(ValueError, match="lacks independent phase"):
         verify_phase_proofs(package, allowance=allowances, **kwargs)
+
+
+def test_identical_malformed_phase_records_cannot_score_an_incumbent(inventory):
+    protocol, binding, attempts = inventory
+    index = next(i for i, a in enumerate(attempts) if a.key.timed)
+    raw = _rows(protocol, attempts, binding, "generation")
+    replay = _rows(protocol, attempts, binding, "independent_replay")
+    for phase in (raw, replay):
+        phase[index]["attempt"]["reason"] = "certified_incumbent"
+    with pytest.raises(
+        ValueError, match="contradicts measured solver status or reason"
+    ):
+        reconcile_calibration(protocol, binding, raw, replay)
+
+
+def test_identical_phase_rows_reject_legacy_clock_even_with_rehashed_witness(inventory):
+    protocol, binding, attempts = inventory
+    index = next(i for i, a in enumerate(attempts) if a.key.timed)
+    raw = _rows(protocol, attempts, binding, "generation")
+    replay = _rows(protocol, attempts, binding, "independent_replay")
+    for phase in (raw, replay):
+        operand = phase[index]["execution"]
+        operand["witness"]["ticks"] = 32
+        operand["witness_sha256"] = hashlib.sha256(
+            canonical_bytes(operand["witness"])
+        ).hexdigest()
+    with pytest.raises(ValueError, match="measured horizon"):
+        reconcile_calibration(protocol, binding, raw, replay)
+    for phase in (raw, replay):
+        phase[index]["schema_version"] = "planar.paths.p05a.raw_attempt.v1"
+    with pytest.raises(ValueError, match="legacy schema"):
+        reconcile_calibration(protocol, binding, raw, replay)
+
+
+def test_real_p04_incumbents_are_retained_but_never_scored(inventory):
+    """Send actual P04 outputs through the same converter, without a new search."""
+    from inequality_mechanisms.experiments.planar_paths.calibration_batches import (
+        CalibrationBatch,
+        bind_batch_attempts,
+    )
+    from inequality_mechanisms.experiments.planar_paths.calibration_probe import (
+        _loss_observations,
+    )
+
+    tree = REPO / "results/planar_paths/planar_2r_v1/p04_loss_fixtures_v1/cells"
+    archives = sorted(tree.glob("*/*/*/loss.json"))
+    assert len(archives) == 12
+    # Digests identify the keys for the binding test only. No calibration is executed.
+    inputs = {a.key: a.input_sha256 for a in inventory[2]}
+    counts = Counter()
+    for path in archives:
+        raw = json.loads(path.read_bytes())
+        primary = [r for r in raw["rows"] if r["scenario"] == "nominal"]
+        fixed, timed = _loss_observations(primary, tuple(raw["arm_ids"]))
+        batch = CalibrationBatch(
+            raw["case_id"], raw["grid_n"], raw["edge_n"], raw["timed_ticks"], True, True
+        )
+        observation = {
+            "case_id": raw["case_id"],
+            "bank_id": raw["bank_id"],
+            "task_id": raw["task_id"],
+            "status": "completed",
+            "resolution": {
+                "grid_n": batch.grid_n,
+                "edge_n_samples": batch.edge_samples,
+                "timed_ticks": batch.ticks,
+            },
+            "route_results": fixed,
+            "timed_results": timed,
+        }
+        for row in bind_batch_attempts(batch, [observation], inputs):
+            if row.status == "certified_incumbent":
+                assert row.feasible and row.value is None
+                assert _compare(row, row, 0.02, 1e-8)[0] == "unavailable_objective"
+                counts[row.key.objective] += 1
+            else:
+                assert row.value is not None
+                counts["finite"] += 1
+    assert counts == {
+        "finite": 207,
+        "loss": 3,
+        "timed_loss": 3,
+        "timed_loss_no_wait": 3,
+    }

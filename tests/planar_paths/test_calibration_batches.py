@@ -63,7 +63,13 @@ def test_certified_incumbent_counts_as_feasible_without_a_finite_optimum() -> No
             common | {"objective": "loss", "status": "unresolved_optimum", "value": 0.5}
         ],
         "timed_results": [
-            common | {"policy": "with_waits", "status": "unresolved", "loss": 0.5}
+            common
+            | {
+                "policy": "with_waits",
+                "status": "unresolved",
+                "loss": 0.5,
+                "ticks": batch.ticks,
+            }
         ],
     }
     results = list(

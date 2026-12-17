@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import math
 import time
 from collections.abc import Iterator, Mapping, Sequence
@@ -29,6 +30,10 @@ from inequality_mechanisms.experiments.planar_paths.load_study import (
 from inequality_mechanisms.experiments.planar_paths.loss_study import (
     StreamedTiming,
     evaluate_loss_task,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_operands import (
+    P05A_OBSERVATION_SCHEMA,
+    canonical_bytes,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_protocol import P05A_STUDY_ID
 from inequality_mechanisms.experiments.planar_paths.protocol import (
@@ -198,6 +203,11 @@ def _loss_observations(
                         ),
                     }
                 )
+            if "evaluated_edge_samples" in row:
+                fixed[-1]["evaluated_edge_samples"] = row["evaluated_edge_samples"]
+                if "stationary_point" in row:
+                    fixed[-1]["stationary_point"] = row["stationary_point"]
+                    fixed[-1]["reason"] = row["reason"]
         windows = row.get("timed", {})
         expected_modes = {"with_waits", "no_waits"} if timed_expected else set()
         if set(windows) != expected_modes:
@@ -240,13 +250,20 @@ def _loss_observations(
                     }
                 )
                 timed[-1]["steps"] = steps
-                timed[-1]["q_vertices"] = (
-                    q[
+                if "q_vertices" in outcome:
+                    timed[-1]["q_vertices"] = outcome["q_vertices"]
+                elif steps:
+                    timed[-1]["q_vertices"] = q[
                         [steps[0]["source"], *(step["target"] for step in steps)]
                     ].tolist()
-                    if steps
-                    else []
-                )
+                else:
+                    timed[-1]["q_vertices"] = []
+                if "evaluated_edge_samples" in outcome:
+                    timed[-1]["evaluated_edge_samples"] = outcome[
+                        "evaluated_edge_samples"
+                    ]
+                    if "stationary_point" in outcome:
+                        timed[-1]["stationary_point"] = outcome["stationary_point"]
     return fixed, timed
 
 
@@ -483,6 +500,7 @@ def _evaluate_arrays(
                             }
                         )
                         if retain_paths and config.get("study_id") == P05A_STUDY_ID:
+                            travel_load[-1]["evaluated_edge_samples"] = edge_n
                             travel_load[-1]["safe_request_load"] = (
                                 result.safe_request_load
                             )
@@ -542,6 +560,33 @@ def _evaluate_arrays(
         )
 
     return travel_load + fixed, timed, certificate_counts
+
+
+def _measured_graph(lattice: NestedLattice, arrays: Arrays) -> dict[str, Any]:
+    """Bind the built lattice, directed overlay, and exact endpoint indices."""
+    digest = hashlib.sha256()
+    for label, dtype in (
+        ("q", "<f8"),
+        ("directed_edges", "<i8"),
+        ("b_nodes", "?"),
+        ("b_edges", "?"),
+        ("node_valid", "?"),
+        ("endpoints", "<i8"),
+        ("travel", "<f8"),
+    ):
+        data = np.ascontiguousarray(arrays[label], dtype=dtype)
+        digest.update(canonical_bytes((label, data.dtype.str, data.shape)))
+        digest.update(data.tobytes(order="C"))
+    start, goal = map(int, arrays["endpoints"])
+    return {
+        "grid_n": lattice.historical.n,
+        "edge_samples": lattice.edge_n_samples,
+        "node_count": len(arrays["q"]),
+        "edge_count": len(arrays["directed_edges"]),
+        "start": start,
+        "goal": goal,
+        "sha256": digest.hexdigest(),
+    }
 
 
 def _observation(
@@ -648,6 +693,8 @@ def run_calibration_probe(
         timings=timings,
         emit=emit,
     )
+    candidate = protocol.config.get("study_id") == P05A_STUDY_ID
+    measured = _measured_graph(lattice, arrays) if candidate else None
     del bounds, lattice
     routes, timed, certificates = _evaluate_arrays(
         arrays,
@@ -659,8 +706,9 @@ def run_calibration_probe(
         identifier=identifier,
         timings=timings,
         emit=emit,
+        retain_paths=candidate,
     )
-    return _observation(
+    observation = _observation(
         case_id,
         bank_id,
         task,
@@ -673,6 +721,10 @@ def run_calibration_probe(
         timed=timed,
         certificate_counts=certificates,
     )
+    if measured is not None:
+        observation["schema_version"] = P05A_OBSERVATION_SCHEMA
+        observation["measured_graph"] = measured
+    return observation
 
 
 def iter_calibration_case(
@@ -702,6 +754,7 @@ def iter_calibration_case(
     if not include_primary and not include_timed:
         raise ValueError("batch requires at least one work family")
     config = protocol.config
+    candidate = config.get("study_id") == P05A_STUDY_ID
     scopes = config["matrix"]["scopes"]
     roster = scopes[scope]
     if case_id not in roster["case_ids"]:
@@ -801,6 +854,7 @@ def iter_calibration_case(
                 retain_paths=True,
                 primary=include_primary,
             )
+            measured = _measured_graph(lattice, arrays) if candidate else None
             del arrays
             observation = _observation(
                 case_id,
@@ -814,9 +868,11 @@ def iter_calibration_case(
                 routes=routes,
                 timed=timed,
                 certificate_counts=certificates,
-                schema=CALIBRATION_SCHEMA,
+                schema=P05A_OBSERVATION_SCHEMA if candidate else CALIBRATION_SCHEMA,
                 scope=scope,
             )
+            if measured is not None:
+                observation["measured_graph"] = measured
             observation["task"].update({"x_start": task.x_start, "x_goal": task.x_goal})
             observation["primary_applicable"] = include_primary
             observation["timing_applicable"] = timed_ticks is not None

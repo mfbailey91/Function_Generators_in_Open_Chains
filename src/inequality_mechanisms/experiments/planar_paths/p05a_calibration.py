@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict
 from typing import Any
@@ -18,14 +16,21 @@ from inequality_mechanisms.experiments.planar_paths.acceptance import (
 from inequality_mechanisms.experiments.planar_paths.calibration_resources import (
     build_resource_workload,
 )
+from inequality_mechanisms.experiments.planar_paths.p05a_operands import (
+    canonical_bytes as canonical_bytes,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_operands import (
+    digest_operands,
+    validate_execution_operand,
+)
 from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
     P05A_PROTOCOL_SHA256,
     P05A_STUDY_ID,
 )
 from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
 
-P05A_REFINEMENT_SCHEMA = "planar.paths.p05a.refinement.v1"
-P05A_RAW_ATTEMPT_SCHEMA = "planar.paths.p05a.raw_attempt.v1"
+P05A_REFINEMENT_SCHEMA = "planar.paths.p05a.refinement.v2"
+P05A_RAW_ATTEMPT_SCHEMA = "planar.paths.p05a.raw_attempt.v2"
 _MEASURED_PHASES = frozenset({"generation", "independent_replay"})
 _BINDING_FIELDS = frozenset(
     {
@@ -44,18 +49,8 @@ _BINDING_FIELDS = frozenset(
 )
 
 
-def canonical_bytes(value: Any) -> bytes:
-    return json.dumps(
-        value, sort_keys=True, separators=(",", ":"), allow_nan=False
-    ).encode()
-
-
-def _digest(value: Any) -> str:
-    return hashlib.sha256(canonical_bytes(value)).hexdigest()
-
-
 def calibration_workload_sha256(protocol: PlanarProtocol) -> str:
-    return _digest(
+    return digest_operands(
         [
             {
                 "key": asdict(work.key),
@@ -102,7 +97,11 @@ def _binding(protocol: PlanarProtocol, binding: Mapping[str, Any]) -> None:
 
 
 def bound_raw_attempt(
-    observation: Attempt, *, binding_sha256: str, phase: str
+    observation: Attempt,
+    *,
+    execution: Mapping[str, Any],
+    binding_sha256: str,
+    phase: str,
 ) -> dict[str, Any]:
     if phase not in _MEASURED_PHASES:
         raise ValueError("P05A calibration attempt phase is unknown")
@@ -111,21 +110,35 @@ def bound_raw_attempt(
         "binding_sha256": binding_sha256,
         "phase": phase,
         "attempt": asdict(observation),
+        "execution": dict(execution),
     }
 
 
-def _read_attempt(row: Mapping[str, Any], *, bound_sha256: str, phase: str) -> Attempt:
+def _read_attempt(
+    row: Mapping[str, Any],
+    *,
+    protocol: PlanarProtocol,
+    bound_sha256: str,
+    phase: str,
+) -> Attempt:
     if (
-        set(row) != {"schema_version", "binding_sha256", "phase", "attempt"}
+        set(row)
+        != {"schema_version", "binding_sha256", "phase", "attempt", "execution"}
         or row["schema_version"] != P05A_RAW_ATTEMPT_SCHEMA
         or row["binding_sha256"] != bound_sha256
         or row["phase"] != phase
     ):
-        raise ValueError("P05A calibration raw row has a foreign replay identity")
+        raise ValueError("P05A raw row has a legacy schema or foreign replay identity")
     operands = dict(row["attempt"])
     operands["key"] = AttemptKey(**operands["key"])
     operands["setting"] = RefinementSetting(**operands["setting"])
-    return Attempt(**operands)
+    stated = Attempt(**operands)
+    observed = validate_execution_operand(protocol, stated, row["execution"])
+    if stated != observed:
+        raise ValueError(
+            "P05A scored outcome contradicts measured solver status or reason"
+        )
+    return observed
 
 
 def reconcile_calibration(
@@ -140,21 +153,23 @@ def reconcile_calibration(
     This operation also serves the isolated numerical and adversarial fixtures.
     """
     _binding(protocol, binding)
-    identity = _digest(dict(binding))
+    identity = digest_operands(dict(binding))
     inputs = frozen_input_digests(protocol, contract_sha256=binding["workload_sha256"])
 
     def index(
         rows: Iterable[Mapping[str, Any]], phase: str
-    ) -> dict[tuple[AttemptKey, RefinementSetting], Attempt]:
+    ) -> dict[tuple[AttemptKey, RefinementSetting], tuple[Attempt, str]]:
         found = {}
         for row in rows:
-            attempt = _read_attempt(row, bound_sha256=identity, phase=phase)
+            attempt = _read_attempt(
+                row, protocol=protocol, bound_sha256=identity, phase=phase
+            )
             key = (attempt.key, attempt.setting)
             if key in found:
                 raise ValueError(f"P05A duplicate {phase} slot")
             if inputs.get(attempt.key) != attempt.input_sha256:
                 raise ValueError(f"P05A changed frozen {phase} operands")
-            found[key] = attempt
+            found[key] = attempt, digest_operands(row["execution"])
         return found
 
     original = index(generation, "generation")
@@ -163,7 +178,9 @@ def reconcile_calibration(
         raise ValueError(
             "P05A independent replay changed or omitted a calibration slot"
         )
-    result = evaluate_refinement(original.values(), inputs, protocol.config)
+    result = evaluate_refinement(
+        (entry[0] for entry in original.values()), inputs, protocol.config
+    )
     if (
         result["expected_primary_attempts"] != 2160
         or result["expected_timed_attempts"] != 720
@@ -180,9 +197,9 @@ def reconcile_calibration(
             "P05A deterministic setting differs from the frozen primary anchor"
         )
     complete = result["status"] == "pass" and selected in settings
-    rows_digest = _digest(
+    rows_digest = digest_operands(
         [
-            asdict(original[key])
+            {"attempt": asdict(original[key][0]), "execution_sha256": original[key][1]}
             for key in sorted(
                 original,
                 key=lambda item: (
