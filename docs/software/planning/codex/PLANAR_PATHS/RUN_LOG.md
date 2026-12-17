@@ -333,3 +333,25 @@
   after replay with its exact archived receipts in an isolated
   fixture. P04 is internally complete. P05 resource qualification
   can proceed under its separate admission.
+
+## P05 fine resource witnesses
+
+- Freeze the original one-factor refinements around grid 65,
+  Gauss order 32 and 64 timing ticks. The complete calibration
+  inventory is 2,160 primary and 720 timed attempts across its
+  five relevant settings per family. The deterministic scope
+  contains 39,168 primary attempts at a selected setting.
+- Admit independently bounded measurements of the most expanded
+  smoke case, 175°/175°, at `application_000`, both domains and
+  all three arms. The spatial witness uses 129/32/64. The timing
+  witness uses 65/32/128. Both execute the real directed
+  travel, load, loss and exact-duration paths. Each caps memory at
+  2 GiB and independently retains completed or censored provenance.
+  Generation and readback caps are 900/800 CPU seconds for the
+  spatial witness and 500/420 for the timing witness. The measurements
+  exercise expensive fine work, including exact attachments,
+  publication and replay of a completed witness.
+- Probe data has a separate run identity. Admission to the complete
+  calibration still requires a qualified roster-wide bound and
+  registered calibration budget. Admission to the deterministic
+  matrix also requires the complete numerical acceptance gate.

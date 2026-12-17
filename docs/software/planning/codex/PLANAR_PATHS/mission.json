@@ -120,7 +120,9 @@
       "result_roots": [
         "results/planar_paths/planar_2r_v1/calibration_v1",
         "results/planar_paths/planar_2r_v1/deterministic_v1",
-        "results/planar_paths/planar_2r_v1/p05_review_v1"
+        "results/planar_paths/planar_2r_v1/p05_review_v1",
+        "results/planar_paths/planar_2r_v1/p05_probe_spatial_fine_v1",
+        "results/planar_paths/planar_2r_v1/p05_probe_timing_fine_v1"
       ]
     }
   ],
@@ -1342,6 +1344,48 @@
         "summary": "summary.json",
         "virtual_power": "virtual_power.json",
         "predecessor_comparison": "predecessor_comparison.json"
+      }
+    },
+    "p05_probe_spatial_fine_v1": {
+      "status": "admitted",
+      "reason": "Separately bounded exact physical fine witness for P05 resource qualification.",
+      "inputs": {
+        "config": {
+          "path": "configs/planar_paths/p05_probe_spatial_fine_v1.json",
+          "sha256": "ba0eadf3da3c3d3a64b23e7054219e9a903fccd6b0182abb6b4b8904ab0edb77"
+        },
+        "bank": {
+          "path": "results/v3_review/v3_6d_span_corpus/registry.json",
+          "sha256": "f9441830305ffb02e5e233d25f8f3c1bd73cf3960bcb5b4c1737c2bcef85f59e"
+        },
+        "task": {
+          "path": "configs/v4/integrated_task_bank_v1.json",
+          "sha256": "fe52833119900220ac2ca45b2ff23149fe9f5307bf34659799cb11d2071de432"
+        }
+      },
+      "expected_shards": {
+        "witness": "witness.json"
+      }
+    },
+    "p05_probe_timing_fine_v1": {
+      "status": "admitted",
+      "reason": "Separately bounded exact physical fine witness for P05 resource qualification.",
+      "inputs": {
+        "config": {
+          "path": "configs/planar_paths/p05_probe_timing_fine_v1.json",
+          "sha256": "200c638600e51f24db04ab9fbfc6f73b5a83decadaf7ff7aef9d427d6bb1034c"
+        },
+        "bank": {
+          "path": "results/v3_review/v3_6d_span_corpus/registry.json",
+          "sha256": "f9441830305ffb02e5e233d25f8f3c1bd73cf3960bcb5b4c1737c2bcef85f59e"
+        },
+        "task": {
+          "path": "configs/v4/integrated_task_bank_v1.json",
+          "sha256": "fe52833119900220ac2ca45b2ff23149fe9f5307bf34659799cb11d2071de432"
+        }
+      },
+      "expected_shards": {
+        "witness": "witness.json"
       }
     }
   },
