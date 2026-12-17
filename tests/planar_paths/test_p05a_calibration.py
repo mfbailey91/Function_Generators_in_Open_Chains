@@ -8,6 +8,7 @@ import math
 from collections import Counter
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -206,7 +207,7 @@ def test_batch_flags_apply_before_task_preparation(monkeypatch, inventory) -> No
 
     def cold(*_args, **_kwargs):
         counters["cold"] += 1
-        return {"identity": object()}, object()
+        return SimpleNamespace(arms={"identity": object()}), object()
 
     def direction(*_args, **_kwargs):
         counters["direction"] += 1
@@ -222,7 +223,7 @@ def test_batch_flags_apply_before_task_preparation(monkeypatch, inventory) -> No
         counters["timed"] += ticks is not None
         return [], [], []
 
-    monkeypatch.setattr(engine, "_measured_graph", lambda *_: {})
+    monkeypatch.setattr(engine, "_measured_graph", lambda *args, **context: {})
     monkeypatch.setattr(engine, "_cold_lattice", cold)
     monkeypatch.setattr(engine, "_direction_bounds", direction)
     monkeypatch.setattr(engine, "_attached_arrays", attach)
