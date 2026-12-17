@@ -277,3 +277,14 @@ def test_successful_load_reads_the_exact_nested_endpoint_observation(
     )
     assert failed.endpoint_limited is None
     assert protocol.config["study_id"] == "planar_2r_p05a_v1"
+
+
+def test_candidate_readback_rejects_a_reserved_production_calibration() -> None:
+    from inequality_mechanisms.audits.p05a_calibration import verify_p05a_calibration
+    from inequality_mechanisms.audits.planar_paths import RunAdmissionError
+
+    def unreachable(_request):
+        pytest.fail("a reserved candidate must never read a production meter")
+
+    with pytest.raises(RunAdmissionError, match="reserved"):
+        verify_p05a_calibration(REPO, read_meter=unreachable)

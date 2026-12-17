@@ -44,6 +44,10 @@ from inequality_mechanisms.experiments.planar_paths.protocol import (
     PLANAR_STUDY_ID,
 )
 from inequality_mechanisms.experiments.v4.integrated_task_bank import BANK_REL
+from inequality_mechanisms.experiments.v4.population_phase_b_limits import (
+    PhaseBBudget,
+    PhaseBBudgetError,
+)
 from inequality_mechanisms.experiments.v4.span_controlled_atlas_config import (
     FROZEN_V3_6D_REGISTRY_REL,
 )
@@ -230,6 +234,19 @@ def verify_p05a_admitted_inputs(
         raise RunAdmissionError(
             "P05A requires a registered generation, replay and retry allowance"
         )
+    try:
+        limits = PhaseBBudget(**config["limits"])
+    except (TypeError, PhaseBBudgetError) as exc:
+        raise RunAdmissionError("P05A runtime partitions are invalid") from exc
+    if (
+        limits.aggregate_cpu_seconds > admission["generation_cpu_seconds"]
+        or limits.retained_bytes > admission["retained_bytes"]
+        or limits.combined_bytes > admission["peak_combined_bytes"]
+        or limits.peak_rss_bytes > admission["peak_rss_bytes"]
+    ):
+        raise RunAdmissionError(
+            "P05A runtime partitions exceed the registered allowance"
+        )
     recovery = config.get("recovery_limits")
     integer_fields = {
         "cpu_microseconds",
@@ -262,11 +279,52 @@ def verify_p05a_admitted_inputs(
         != ("span_j1_175_j2_175", "application", "application_000")
     ):
         raise ProductionSourceError("P05A pilot shape differs from its declared work")
+    if run.run_id in _PILOTS:
+        _verify_memory_budget(repo, config, limits.peak_rss_bytes)
     if run.run_id not in _PILOTS and not read_only:
         raise RunAdmissionError(
             "P05A needs a verified campaign or derived-product admission adapter"
         )
     return identity
+
+
+def _verify_memory_budget(repo: Path, config: Mapping[str, Any], ceiling: int) -> None:
+    """Require a positively registered whole-process envelope before admission."""
+    pointer = _input_lock(config.get("memory_preflight"), label="P05A memory proof")
+    run_id = config["run_id"]
+    if (
+        pointer.path
+        != (P05A_MISSION_REL.parent / "admissions" / f"{run_id}_memory.json").as_posix()
+    ):
+        raise RunAdmissionError("P05A memory preflight requires the exact proof path")
+    memory = _duplicate_safe_json(_verified_input_file(repo, pointer))
+    components = {
+        "lattice_and_connectors",
+        "static_and_fixed_route",
+        "timing_solver_and_coefficients",
+        "native_preparation_temporaries",
+        "worker_and_library_baseline",
+        "supervisor_and_publication",
+    }
+    if (
+        not isinstance(memory, Mapping)
+        or memory.get("schema_version") != "planar.paths.p05a.memory_preflight.v1"
+        or memory.get("run_id") != run_id
+        or memory.get("study_id") != P05A_STUDY_ID
+        or memory.get("protocol_sha256") != P05A_PROTOCOL_SHA256
+        or memory.get("settings") != config["settings"]
+        or not isinstance(memory.get("component_upper_bytes"), Mapping)
+    ):
+        raise RunAdmissionError("P05A memory proof has a foreign design identity")
+    charges = memory["component_upper_bytes"]
+    if (
+        set(charges) != components
+        or any(type(value) is not int or value <= 0 for value in charges.values())
+        or sum(charges.values()) + 256 * 1024**2 > ceiling
+    ):
+        raise RunAdmissionError(
+            "P05A whole-process estimate exceeds the watchdog margin"
+        )
 
 
 def preflight_p05a_fresh(
