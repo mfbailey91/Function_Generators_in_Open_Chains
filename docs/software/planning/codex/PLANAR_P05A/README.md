@@ -21,3 +21,5 @@ required before scientific diagnostics. The complete calibration and
 deterministic matrices remain gated.
 
 [Progress](progress.json) · [Run log](RUN_LOG.md) · [Resource plan](resource_plan.json)
+
+[Review packet and continuation](HANDOFF.md) · [Timing resource model](RESOURCES.md)
