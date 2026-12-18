@@ -16,6 +16,7 @@ import stat
 from collections import defaultdict
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from copy import deepcopy
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -55,7 +56,9 @@ from inequality_mechanisms.experiments.planar_paths.p05a_supervisor import (
 )
 
 _LEGACY_RECEIPT_SCHEMA = "planar.paths.package.p05a.v2"
-_RECEIPT_SCHEMA = "planar.paths.package.p05a.v3"
+_FULL_RECEIPT_SCHEMA = "planar.paths.package.p05a.v3"
+_RECEIPT_SCHEMA = "planar.paths.package.p05a.v4"
+_MAX_SEAL_REASON_BYTES = 128
 _CUSTODY_PROTOCOL = "planar.paths.p05a.publication.v1"
 # Keep the original namespace for discovery, including every v2 reservation.
 _SUPERVISOR_NAMESPACE = "planar.paths.p05a.supervisor.v2"
@@ -107,6 +110,19 @@ class AttemptRequest:
     cpu_cap_microseconds: int
     phase: Phase = "generation"
     kind: AttemptKind = "initial"
+    archive_root_inode: tuple[int, int] | None = None
+
+    def __post_init__(self) -> None:
+        inode = self.archive_root_inode
+        if inode is not None:
+            _require(
+                isinstance(inode, (tuple, list))
+                and len(inode) == 2
+                and all(type(value) is int and value >= 0 for value in inode)
+                and inode[1] > 0,
+                "P05A attempt archive identity is invalid",
+            )
+            object.__setattr__(self, "archive_root_inode", tuple(inode))
 
 
 @dataclass(frozen=True, slots=True)
@@ -471,18 +487,18 @@ def _request_binding(
     cpu_cap: int,
     phase: str,
     kind: str,
+    archive_root_inode: tuple[int, int] | None = None,
 ) -> str:
-    return hashlib.sha256(
-        _bytes(
-            {
-                "run_binding_sha256": run_binding,
-                "attempt_id": attempt_id,
-                "cpu_cap_microseconds": cpu_cap,
-                "phase": phase,
-                "kind": kind,
-            }
-        )
-    ).hexdigest()
+    identity = {
+        "run_binding_sha256": run_binding,
+        "attempt_id": attempt_id,
+        "cpu_cap_microseconds": cpu_cap,
+        "phase": phase,
+        "kind": kind,
+    }
+    if archive_root_inode is not None:
+        identity["archive_root_inode"] = archive_root_inode
+    return hashlib.sha256(_bytes(identity)).hexdigest()
 
 
 def _phase_bucket(request: AttemptRequest) -> str:
@@ -728,6 +744,33 @@ def _finish_shard_link(
     _verify_original_file(root, record)
 
 
+def _terminal_inventory(
+    root: Path, shards: set[str], *, linked: bool, draft: bool
+) -> tuple[int, int]:
+    """Require exactly the members that the immutable archive can authenticate."""
+    required = {_LEDGER.as_posix(), _JOURNAL.as_posix(), *shards}
+    if linked:
+        required.add(_MANIFEST.as_posix())
+    if draft:
+        required.add(_STAGED_MANIFEST.as_posix())
+    files, directories = _bounded_tree_members(root)
+    _require(
+        files == required
+        and directories
+        <= _parent_directories(required | {_STAGED_MANIFEST.as_posix()}),
+        "P05A sealed archive has unexpected or missing members",
+    )
+    for path in (_LEDGER, _JOURNAL):
+        _require_single_link(root / path)
+    retained = sum(
+        (root / path).stat().st_size
+        for path in required
+        if path != _STAGED_MANIFEST.as_posix()
+    )
+    temporary = (root / _STAGED_MANIFEST).stat().st_size if draft else 0
+    return retained, temporary
+
+
 def _verify_terminal_files(
     root: Path,
     manifest_inode: list[int] | None,
@@ -742,8 +785,25 @@ def _verify_terminal_files(
         and sha256_file(manifest, max_bytes=MAX_PRODUCTION_METADATA_BYTES) == digest,
         "P05A linked manifest differs from its supervisor authorization",
     )
+    _terminal_inventory(
+        root, {record["path"] for record in publications}, linked=True, draft=False
+    )
+    sealed = _duplicate_safe_json(manifest)
+    for path, field in (
+        (_LEDGER, "resume_sha256"),
+        (_JOURNAL, "attempt_journal_sha256"),
+    ):
+        _require(
+            sha256_file(root / path, max_bytes=MAX_PRODUCTION_METADATA_BYTES)
+            == sealed[field],
+            "P05A terminal ledger or journal differs from its linked manifest",
+        )
     for record in publications:
         _verify_original_file(root, record)
+    _require(
+        sha256_file(manifest, max_bytes=MAX_PRODUCTION_METADATA_BYTES) == digest,
+        "P05A terminal manifest changed during validation",
+    )
 
 
 def _verify_shard_events(
@@ -930,21 +990,114 @@ class RecoveryWriter:
             "P05A writer root was replaced",
         )
 
-    def _budget_growth(self, *, retained: int = 0, temporary: int = 0) -> None:
+    def _storage(self) -> tuple[int, int]:
         self._assert_locked_root()
         files, _ = _bounded_tree_members(self._root)
+        retained = temporary = 0
         for path in files:
             size = (self._root / path).lstat().st_size
             if Path(path).parts[0] == ".v4_pending":
                 temporary += size
             else:
                 retained += size
+        return retained, temporary
+
+    def _check_storage(self, retained: int, temporary: int) -> None:
         _require(
             retained <= self._limits.retained_bytes
             and temporary <= self._limits.temporary_bytes
             and retained + temporary <= self._limits.combined_bytes,
             "P05A archive storage budget exhausted",
         )
+
+    def _budget_growth(self, *, retained: int = 0, temporary: int = 0) -> None:
+        live_retained, live_temporary = self._storage()
+        self._check_storage(live_retained + retained, live_temporary + temporary)
+
+    def _publication_budget(
+        self, pending: dict[str, str], record: dict[str, Any], request: AttemptRequest
+    ) -> None:
+        """Check live filesystem names across the entire publication and seal tail."""
+        retained, temporary = self._storage()
+        old = (self._root / _LEDGER).stat().st_size
+        fixed = retained - old
+        journal = (self._root / _JOURNAL).stat().st_size
+        size = record["size_bytes"]
+        payload = deepcopy(self._payload)
+        state = payload["p05a"]
+
+        def checkpoint(
+            retained_add: int, temporary_add: int, event_bytes: int = 0
+        ) -> None:
+            nonlocal old, fixed, journal
+            new = len(_bytes(payload))
+            fixed += event_bytes
+            journal += event_bytes
+            _require(
+                max(new, journal) <= MAX_PRODUCTION_METADATA_BYTES,
+                "P05A publication metadata exceeds its cap",
+            )
+            self._check_storage(
+                fixed + retained_add + old, temporary + temporary_add + new
+            )
+            self._check_storage(fixed + retained_add + new, temporary + temporary_add)
+            old = new
+
+        payload["pending_shard"] = pending
+        state["shard_attempts"][record["shard_id"]] = request.attempt_id
+        checkpoint(0, 0)
+        state["pending_inode"] = record["inode"]
+        checkpoint(0, 0)
+        event = _journal_record("publication", record)
+        state["shard_events"].append(event)
+        state["pending_sha256"] = record["sha256"]
+        checkpoint(0, size, len(_bytes(event)))
+        self._check_storage(fixed + old + size, temporary + size)
+        state["pending_published"] = True
+        _finish_pending(payload)
+        checkpoint(size, 0)
+
+        # Allow the charge to be checkpointed even when the worker was interrupted.
+        settlement = _settlement_request(request, state)
+        receipt = asdict(
+            MeterReceipt(
+                request.attempt_id,
+                request.binding_sha256,
+                "interrupted",
+                request.cpu_cap_microseconds,
+                self._limits.retained_bytes,
+                self._limits.temporary_bytes,
+                self._limits.combined_bytes,
+                self._limits.rss_bytes,
+                "0" * 64,
+                _staged_revalidations(state, request.attempt_id),
+                settlement.custody_event_count,
+                settlement.custody_sha256,
+            )
+        )
+        state["attempts"][-1]["receipt"] = receipt
+        state["spent_cpu_microseconds"] = self._limits.cpu_microseconds
+        for name in _PEAK_FIELDS:
+            state["peak_metered"][name] = receipt[name]
+        checkpoint(size, 0, len(_bytes(_journal_record("settle", receipt))))
+        state["seal_requested"] = True
+        terminal = {"status": "completed", "reason": "x" * (_MAX_SEAL_REASON_BYTES - 3)}
+        state["terminal"] = terminal
+        checkpoint(size, 0, len(_bytes(_journal_record("seal", terminal))))
+        completed = {row["shard_id"] for row in payload["completed_shards"]}
+        missing = tuple(
+            row["shard_id"]
+            for row in payload["expected_shards"]
+            if row["shard_id"] not in completed
+        )
+        manifest = len(
+            _bytes(_final_payload(payload, terminal, "0" * 64, "0" * 64, missing))
+        )
+        _require(
+            manifest <= MAX_PRODUCTION_METADATA_BYTES, "P05A manifest is too large"
+        )
+        # Account for the staged and linked manifest names at the same time.
+        self._check_storage(fixed + old + size + manifest, temporary + manifest)
 
     def _checkpoint(self, *, fresh: bool = False) -> None:
         data = _bytes(self._payload)
@@ -1038,14 +1191,22 @@ class RecoveryWriter:
         )
         ordinal = journal.reservations + 1
         attempt_id = f"attempt_{ordinal:04d}"
+        root_info = os.fstat(self._fd)
+        archive_root_inode = (root_info.st_dev, root_info.st_ino)
         request = AttemptRequest(
             attempt_id,
             _request_binding(
-                self._run_binding, attempt_id, cpu_cap_microseconds, phase, kind
+                self._run_binding,
+                attempt_id,
+                cpu_cap_microseconds,
+                phase,
+                kind,
+                archive_root_inode,
             ),
             cpu_cap_microseconds,
             phase,
             kind,
+            archive_root_inode,
         )
         bucket = _phase_bucket(request)
         _require(
@@ -1157,12 +1318,23 @@ class RecoveryWriter:
         _require(not path.exists() and not temp.exists(), "P05A shard path is occupied")
         # The immutable caller bytes are authoritative, including on recovery.
         digest = hashlib.sha256(data).hexdigest()
-        self._budget_growth(retained=len(data), temporary=len(data))
-        self._payload["pending_shard"] = {
+        pending = {
             "shard_id": shard_id,
             "path": paths[shard_id],
             "temp_path": _STAGED_SHARD.as_posix(),
         }
+        record = {
+            "attempt_id": request.attempt_id,
+            "binding_sha256": self._run_binding,
+            "phase": request.phase,
+            "shard_id": shard_id,
+            "path": paths[shard_id],
+            "sha256": digest,
+            "inode": [2**64 - 1, 2**64 - 1],
+            "size_bytes": len(data),
+        }
+        self._publication_budget(pending, record, request)
+        self._payload["pending_shard"] = pending
         self._state["shard_attempts"][shard_id] = active["request"]["attempt_id"]
         self._checkpoint()
         # Commit the staged inode before making any partial scientific write.
@@ -1183,16 +1355,7 @@ class RecoveryWriter:
             os.close(fd)
             raise
         _write_shard_payload(fd, data)
-        record = {
-            "attempt_id": request.attempt_id,
-            "binding_sha256": self._run_binding,
-            "phase": request.phase,
-            "shard_id": shard_id,
-            "path": paths[shard_id],
-            "sha256": digest,
-            "inode": self._state["pending_inode"],
-            "size_bytes": len(data),
-        }
+        record["inode"] = self._state["pending_inode"]
         self._assert_locked_root()
         _verify_original_file(self._root, record, location="staged")
         _append_supervisor(
@@ -1270,7 +1433,11 @@ class RecoveryWriter:
         """Publish an immutable terminal marker; a seal can never be reopened."""
         self._assert_locked_root()
         _require(
-            status in {"completed", "censored"} and bool(reason), "invalid P05A seal"
+            status in {"completed", "censored"}
+            and type(reason) is str
+            and bool(reason)
+            and len(_bytes(reason)) <= _MAX_SEAL_REASON_BYTES,
+            "invalid P05A seal",
         )
         _require(self._active() is None, "P05A cannot seal without verified spending")
         _require(
@@ -1317,6 +1484,24 @@ class RecoveryWriter:
         _require(
             not path.exists() and not path.is_symlink(), "P05A package is finalized"
         )
+        publications = tuple(_publications(self._state).values())
+        _terminal_inventory(
+            self._root,
+            {record["path"] for record in publications},
+            linked=False,
+            draft=draft.exists(),
+        )
+        _require(
+            sha256_file(self._root / _LEDGER, max_bytes=MAX_PRODUCTION_METADATA_BYTES)
+            == hashlib.sha256(_bytes(self._payload)).hexdigest(),
+            "P05A terminal ledger differs from its checkpoint",
+        )
+        if draft.exists():
+            _require(
+                candidate is not None, "P05A sealed archive contains a foreign draft"
+            )
+            assert candidate is not None
+            _check_manifest_draft(self._root, candidate, checkpoint.inode)
         if not self._state["seal_requested"]:
             self._append("seal", terminal)
             self._state["seal_requested"] = True
@@ -1367,7 +1552,7 @@ class RecoveryWriter:
             self._root,
             manifest_inode,
             hashlib.sha256(data).hexdigest(),
-            tuple(_publications(self._state).values()),
+            publications,
         )
         _append_supervisor(
             self._supervisor,
@@ -1383,13 +1568,23 @@ def _final_payload(
     ledger_sha256: str,
     attempt_journal_sha256: str,
     missing: tuple[str, ...],
+    *,
+    schema: str | None = None,
 ) -> dict[str, Any]:
-    return dict(payload) | {
-        "schema_version": (
-            _RECEIPT_SCHEMA
-            if payload["p05a"].get("custody_protocol") == _CUSTODY_PROTOCOL
-            else _LEGACY_RECEIPT_SCHEMA
-        ),
+    version = schema or (
+        _RECEIPT_SCHEMA
+        if payload["p05a"].get("custody_protocol") == _CUSTODY_PROTOCOL
+        else _LEGACY_RECEIPT_SCHEMA
+    )
+    # The v4 archive already authenticates the complete resume ledger by
+    # hash. Keep the ledger itself as the one copy of its accounting.
+    records = (
+        {key: value for key, value in payload.items() if key != "p05a"}
+        if version == _RECEIPT_SCHEMA
+        else dict(payload)
+    )
+    return records | {
+        "schema_version": version,
         "package_status": terminal["status"],
         "status": terminal["status"],
         "reason": terminal["reason"],
@@ -1572,7 +1767,8 @@ def _check_accounting(
                 "cpu_cap_microseconds",
                 "phase",
                 "kind",
-            },
+            }
+            | ({"archive_root_inode"} & entry["request"].keys()),
             "P05A attempt ledger field mismatch",
         )
         request = AttemptRequest(**entry["request"])
@@ -1590,6 +1786,7 @@ def _check_accounting(
                 request.cpu_cap_microseconds,
                 request.phase,
                 request.kind,
+                request.archive_root_inode,
             ),
             "P05A prior attempt identity or CPU reservation is invalid",
         )
@@ -2178,7 +2375,8 @@ def _verify_seal(
     final = _duplicate_safe_json(manifest)
     _require(
         isinstance(final, dict)
-        and final.get("schema_version") in {_RECEIPT_SCHEMA, _LEGACY_RECEIPT_SCHEMA},
+        and final.get("schema_version")
+        in {_RECEIPT_SCHEMA, _FULL_RECEIPT_SCHEMA, _LEGACY_RECEIPT_SCHEMA},
         "P05A sealed receipt version is invalid",
     )
     legacy_readback = final["schema_version"] == _LEGACY_RECEIPT_SCHEMA
@@ -2206,7 +2404,14 @@ def _verify_seal(
     _require(
         _bytes(final)
         == _bytes(
-            _final_payload(current, terminal, ledger_digest, journal_digest, missing)
+            _final_payload(
+                current,
+                terminal,
+                ledger_digest,
+                journal_digest,
+                missing,
+                schema=final["schema_version"],
+            )
         ),
         "P05A manifest differs from its verified ledger and shard roster",
     )
@@ -2229,17 +2434,10 @@ def _verify_seal(
         and current["p05a"]["pending_inode"] is None,
         "P05A sealed ledger still has a pending shard transaction",
     )
-    files, directories = _bounded_tree_members(root)
-    required = {
-        _LEDGER.as_posix(),
-        _MANIFEST.as_posix(),
-        _JOURNAL.as_posix(),
-        *(row.relative_path for row in rows),
-    }
     manifest_digest = sha256_file(manifest, max_bytes=MAX_PRODUCTION_METADATA_BYTES)
     intent = SupervisorEvent("seal", _bytes({"manifest_sha256": manifest_digest}))
     checkpoint = _check_seal_history(supervisor, supervisor_key, current, intent)
-    interrupted_link = _STAGED_MANIFEST.as_posix() in files
+    interrupted_link = (root / _STAGED_MANIFEST).exists()
     if locked_cleanup_fd is None:
         _require(
             not interrupted_link,
@@ -2266,21 +2464,11 @@ def _verify_seal(
                 _inode(duplicate) == checkpoint.inode and manifest.stat().st_nlink == 2,
                 "P05A interrupted package contains a foreign finalization draft",
             )
-            required.add(_STAGED_MANIFEST.as_posix())
         else:
             _require_single_link(manifest)
-    _require(
-        files == required
-        and directories
-        <= _parent_directories(set(expected.values()) | {_STAGED_MANIFEST.as_posix()}),
-        "P05A sealed archive has unexpected or missing members",
+    retained, temporary = _terminal_inventory(
+        root, {row.relative_path for row in rows}, linked=True, draft=interrupted_link
     )
-    retained = sum(
-        (root / member).stat().st_size
-        for member in required
-        if member != _STAGED_MANIFEST.as_posix()
-    )
-    temporary = (root / _STAGED_MANIFEST).stat().st_size if interrupted_link else 0
     _require(
         retained <= config.retained_bytes
         and temporary <= config.temporary_bytes

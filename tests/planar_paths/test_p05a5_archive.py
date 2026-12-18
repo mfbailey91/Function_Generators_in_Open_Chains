@@ -67,7 +67,8 @@ def test_unreadable_terminal_state_never_finalizes(
         meter = AttemptMeter(store, request, root)
         writer.publish("first", b"first")
         writer.publish("second", b"second")
-        assert writer.settle_attempt() == meter.finish()
+        receipt = meter.finish()
+        assert writer.settle_attempt() == receipt
         key = archive._supervisor_key(json.loads((root / "resume.json").read_bytes()))
         if member == "folder":
             (root / "unexpected").mkdir()

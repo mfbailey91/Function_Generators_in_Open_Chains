@@ -457,6 +457,11 @@ def _verify_costs(
     return results[0], results[1]
 
 
+def _topology_components(nodes: int, edges: int) -> int:
+    """Charge the two graph filters, CSR/BFS and the surviving hop vectors."""
+    return 322 * nodes + 254 * edges + 512
+
+
 def _working_components(
     n: int,
     e: int,
@@ -503,8 +508,37 @@ class TimingVerifier:
             tuple[str, str, str, int, float, LossModel], TimingProof
         ] = OrderedDict()
 
-    @staticmethod
-    def topology(graph: ExpectedGraph, key: AttemptKey, horizon: int) -> TimingTopology:
+    def _start_topology(
+        self, graph: ExpectedGraph, started: float
+    ) -> tuple[_Work, TimingProof | None]:
+        work = _Work(self._limits)
+        work.topology_nodes = len(graph.arrays["q"])
+        work.topology_edges = len(graph.arrays["directed_edges"])
+        if (
+            _topology_components(work.topology_nodes, work.topology_edges)
+            <= self._limits.max_working_bytes
+        ):
+            return work, None
+        work.setup_cpu_seconds = time.process_time() - started
+        return work, TimingProof(
+            None,
+            0,
+            None,
+            None,
+            None,
+            False,
+            "working_memory_limit",
+            work.counters(started),
+        )
+
+    def topology(
+        self, graph: ExpectedGraph, key: AttemptKey, horizon: int
+    ) -> TimingTopology:
+        _, stopped = self._start_topology(graph, time.process_time())
+        if stopped is not None:
+            if self._on_proof is not None:
+                self._on_proof(graph, key, horizon, stopped)
+            raise TimingVerificationIncomplete(stopped, key, self.phase, None)
         return _graph_topology(graph, key, horizon)[0]
 
     def prove(
@@ -564,9 +598,9 @@ class TimingVerifier:
         model: LossModel,
     ) -> TimingProof:
         started = time.process_time()
-        work = _Work(self._limits)
-        work.topology_nodes = len(graph.arrays["q"])
-        work.topology_edges = len(graph.arrays["directed_edges"])
+        work, stopped = self._start_topology(graph, started)
+        if stopped is not None:
+            return stopped
         topology, edges, holds, bounds = _graph_topology(graph, key, horizon)
         work.setup_cpu_seconds = time.process_time() - started
         shortest, eligible, structural = (

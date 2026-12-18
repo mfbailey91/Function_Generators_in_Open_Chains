@@ -123,6 +123,12 @@ def _attempt(state: _State, request: AttemptRequest) -> tuple[_State, _State]:
     expected = {
         field: getattr(request, field) for field in AttemptRequest.__dataclass_fields__
     }
+    if (
+        expected["archive_root_inode"] is None
+        and "archive_root_inode" not in entry["request"]
+    ):
+        # Historical settled receipts use the original request schema.
+        del expected["archive_root_inode"]
     _check(_bytes(expected) == _bytes(entry["request"]))
     return entry, state["slots"][entry["slot"]]
 
@@ -157,6 +163,7 @@ def _append(
             and req.cpu_cap_microseconds > 0
             and req.phase in ("generation", "independent_replay")
             and req.kind in ("initial", "retry")
+            and req.archive_root_inode is not None
         )
         _check(
             req.binding_sha256
@@ -166,6 +173,7 @@ def _append(
                 req.cpu_cap_microseconds,
                 req.phase,
                 req.kind,
+                req.archive_root_inode,
             )
         )
         _check(req.binding_sha256 not in state["attempts"])
@@ -194,6 +202,12 @@ def _append(
             _check(
                 attempt["result"] is not None
                 and _bytes(attempt["result"]["receipt"]) == event.record
+                and row["retained_bytes"]
+                >= sum(
+                    published["record"]["size_bytes"]
+                    for published in history
+                    if published["kind"] == "publication"
+                )
             )
             slot["active"] = None
         else:
@@ -371,6 +385,29 @@ def _children_cpu() -> float:
     return _cpu(resource.getrusage(resource.RUSAGE_CHILDREN))
 
 
+def _output(stream: BinaryIO | int | None, inherited: int) -> BinaryIO | int:
+    if stream is not None:
+        return stream
+    try:
+        if stat.S_ISREG(os.fstat(inherited).st_mode):
+            return inherited
+    except OSError:
+        pass
+    return subprocess.DEVNULL
+
+
+def _capture_fds(*streams: BinaryIO | int) -> tuple[int, ...]:
+    captures = {}
+    for stream in streams:
+        fd = stream if isinstance(stream, int) else stream.fileno()
+        if fd < 0:
+            continue
+        info = os.fstat(fd)
+        _check(stat.S_ISREG(info.st_mode))
+        captures[(info.st_dev, info.st_ino)] = fd
+    return tuple(captures.values())
+
+
 class AttemptMeter:
     """Single-use trusted observer started only on a new durable reservation.
 
@@ -407,7 +444,13 @@ class AttemptMeter:
                 _bytes(ledger["p05a"]["attempts"][-1]["request"])
                 == _bytes(asdict(request))
             )
-            self._root_stat = self._root.stat()
+            self._root_stat = self._root.lstat()
+            _check(
+                stat.S_ISDIR(self._root_stat.st_mode)
+                and request.archive_root_inode is not None
+                and _bytes(request.archive_root_inode)
+                == _bytes([self._root_stat.st_dev, self._root_stat.st_ino])
+            )
         except (
             MissionRegistryError,
             OSError,
@@ -446,8 +489,15 @@ class AttemptMeter:
             _check(isinstance(event, Mapping))
             self._events.append(json.loads(_bytes(dict(event))))
 
+    def _assert_root(self) -> None:
+        try:
+            current = self._root.lstat()
+        except OSError as exc:
+            raise MeterUnavailable("P05A metered archive is unavailable") from exc
+        _check(os.path.samestat(self._root_stat, current))
+
     def _sample(self, child: int | None = None, streams: tuple[int, ...] = ()) -> None:
-        _check(os.path.samestat(self._root_stat, self._root.lstat()))
+        self._assert_root()
         usage = _archive_usage(self._root, concurrent=child is not None)
         # Captures can coexist with subsequently published bytes. Charge each
         # launch's high water through settlement, even after a stream closes.
@@ -506,7 +556,7 @@ class AttemptMeter:
         stderr: BinaryIO | int | None = None,
         wall_seconds: float | None = None,
     ) -> int:
-        """Launch and reap a dedicated worker. Output must not use blocking pipes."""
+        """Launch and reap a worker with temporary capture or discarded output."""
         with self._claim():
             return self._run(
                 argv,
@@ -527,7 +577,7 @@ class AttemptMeter:
         stderr: BinaryIO | int | None = None,
         wall_seconds: float | None = None,
     ) -> int:
-        """Launch and reap a dedicated worker. Output must not use blocking pipes."""
+        """Launch and reap a worker with temporary capture or discarded output."""
         self._active()
         _check(not self._running and self._status == "completed")
         if (
@@ -539,13 +589,8 @@ class AttemptMeter:
             or stdout == subprocess.STDOUT
         ):
             raise ValueError("Use a temporary file for metered worker output")
-        streams = tuple(
-            {
-                obj.fileno()
-                for obj in (stdout, stderr)
-                if obj is not None and not isinstance(obj, int)
-            }
-        )
+        child_stdout, child_stderr = _output(stdout, 1), _output(stderr, 2)
+        streams = _capture_fds(child_stdout, child_stderr)
         limit = self._req.cpu_cap_microseconds
         if wall_seconds is None:
             wall_seconds = 2 * limit / 1_000_000 + 10
@@ -564,6 +609,8 @@ class AttemptMeter:
         _check(sum(self._cpu_parts()) < soft)
         self._previous_captures += self._current_capture
         self._current_capture = 0
+        self._sample(streams=streams)
+        _check(self._stop_reason() is None)
         self._running = True
         try:
             environment = dict(os.environ if env is None else env)
@@ -580,8 +627,8 @@ class AttemptMeter:
                 cwd=cwd,
                 env=environment,
                 stdin=subprocess.DEVNULL,
-                stdout=stdout,
-                stderr=stderr,
+                stdout=child_stdout,
+                stderr=child_stderr,
                 start_new_session=True,
             )
             reason = None
@@ -589,6 +636,7 @@ class AttemptMeter:
                 while True:
                     waited, status, usage = os.wait4(proc.pid, os.WNOHANG)
                     if waited:
+                        reaped_ns = time.monotonic_ns() - start
                         break
                     self._sample(proc.pid, streams)
                     elapsed = time.monotonic_ns() - start
@@ -614,13 +662,15 @@ class AttemptMeter:
             self._worker_rss = max(self._worker_rss, peak)
             self._sample(streams=streams)
             reason = reason or self._stop_reason()
+            if reason is None and reaped_ns > wall_seconds * 1e9:
+                reason = "wall"
             self._children.append(
                 {
                     "exit": code,
                     "stop": reason,
                     "rss_bytes": peak,
                     "cpu_microseconds": math.ceil(_cpu(usage) * 1e6),
-                    "wall_ns": time.monotonic_ns() - start,
+                    "wall_ns": reaped_ns,
                 }
             )
             if reason is not None:
@@ -704,5 +754,6 @@ class AttemptMeter:
                 len(custody),
                 _digest(custody),
             )
+            self._assert_root()
             entry["result"] = {"receipt": asdict(receipt), "measurements": measurements}
         return receipt

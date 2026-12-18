@@ -11,6 +11,7 @@ import math
 import resource
 import subprocess
 import time
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from pathlib import Path
@@ -45,6 +46,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_operands import (
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
     P05A_PROTOCOL_SHA256,
+    load_p05a_protocol,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_recovery import MeterReceipt
 from inequality_mechanisms.experiments.planar_paths.p05a_timing_proof import (
@@ -55,6 +57,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_timing_proof import (
 from inequality_mechanisms.experiments.planar_paths.p05a_work import TimingWorkContract
 from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
 from inequality_mechanisms.experiments.planar_paths.study_run import Emit
+from inequality_mechanisms.search.timed_paths import timed_work_cardinality
 
 _SCHEMA = "planar.paths.p05a.single_task.v1"
 _REHEARSAL = "p05a_rehearsal_v1"
@@ -116,6 +119,21 @@ def _execution(protocol: PlanarProtocol) -> str:
     )
 
 
+def _approved_rehearsal(repo: Path, supplied: PlanarProtocol) -> PlanarProtocol:
+    approved = load_p05a_protocol(repo)
+    approved.config["numerics"].update(
+        grid_ladder=[5, 9, 17],
+        edge_samples_ladder=[2, 4, 8],
+        timed_ticks_ladder=[8, 16, 32],
+        calibration_reference={"grid_n": 5, "edge_samples": 4, "timed_ticks": 16},
+    )
+    if canonical_bytes(asdict(supplied)) != canonical_bytes(asdict(approved)):
+        raise ValueError(
+            "P05A rehearsal inputs differ from the frozen physical protocol"
+        )
+    return approved
+
+
 def rehearsal_contract(
     repo: Path,
     protocol: PlanarProtocol,
@@ -124,9 +142,7 @@ def rehearsal_contract(
     source_revision: str | None = None,
 ) -> TimingWorkContract:
     """Only the reduced, non-registrable 175/175 control can use these caps."""
-    n = protocol.config["numerics"]["calibration_reference"]
-    if (n["grid_n"], n["edge_samples"], n["timed_ticks"]) != _SMALL:
-        raise ValueError("P05A rehearsal needs the reduced 5/4/16 shape")
+    protocol = _approved_rehearsal(repo, protocol)
     if source_revision is None:
         source_revision = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=repo, text=True
@@ -159,11 +175,12 @@ def rehearsal_contract(
 
 def _scope(
     repo: Path, protocol: PlanarProtocol, w: TimingWorkContract
-) -> VerifiedGraphDimensions:
+) -> tuple[PlanarProtocol, VerifiedGraphDimensions, int]:
     if protocol.digest != P05A_PROTOCOL_SHA256 or w.task != _TASK:
         raise ValueError("P05A diagnostic protocol or task mismatch")
-    w.check_model(nominal_loss_model(protocol.config))
     if w.run_id == _REHEARSAL:
+        protocol = _approved_rehearsal(repo, protocol)
+        w.check_model(nominal_loss_model(protocol.config))
         if w.shape != _SMALL or w.execution_sha256 != _execution(protocol):
             raise ValueError("P05A rehearsal shape or execution mismatch")
         head = subprocess.check_output(
@@ -171,11 +188,19 @@ def _scope(
         ).strip()
         if w.source_revision != head:
             raise ValueError("P05A rehearsal source revision mismatch")
-        # Independent frozen attachment for the reduced application control.
-        return VerifiedGraphDimensions(
-            "9bf123fb7a7a4e954aa1d78c05729f69b25aca80c565ce601c10af33c407c8a1",
-            123,
-            792,
+        graph = ExpectedGraphCache(repo, protocol)(
+            AttemptKey(*_TASK, "fourbar", "historical_b", "timed_loss"),
+            RefinementSetting(*_SMALL),
+        )
+        digest = graph.identity["sha256"]
+        if digest != w.graph_sha256:
+            raise ValueError("P05A rehearsal graph differs from the frozen attachment")
+        return (
+            protocol,
+            VerifiedGraphDimensions(
+                digest, len(graph.arrays["q"]), len(graph.arrays["directed_edges"])
+            ),
+            int(graph.arrays["b_edges"].sum()),
         )
     if _PROPOSED.get(w.run_id) != w.shape:
         raise ValueError("P05A unknown diagnostic shape")
@@ -276,7 +301,19 @@ def run_diagnostic(
     repo: Path, protocol: PlanarProtocol, contract: TimingWorkContract, *, emit: Emit
 ) -> dict[str, bytes]:
     """Build and verify two stable science shards under one task allowance."""
-    dimensions = _scope(repo, protocol, contract)
+    protocol, dimensions, _ = _scope(repo, protocol, contract)
+    return _run_task(repo, protocol, contract, dimensions, emit=emit)
+
+
+def _run_task(
+    repo: Path,
+    protocol: PlanarProtocol,
+    contract: TimingWorkContract,
+    dimensions: VerifiedGraphDimensions,
+    *,
+    emit: Emit,
+) -> dict[str, bytes]:
+    """Run the shared numerical kernel after the caller has authorized its scope."""
     report = _tagged(contract, emit)
     grid, samples, ticks = contract.shape
     obs = run_calibration_probe(
@@ -313,10 +350,170 @@ def _count(record: Mapping[str, Any], field: str) -> int:
     return int(value)
 
 
+_STRUCTURAL = ("structurally_disconnected", "structural_tick_shortage")
+_SLOT_PHASES = {
+    "timing_topology",
+    "timing_label_allocation",
+    "timing_pass_completed",
+    "timing_pass_censored",
+    "timing_duration_work_exhausted",
+    "timing_reconstruction",
+    "timing_terminal",
+    "timing_witness_replay",
+}
+_PRODUCER_COUNTERS = (
+    "edge_scans_cumulative",
+    "duration_scans_cumulative",
+    "duration_cache_evictions_cumulative",
+    "hold_relaxations_cumulative",
+    "duration_cells_visited_cumulative",
+    "duration_cells_requested_cumulative",
+    "duration_cells_evaluated_cumulative",
+    "duration_cells_inflight",
+    "duration_cache_hits_cumulative",
+    "duration_cells_denied_cumulative",
+    "cache_peak_bytes",
+    "attempted_relaxations_cumulative",
+    "relaxations_denied_cumulative",
+    "traceback_moves_compared_cumulative",
+    "traceback_waits_compared_cumulative",
+)
+
+
+def _producer_counters(details: Mapping[str, Any], mode: str) -> dict[str, int]:
+    work = {key: _count(details, key) for key in _PRODUCER_COUNTERS}
+    relaxations = work["attempted_relaxations_cumulative"]
+    holds = work["hold_relaxations_cumulative"]
+    requested = work["duration_cells_requested_cumulative"]
+    if (
+        holds > relaxations
+        or (mode == "no_waits" and holds)
+        or requested != work["duration_cells_visited_cumulative"]
+        or requested
+        != work["duration_cells_evaluated_cumulative"]
+        + work["duration_cache_hits_cumulative"]
+        or requested < relaxations - holds + work["traceback_moves_compared_cumulative"]
+        or work["duration_cells_inflight"]
+        or work["duration_cells_denied_cumulative"]
+        or work["relaxations_denied_cumulative"]
+    ):
+        raise ValueError("P05A diagnostic producer work has inconsistent counters")
+    return work
+
+
+def _check_producer_slot(
+    row: Mapping[str, Any],
+    stream: Sequence[Mapping[str, Any]],
+    *,
+    nodes: int,
+    edges: int,
+) -> None:
+    reach = row["reachability"]
+    structural = reach["reason"] in _STRUCTURAL
+    phases = [event.get("phase") for event in stream]
+    expected = ["timing_topology"]
+    if not structural:
+        expected.extend(
+            [
+                "timing_label_allocation",
+                "timing_pass_completed",
+                "timing_reconstruction",
+            ]
+        )
+        if phases[4:5] == ["timing_pass_completed"]:
+            expected.append("timing_pass_completed")
+    expected.extend(["timing_terminal", "timing_witness_replay"])
+    if phases != expected:
+        raise ValueError("P05A missing or unordered diagnostic producer pass receipts")
+    topology = stream[0]["details"]
+    if canonical_bytes(row["declared_one_pass_work"]) != canonical_bytes(
+        asdict(
+            timed_work_cardinality(
+                nodes, edges, row["ticks"], allow_wait=row["policy"] == "with_waits"
+            )
+        )
+    ):
+        raise ValueError("P05A declared producer work differs from the verified graph")
+    for field, measured in (
+        ("node_count", nodes),
+        ("directed_edges", edges),
+        ("horizon_ticks", row["ticks"]),
+        ("structurally_eligible_edges", reach["structurally_eligible_edges"]),
+    ):
+        if _count(topology, field) != measured:
+            raise ValueError("P05A producer topology differs from verified science")
+    hops = topology["minimum_hops"]
+    if (
+        (hops is not None and type(hops) is not int)
+        or hops != reach["optimistic_minimum_hops"]
+        or topology["structural_tick_shortage"]
+        is not (reach["reason"] == "structural_tick_shortage")
+    ):
+        raise ValueError("P05A producer topology differs from verified science")
+
+    terminal = stream[-2]["details"]
+    if structural:
+        if (
+            any(_producer_counters(terminal, row["policy"]).values())
+            or terminal["phase"] != "preflight"
+            or terminal["reason"] != reach["reason"]
+        ):
+            raise ValueError("P05A structural stop reports search work")
+    else:
+        allocation = stream[1]["details"]
+        if (
+            canonical_bytes(allocation["label_shape"])
+            != canonical_bytes([row["ticks"] + 1, topology["node_count"]])
+            or _count(allocation, "passes_live") != 1
+        ):
+            raise ValueError("P05A producer label allocation differs")
+        certified, reconstruction = stream[2]["details"], stream[3]["details"]
+        last = stream[-3]["details"]
+        if (
+            certified["phase"] != "certified"
+            or (len(stream) == 7 and last["phase"] != "optimistic")
+            or ((row["status"] == "unresolved") and len(stream) != 7)
+            or terminal["phase"]
+            != ("optimistic" if len(stream) == 7 else "reconstruction")
+            or terminal["reason"] != "completed_search"
+        ):
+            raise ValueError("P05A producer pass disposition differs")
+        counters = [
+            _producer_counters(event["details"], row["policy"])
+            for event in stream[2:-1]
+        ]
+        if (
+            counters[-1] != counters[-2]
+            or counters[0]["attempted_relaxations_cumulative"]
+            != counters[1]["attempted_relaxations_cumulative"]
+            or counters[0]["hold_relaxations_cumulative"]
+            != counters[1]["hold_relaxations_cumulative"]
+            or any(
+                a[key] > b[key]
+                for a, b in zip(counters, counters[1:])
+                for key in _PRODUCER_COUNTERS
+            )
+            or _count(reconstruction, "steps") != len(row["steps"])
+        ):
+            raise ValueError("P05A producer terminal counters differ from pass work")
+    replay = stream[-1]
+    waits = sum(step["edge_index"] is None for step in row["steps"])
+    moves = len(row["steps"]) - waits
+    if replay["completed"] is not True or any(
+        _count(replay, f"{kind}_cells_{field}") != count
+        for kind, count in (("move", moves), ("wait", waits))
+        for field in ("attempted", "evaluated")
+    ):
+        raise ValueError("P05A producer witness replay work differs")
+
+
 def _check_events(
     w: TimingWorkContract,
     timed: list[dict[str, Any]],
     events: Sequence[Mapping[str, Any]],
+    *,
+    dimensions: VerifiedGraphDimensions,
+    historical_edges: int,
 ) -> None:
     """Reconcile authenticated attempt events, including each independent proof."""
     remaining = {(r["arm_id"], r["domain"], r["policy"]): r for r in timed}
@@ -326,6 +523,7 @@ def _check_events(
         if r["reachability"]["reason"]
         not in ("structurally_disconnected", "structural_tick_shortage")
     }
+    streams: dict[tuple[str, str, str], list[Mapping[str, Any]]] = defaultdict(list)
     digest = w.digest
     for e in events:
         if e.get("contract_sha256") != digest or e.get("diagnostic_phase") != w.phase:
@@ -347,6 +545,9 @@ def _check_events(
             ):
                 raise ValueError("P05A incomplete or mismatched proof receipt")
             required.remove(slot)
+        if e.get("event") == "streaming_loss_phase" and e.get("phase") in _SLOT_PHASES:
+            key_slot = e["arm_id"], e["domain"], e["policy"]
+            streams[key_slot].append(e)
         if (
             e.get("event") == "streaming_loss_phase"
             and e.get("phase") == "timing_terminal"
@@ -367,7 +568,18 @@ def _check_events(
                 or _count(details, "relaxations_denied_cumulative") != 0
             ):
                 raise ValueError("P05A diagnostic differs from producer work receipt")
-    if remaining or required:
+    for row in timed:
+        _check_producer_slot(
+            row,
+            streams.pop((row["arm_id"], row["domain"], row["policy"]), ()),
+            nodes=dimensions.nodes,
+            edges=(
+                historical_edges
+                if row["domain"] == "historical_b"
+                else dimensions.directed_edges
+            ),
+        )
+    if remaining or required or streams:
         raise ValueError("P05A missing producer or proof receipts")
 
 
@@ -385,7 +597,31 @@ def verify_diagnostic(
     Supply authenticated shards and the supervisor's events for their publishing
     attempt. Use a distinct verifier and cache for every replay or retry.
     """
-    _scope(repo, protocol, contract)
+    protocol, dimensions, historical_edges = _scope(repo, protocol, contract)
+    return _verify_task(
+        repo,
+        protocol,
+        contract,
+        shards,
+        dimensions,
+        historical_edges,
+        events=events,
+        emit=emit,
+    )
+
+
+def _verify_task(
+    repo: Path,
+    protocol: PlanarProtocol,
+    contract: TimingWorkContract,
+    shards: Mapping[str, bytes],
+    dimensions: VerifiedGraphDimensions,
+    historical_edges: int,
+    *,
+    events: Sequence[Mapping[str, Any]],
+    emit: Emit,
+) -> str:
+    """Verify the shared science bytes after the caller resolves trusted scope."""
     if set(shards) != {f"{contract.phase}/{k}" for k in _FAMILIES}:
         raise ValueError("P05A diagnostic phase roster differs")
     grid, samples, ticks = contract.shape
@@ -426,7 +662,16 @@ def verify_diagnostic(
         emit(event)
 
     _validate(repo, protocol, contract, obs, _tagged(contract, collect))
-    _check_events(contract, obs["timed_results"], events)
+    try:
+        _check_events(
+            contract,
+            obs["timed_results"],
+            events,
+            dimensions=dimensions,
+            historical_edges=historical_edges,
+        )
+    except (KeyError, TypeError) as exc:
+        raise ValueError("P05A malformed diagnostic work receipt") from exc
 
     def stable_proofs(records: Sequence[Mapping[str, Any]]) -> list[bytes]:
         # Independent executions may use different wall/CPU time and RSS.
