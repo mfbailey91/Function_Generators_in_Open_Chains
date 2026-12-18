@@ -9,6 +9,9 @@ from scripts.check_planar_p05a_timing_evidence import _check_proof_keys, _check_
 from inequality_mechanisms.audits.p05a_qualification import PHASES
 from inequality_mechanisms.audits.v4_production_guard import ProductionIdentity
 from inequality_mechanisms.experiments.planar_paths.p05a_diagnostic import _check_roster
+from inequality_mechanisms.experiments.planar_paths.p05a_meter import (
+    readback_measurement_valid,
+)
 from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
     load_p05a_protocol,
 )
@@ -91,19 +94,68 @@ def test_readback_receipt_rejects_truncation_fewer_proofs_and_wrong_seal(tmp_pat
         (),
     )
     digests = dict.fromkeys(PHASES, "f" * 64)
+    config = {
+        "sealed_verification": {"cpu_seconds": 5, "wall_seconds": 6, "max_attempts": 1},
+        "recovery_limits": {
+            "rss_bytes": 30,
+            "temporary_bytes": 20,
+            "combined_bytes": 30,
+        },
+    }
     receipt = {
         "identity": asdict(identity),
         "science_sha256": "f" * 64,
         "manifest_sha256": manifest,
         "measurement": {
             "status": "completed",
+            "manifest_sha256": manifest,
             "verifier_revision": identity.source_revision,
+            "science_sha256": "f" * 64,
             "proof_events_by_phase": dict.fromkeys(PHASES, 12),
+            "cpu_microseconds": 5_000_000,
+            "wall_seconds": 6,
+            "observed_rss_bytes": 30,
+            "sampled_parent_and_worker_rss_bytes": 28,
+            "worker_pid": 42,
+            "input_bytes": 13,
+            "capture_bytes": 7,
         },
     }
-    _check_readback(receipt, package, digests)
+    _check_readback(receipt, package, digests, config)
     fewer = copy.deepcopy(receipt)
     fewer["measurement"]["proof_events_by_phase"]["generation"] = 11
     for invalid in ({}, fewer, receipt | {"manifest_sha256": "0" * 64}):
         with pytest.raises(ValueError, match="reader receipt differs"):
-            _check_readback(invalid, package, digests)
+            _check_readback(invalid, package, digests, config)
+    for field, value in (
+        ("cpu_microseconds", -1),
+        ("cpu_microseconds", 5_000_001),
+        ("wall_seconds", float("inf")),
+        ("wall_seconds", 7),
+        ("observed_rss_bytes", 31),
+        ("sampled_parent_and_worker_rss_bytes", 31),
+        ("worker_pid", 0),
+        ("capture_bytes", 8),
+    ):
+        invalid = copy.deepcopy(receipt)
+        invalid["measurement"][field] = value
+        with pytest.raises(ValueError, match="reader receipt differs"):
+            _check_readback(invalid, package, digests, config)
+    del receipt["measurement"]["wall_seconds"]
+    with pytest.raises(ValueError, match="reader receipt differs"):
+        _check_readback(receipt, package, digests, config)
+
+
+def test_measured_censorship_keeps_actual_spending_above_limit():
+    limits = {"cpu_seconds": 5, "wall_seconds": 6}
+    measured = {
+        "status": "censored",
+        "manifest_sha256": "b" * 64,
+        "verifier_revision": "a" * 40,
+        "cpu_microseconds": 5_000_001,
+        "wall_seconds": 7,
+        "observed_rss_bytes": 30,
+    }
+    assert readback_measurement_valid(measured, limits)
+    assert not readback_measurement_valid(measured | {"status": "completed"}, limits)
+    assert not readback_measurement_valid(measured | {"cpu_microseconds": -1}, limits)

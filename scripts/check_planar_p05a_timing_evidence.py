@@ -31,7 +31,10 @@ from inequality_mechanisms.experiments.planar_paths.p05a_execution import (
     recover_diagnostic_receipt,
     saved_diagnostic_identity,
 )
-from inequality_mechanisms.experiments.planar_paths.p05a_meter import DurableSupervisor
+from inequality_mechanisms.experiments.planar_paths.p05a_meter import (
+    DurableSupervisor,
+    readback_measurement_valid,
+)
 from inequality_mechanisms.experiments.planar_paths.p05a_operands import digest_operands
 from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
     load_p05a_protocol,
@@ -68,18 +71,34 @@ def _check_proof_keys(
 
 
 def _check_readback(
-    receipt: Mapping[str, Any], package: SealedPackage, digests: Mapping[str, str]
+    receipt: Mapping[str, Any],
+    package: SealedPackage,
+    digests: Mapping[str, str],
+    config: Mapping[str, Any],
 ) -> None:
     measurement = receipt.get("measurement")
+    recovery = config["recovery_limits"]
+    staging = min(
+        recovery["temporary_bytes"], recovery["combined_bytes"] - package.retained_bytes
+    )
     if (
         not isinstance(measurement, Mapping)
+        or not readback_measurement_valid(measurement, config["sealed_verification"])
         or set(digests) != set(PHASES)
         or set(digests.values()) != {receipt.get("science_sha256")}
         or receipt.get("identity") != asdict(package.identity)
         or receipt.get("manifest_sha256") != package.manifest_sha256
+        or measurement.get("manifest_sha256") != package.manifest_sha256
+        or measurement.get("science_sha256") != receipt.get("science_sha256")
         or measurement.get("status") != "completed"
         or measurement.get("verifier_revision") != package.identity.source_revision
         or measurement.get("proof_events_by_phase") != dict.fromkeys(PHASES, 12)
+        or max(
+            measurement["observed_rss_bytes"],
+            measurement["sampled_parent_and_worker_rss_bytes"],
+        )
+        > recovery["rss_bytes"]
+        or measurement["input_bytes"] + measurement["capture_bytes"] > staging
     ):
         raise ValueError("P05A reader receipt differs from the sealed timing evidence")
 
@@ -152,6 +171,13 @@ def inspect_timing_evidence(
         }
 
     _, config = load_p05a_diagnostic_admission(repo, run_id, read_only=True)
+    if (
+        readback.get("limits") != config["sealed_verification"]
+        or readback.get("manifest_sha256") != package.manifest_sha256
+    ):
+        raise ValueError(
+            "P05A reader reservation differs from the registered seal or limits"
+        )
     protocol = (
         _reduced_protocol(repo)
         if run_id == P05A_SOFTWARE_QUALIFICATION_ID
@@ -176,7 +202,7 @@ def inspect_timing_evidence(
             raise ValueError("P05A timing shard science differs from its phase receipt")
         observations[phase] = observation
         digests[phase] = science
-    _check_readback(receipts, package, digests)
+    _check_readback(receipts, package, digests, config)
     generation = observations["generation"]
     return report | {
         "state": "verified",

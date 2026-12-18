@@ -24,6 +24,7 @@ import hmac
 import json
 import math
 import os
+import re
 import resource
 import signal
 import stat
@@ -87,6 +88,50 @@ def _check(condition: object) -> None:
 
 def _digest(data: object) -> str:
     return hashlib.sha256(_bytes(data)).hexdigest()
+
+
+def readback_measurement_valid(
+    receipt: Mapping[str, Any], limits: Mapping[str, int]
+) -> bool:
+    """Require actual spending for every settlement and bounds for success."""
+    status = receipt.get("status")
+    cpu = receipt.get("cpu_microseconds")
+    wall = receipt.get("wall_seconds")
+    rss = receipt.get("observed_rss_bytes")
+    manifest = receipt.get("manifest_sha256")
+    revision = receipt.get("verifier_revision")
+    if (
+        status not in ("completed", "censored", "failed")
+        or type(cpu) is not int
+        or cpu < 0
+        or not isinstance(wall, (int, float))
+        or isinstance(wall, bool)
+        or wall < 0
+        or (type(wall) is float and not math.isfinite(wall))
+        or type(rss) is not int
+        or rss <= 0
+        or not isinstance(manifest, str)
+        or re.fullmatch(r"[0-9a-f]{64}", manifest) is None
+        or not isinstance(revision, str)
+        or re.fullmatch(r"[0-9a-f]{40}", revision) is None
+    ):
+        return False
+    if status != "completed":
+        return True
+    science = receipt.get("science_sha256")
+    sampled = receipt.get("sampled_parent_and_worker_rss_bytes")
+    return (
+        0 < cpu <= limits["cpu_seconds"] * 1_000_000
+        and 0 < wall <= limits["wall_seconds"]
+        and type(sampled) is int
+        and sampled >= 0
+        and isinstance(science, str)
+        and re.fullmatch(r"[0-9a-f]{64}", science) is not None
+        and all(
+            type(receipt.get(field)) is int and receipt[field] > 0
+            for field in ("worker_pid", "input_bytes", "capture_bytes")
+        )
+    )
 
 
 def _check_file(fd: int) -> None:
@@ -407,6 +452,7 @@ class DurableSupervisor:
                     "manifest_sha256" not in read
                     or receipt.get("manifest_sha256") == read["manifest_sha256"]
                 )
+                and readback_measurement_valid(receipt, read["limits"])
             )
             read["receipt"] = json.loads(_bytes(dict(receipt)))
 
