@@ -18,8 +18,9 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import asdict, dataclass
+from functools import wraps
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Concatenate, Literal, ParamSpec, TypeVar
 
 from inequality_mechanisms.audits.planar_p05a import (
     inspect_p05a_run,
@@ -47,6 +48,11 @@ from inequality_mechanisms.audits.v4_production_guard import (
     load_mission_registry,
     sha256_file,
     verify_mission_locks,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_storage import (
+    StorageQuotaBusy,
+    observe_writer_storage,
+    writer_storage_operation,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_supervisor import (
     RunSupervisor,
@@ -726,7 +732,11 @@ def _verify_original_file(
 
 
 def _finish_shard_link(
-    root: Path, record: Mapping[str, Any], *, recovered: bool
+    root: Path,
+    record: Mapping[str, Any],
+    *,
+    recovered: bool,
+    observe: Callable[[], object],
 ) -> None:
     """Make fresh and recovered publications follow the same inode checks."""
     temp, target = root / _STAGED_SHARD, root / record["path"]
@@ -735,6 +745,7 @@ def _finish_shard_link(
         _assert_no_symlink_components(root, target, label="P05A shard")
         _publish_without_replace(temp, target)
     if not recovered or temp.exists():
+        observe()
         _verify_original_file(root, record, location="linked")
         if recovered:
             # The crash may have happened before fsync of the final directory.
@@ -769,6 +780,18 @@ def _terminal_inventory(
     )
     temporary = (root / _STAGED_MANIFEST).stat().st_size if draft else 0
     return retained, temporary
+
+
+def _terminal_ledger_digest(root: Path, payload: Mapping[str, Any]) -> str:
+    """Authenticate the file against the intended canonical checkpoint bytes."""
+    ledger = root / _LEDGER
+    _require_single_link(ledger)
+    expected = hashlib.sha256(_bytes(payload)).hexdigest()
+    _require(
+        sha256_file(ledger, max_bytes=MAX_PRODUCTION_METADATA_BYTES) == expected,
+        "P05A terminal ledger differs from its checkpoint",
+    )
+    return expected
 
 
 def _verify_terminal_files(
@@ -940,6 +963,37 @@ def _finish_pending(payload: dict[str, Any]) -> None:
     state.update(pending_sha256=None, pending_inode=None, pending_published=False)
 
 
+_Args = ParamSpec("_Args")
+_Result = TypeVar("_Result")
+
+
+def _storage_inode(fd: int) -> tuple[int, int]:
+    info = os.fstat(fd)
+    return info.st_dev, info.st_ino
+
+
+@contextmanager
+def _coordinated_storage(fd: int) -> Iterator[None]:
+    try:
+        with writer_storage_operation(_storage_inode(fd)):
+            yield
+    except StorageQuotaBusy as exc:
+        raise ProductionResumeError(str(exc)) from exc
+
+
+def _storage_write(
+    method: Callable[Concatenate[RecoveryWriter, _Args], _Result],
+) -> Callable[Concatenate[RecoveryWriter, _Args], _Result]:
+    @wraps(method)
+    def guarded(
+        writer: RecoveryWriter, /, *args: _Args.args, **kwargs: _Args.kwargs
+    ) -> _Result:
+        with _coordinated_storage(writer._fd):
+            return method(writer, *args, **kwargs)
+
+    return guarded
+
+
 class RecoveryWriter:
     """An exclusive writer with immutable result members and a mutable ledger."""
 
@@ -952,7 +1006,9 @@ class RecoveryWriter:
         read_meter: ReadMeter,
         supervisor: RunSupervisor,
         supervisor_key: SupervisorKey,
+        work_attempt_caps: Mapping[str, int],
     ) -> None:
+        self._work_attempt_caps = work_attempt_caps
         self._supervisor_key = supervisor_key
         self._run_binding = supervisor_key.contract_sha256
         self._root, self._fd, self._payload = root, fd, payload
@@ -1000,7 +1056,9 @@ class RecoveryWriter:
                 temporary += size
             else:
                 retained += size
-        return retained, temporary
+        return retained, observe_writer_storage(
+            _storage_inode(self._fd), retained, temporary
+        )
 
     def _check_storage(self, retained: int, temporary: int) -> None:
         _require(
@@ -1014,15 +1072,19 @@ class RecoveryWriter:
         live_retained, live_temporary = self._storage()
         self._check_storage(live_retained + retained, live_temporary + temporary)
 
-    def _publication_budget(
-        self, pending: dict[str, str], record: dict[str, Any], request: AttemptRequest
+    def _reserve_storage_tail(
+        self,
+        request: AttemptRequest,
+        *,
+        publication: tuple[dict[str, str], dict[str, Any]] | None = None,
+        staged: bool = False,
     ) -> None:
-        """Check live filesystem names across the entire publication and seal tail."""
+        """Check live storage through a publication or retry and its seal tail."""
         retained, temporary = self._storage()
         old = (self._root / _LEDGER).stat().st_size
         fixed = retained - old
         journal = (self._root / _JOURNAL).stat().st_size
-        size = record["size_bytes"]
+        size = 0
         payload = deepcopy(self._payload)
         state = payload["p05a"]
 
@@ -1043,19 +1105,55 @@ class RecoveryWriter:
             self._check_storage(fixed + retained_add + new, temporary + temporary_add)
             old = new
 
-        payload["pending_shard"] = pending
-        state["shard_attempts"][record["shard_id"]] = request.attempt_id
-        checkpoint(0, 0)
-        state["pending_inode"] = record["inode"]
-        checkpoint(0, 0)
-        event = _journal_record("publication", record)
-        state["shard_events"].append(event)
-        state["pending_sha256"] = record["sha256"]
-        checkpoint(0, size, len(_bytes(event)))
-        self._check_storage(fixed + old + size, temporary + size)
-        state["pending_published"] = True
-        _finish_pending(payload)
-        checkpoint(size, 0)
+        if publication is not None:
+            pending, record = publication
+            size = record["size_bytes"]
+            if staged:
+                # The actual staging name is already counted. Reintroduce its
+                # size only at the live states where it will still be present.
+                self._check_storage(retained, temporary)
+                temporary -= size
+            else:
+                payload["pending_shard"] = pending
+                state["shard_attempts"][record["shard_id"]] = request.attempt_id
+                checkpoint(0, 0)
+                state["pending_inode"] = record["inode"]
+                checkpoint(0, 0)
+            event = _journal_record("publication", record)
+            state["shard_events"].append(event)
+            state["pending_sha256"] = record["sha256"]
+            checkpoint(0, size, len(_bytes(event)))
+            self._check_storage(fixed + old + size, temporary + size)
+            state["pending_published"] = True
+            _finish_pending(payload)
+            checkpoint(size, 0)
+        else:
+            reservation = asdict(request)
+            state["attempts"].append({"request": reservation, "receipt": None})
+            checkpoint(0, 0, len(_bytes(_journal_record("reserve", reservation))))
+            needs_proof = _missing_verifications(payload)
+            publishers = _requests(state)
+            for shard, original in sorted(_publications(state).items()):
+                publisher_id = original["attempt_id"]
+                if (
+                    shard not in needs_proof
+                    or publishers[publisher_id].phase != request.phase
+                ):
+                    continue
+                event = _journal_record(
+                    "revalidate",
+                    {
+                        "attempt_id": request.attempt_id,
+                        "binding_sha256": self._run_binding,
+                        "phase": request.phase,
+                        "shard_id": shard,
+                        "sha256": original["sha256"],
+                        "publisher_attempt_id": publisher_id,
+                        "inode": original["inode"],
+                    },
+                )
+                state["shard_events"].append(event)
+                checkpoint(0, 0, len(_bytes(event)))
 
         # Allow the charge to be checkpointed even when the worker was interrupted.
         settlement = _settlement_request(request, state)
@@ -1106,6 +1204,7 @@ class RecoveryWriter:
         stage, ledger = self._root / _NEXT, self._root / _LEDGER
         _assert_no_symlink_components(self._root, stage, label="P05A checkpoint")
         _write_shard_payload(_create_file(stage), data)
+        self._storage()
         if fresh:
             self._budget_growth(retained=len(data))
             _publish_without_replace(stage, ledger)
@@ -1147,6 +1246,7 @@ class RecoveryWriter:
         _append_attempt_event(self._root, event)
         return event
 
+    @_storage_write
     def begin_attempt(
         self,
         cpu_cap_microseconds: int,
@@ -1185,9 +1285,17 @@ class RecoveryWriter:
             and journal.reservations < self._limits.max_attempts,
             "P05A attempt budget exhausted",
         )
-        prior_phase = any(entry["request"]["phase"] == phase for entry in attempts)
+        prior_phase_attempts = sum(
+            entry["request"]["phase"] == phase for entry in attempts
+        )
+        if phase in self._work_attempt_caps:
+            _require(
+                prior_phase_attempts < self._work_attempt_caps[phase],
+                "P05A cumulative timing work attempt budget exhausted",
+            )
         _require(
-            prior_phase == (kind == "retry"), "P05A phase initial/retry order differs"
+            bool(prior_phase_attempts) == (kind == "retry"),
+            "P05A phase initial/retry order differs",
         )
         ordinal = journal.reservations + 1
         attempt_id = f"attempt_{ordinal:04d}"
@@ -1214,6 +1322,8 @@ class RecoveryWriter:
             <= self._state["phase_caps"][bucket],
             "P05A phase CPU reservation exceeds the registered partition",
         )
+        if kind == "retry":
+            self._reserve_storage_tail(request)
         record = asdict(request)
         _append_supervisor(
             self._supervisor,
@@ -1226,6 +1336,7 @@ class RecoveryWriter:
         self._checkpoint()
         return request
 
+    @_storage_write
     def revalidate_retained(self, shard_id: str, regenerated: bytes) -> None:
         """Check separately regenerated bytes without replacing the retained file."""
         self._assert_locked_root()
@@ -1284,6 +1395,7 @@ class RecoveryWriter:
         self._state["shard_events"].append(self._append("revalidate", record))
         self._checkpoint()
 
+    @_storage_write
     def publish(self, shard_id: str, data: bytes) -> None:
         """Record an in-flight file, sync its exact bytes, and publish once."""
         self._assert_locked_root()
@@ -1333,7 +1445,7 @@ class RecoveryWriter:
             "inode": [2**64 - 1, 2**64 - 1],
             "size_bytes": len(data),
         }
-        self._publication_budget(pending, record, request)
+        self._reserve_storage_tail(request, publication=(pending, record))
         self._payload["pending_shard"] = pending
         self._state["shard_attempts"][shard_id] = active["request"]["attempt_id"]
         self._checkpoint()
@@ -1358,6 +1470,7 @@ class RecoveryWriter:
         record["inode"] = self._state["pending_inode"]
         self._assert_locked_root()
         _verify_original_file(self._root, record, location="staged")
+        self._reserve_storage_tail(request, publication=(pending, record), staged=True)
         _append_supervisor(
             self._supervisor,
             self._supervisor_key,
@@ -1369,11 +1482,12 @@ class RecoveryWriter:
         self._checkpoint()
         _ensure_dirs(self._root, path.parent)
         self._budget_growth(retained=len(data))
-        _finish_shard_link(self._root, record, recovered=False)
+        _finish_shard_link(self._root, record, recovered=False, observe=self._storage)
         self._state["pending_published"] = True
         _finish_pending(self._payload)
         self._checkpoint()
 
+    @_storage_write
     def settle_attempt(self) -> MeterReceipt:
         """Persist the independently recovered charge for the active attempt."""
         self._assert_locked_root()
@@ -1429,6 +1543,7 @@ class RecoveryWriter:
         if receipt.status == "censored":
             self._state["terminal"] = {"status": "censored", "reason": "metered censor"}
 
+    @_storage_write
     def seal(self, status: Literal["completed", "censored"], reason: str) -> None:
         """Publish an immutable terminal marker; a seal can never be reopened."""
         self._assert_locked_root()
@@ -1491,11 +1606,7 @@ class RecoveryWriter:
             linked=False,
             draft=draft.exists(),
         )
-        _require(
-            sha256_file(self._root / _LEDGER, max_bytes=MAX_PRODUCTION_METADATA_BYTES)
-            == hashlib.sha256(_bytes(self._payload)).hexdigest(),
-            "P05A terminal ledger differs from its checkpoint",
-        )
+        _terminal_ledger_digest(self._root, self._payload)
         if draft.exists():
             _require(
                 candidate is not None, "P05A sealed archive contains a foreign draft"
@@ -1510,7 +1621,7 @@ class RecoveryWriter:
         manifest = _final_payload(
             self._payload,
             terminal,
-            sha256_file(self._root / _LEDGER),
+            _terminal_ledger_digest(self._root, self._payload),
             _check_journal(self._root, self._payload, self._run_binding).sha256,
             self.missing_shards,
         )
@@ -1621,7 +1732,7 @@ def _local_seal_event(
 
 def _admitted_recovery_limits(
     repo: Path, config: RunInput
-) -> tuple[RecoveryLimits, dict[str, int]]:
+) -> tuple[RecoveryLimits, dict[str, int], dict[str, int]]:
     config_path = repo / config.path
     _assert_no_symlink_components(repo, config_path, label="P05A recovery limits")
     with config_path.open("rb") as stream:
@@ -1653,7 +1764,32 @@ def _admitted_recovery_limits(
             limits.cpu_microseconds <= sum(phase_caps.values()),
             "P05A aggregate CPU exceeds the registered phase allowances",
         )
-        return limits, phase_caps
+        work_caps: dict[str, int] = {}
+        if "timing_work" in configuration:
+            work = configuration["timing_work"]
+            phases = {"generation", "independent_replay"}
+            _require(
+                isinstance(work, dict) and set(work) == phases,
+                "P05A timing work requires both admitted phases",
+            )
+            for phase in phases:
+                contract = work[phase]
+                attempts = contract["max_attempts"]
+                _require(
+                    type(attempts) is int
+                    and attempts > 0
+                    and all(
+                        type(contract[f"max_attempt_{unit}"]) is int
+                        and type(contract[f"max_total_{unit}"]) is int
+                        and 0
+                        <= attempts * contract[f"max_attempt_{unit}"]
+                        <= contract[f"max_total_{unit}"]
+                        for unit in ("cells", "relaxations")
+                    ),
+                    "P05A cumulative timing work allowance is invalid",
+                )
+                work_caps[phase] = attempts
+        return limits, phase_caps, work_caps
     except (TypeError, KeyError, ValueError) as exc:
         raise ProductionResumeError("P05A recovery limits were not registered") from exc
 
@@ -1944,7 +2080,7 @@ def _restore(
         if not recovered:
             _ensure_dirs(root, (root / pending["path"]).parent)
             writer._budget_growth(retained=record["size_bytes"])
-        _finish_shard_link(root, record, recovered=recovered)
+        _finish_shard_link(root, record, recovered=recovered, observe=writer._storage)
     elif temp.exists():
         # Only an uncommitted partial write lacks an external publication.
         temp.unlink()
@@ -2056,7 +2192,7 @@ def open_p05a_writer(
         # The common preflight provides the exact reservation disposition.
         preflight_p05a_fresh(repo, run_id)
         raise ProductionResumeError("P05A run is reserved")
-    limits, phase_caps = _admitted_recovery_limits(repo, admission.config)
+    limits, phase_caps, work_caps = _admitted_recovery_limits(repo, admission.config)
     expected = dict(admission.expected_shards)
     registry = load_mission_registry(repo, mission_path=P05A_MISSION_REL)
     _assert_mission_branch(repo, registry)
@@ -2086,7 +2222,14 @@ def open_p05a_writer(
             (root / _NEXT.parent).mkdir(mode=0o700)
             _sync_dir(root)
             writer = RecoveryWriter(
-                root, fd, payload, limits, read_meter, supervisor, supervisor_key
+                root,
+                fd,
+                payload,
+                limits,
+                read_meter,
+                supervisor,
+                supervisor_key,
+                work_caps,
             )
             writer._budget_growth(
                 retained=len(_bytes(_journal_header(payload, run_binding)))
@@ -2191,23 +2334,25 @@ def open_p05a_writer(
             assert allowed_tail is not None
             _check_manifest_draft(root, allowed_tail, staged_inode)
         writer = RecoveryWriter(
-            root, fd, payload, limits, read_meter, supervisor, supervisor_key
+            root, fd, payload, limits, read_meter, supervisor, supervisor_key, work_caps
         )
-        if recovery_custody:
-            assert exact_tail is not None
-            if not journal.tail_present:
-                writer._append(exact_tail["kind"], exact_tail["record"])
-            writer._checkpoint()
-        _restore(
-            writer,
-            recovered=bool(plan_resume.recovered_shards),
-            retain_terminal_draft=staged_inode is not None,
-        )
-        if pending_charge is not None:
-            writer._record_receipt(
-                *pending_charge, journaled=journal.tail_present and not recovery_custody
+        with _coordinated_storage(fd):
+            if recovery_custody:
+                assert exact_tail is not None
+                if not journal.tail_present:
+                    writer._append(exact_tail["kind"], exact_tail["record"])
+                writer._checkpoint()
+            _restore(
+                writer,
+                recovered=bool(plan_resume.recovered_shards),
+                retain_terminal_draft=staged_inode is not None,
             )
-        writer._checkpoint()
+            if pending_charge is not None:
+                writer._record_receipt(
+                    *pending_charge,
+                    journaled=journal.tail_present and not recovery_custody,
+                )
+            writer._checkpoint()
         yield writer
 
 
@@ -2355,7 +2500,7 @@ def _verify_seal(
         repo, registry, registered_root=admission.registered_root, destination=None
     )
     assert admission.config is not None
-    config, phase_caps = _admitted_recovery_limits(repo, admission.config)
+    config, phase_caps, _ = _admitted_recovery_limits(repo, admission.config)
     expected = dict(admission.expected_shards)
     genesis = _new_payload(
         admission.registered_root,
@@ -2541,7 +2686,7 @@ def finish_interrupted_p05a_seal(
     root = _resolve_registered_destination(
         repo, registry, registered_root=admission.registered_root, destination=None
     )
-    with _locked(root) as fd:
+    with _locked(root) as fd, _coordinated_storage(fd):
         verified = _verify_seal(
             repo,
             run_id,

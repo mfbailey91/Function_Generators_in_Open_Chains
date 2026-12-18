@@ -50,6 +50,12 @@ from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
     _request_binding,
     _supervisor_key,
 )
+from inequality_mechanisms.experiments.planar_paths.p05a_storage import (
+    AttemptStorage,
+    Inode,
+    StorageQuotaBusy,
+    register_attempt_storage,
+)
 from inequality_mechanisms.experiments.planar_paths.p05a_supervisor import (
     SupervisorEvent,
     SupervisorHistory,
@@ -397,8 +403,8 @@ def _output(stream: BinaryIO | int | None, inherited: int) -> BinaryIO | int:
 
 def _capture_fds(
     *streams: tuple[BinaryIO | int, bool],
-) -> tuple[tuple[int, int], ...]:
-    captures: dict[tuple[int, int], tuple[int, int]] = {}
+) -> dict[Inode, tuple[int, int]]:
+    captures: dict[Inode, tuple[int, int]] = {}
     for stream, inherited in streams:
         fd = stream if isinstance(stream, int) else stream.fileno()
         if fd < 0:
@@ -409,7 +415,7 @@ def _capture_fds(
         baseline = info.st_size if inherited else 0
         if inode not in captures or baseline < captures[inode][1]:
             captures[inode] = fd, baseline
-    return tuple(captures.values())
+    return captures
 
 
 class AttemptMeter:
@@ -470,7 +476,7 @@ class AttemptMeter:
         self._children: list[_State] = []
         self._peak_rss = self._worker_rss = 0
         self._retained = self._temporary = self._combined = 0
-        self._previous_captures = self._current_capture = 0
+        self._storage = AttemptStorage()
         self._rss = _rss_monitor()
         self._sample()
         _check(self._stop_reason() is None)
@@ -482,6 +488,12 @@ class AttemptMeter:
             )
             _check(not entry["started"] and slot["active"] == request.binding_sha256)
             entry["started"] = True
+            try:
+                register_attempt_storage(
+                    (self._root_stat.st_dev, self._root_stat.st_ino), self._storage
+                )
+            except StorageQuotaBusy as exc:
+                raise MeterUnavailable(str(exc)) from exc
 
     def _active(self) -> None:
         _check(self._pid == os.getpid() and not self._done)
@@ -500,21 +512,11 @@ class AttemptMeter:
             raise MeterUnavailable("P05A metered archive is unavailable") from exc
         _check(os.path.samestat(self._root_stat, current))
 
-    def _sample(
-        self, child: int | None = None, streams: tuple[tuple[int, int], ...] = ()
-    ) -> None:
+    def _sample(self, child: int | None = None) -> None:
         self._assert_root()
         usage = _archive_usage(self._root, concurrent=child is not None)
-        # Captures can coexist with subsequently published bytes. Charge each
-        # launch's high water through settlement, even after a stream closes.
-        self._current_capture = max(
-            self._current_capture,
-            sum(max(0, os.fstat(fd).st_size - baseline) for fd, baseline in streams),
-        )
-        scratch = usage.temporary + self._previous_captures + self._current_capture
-        self._retained = max(self._retained, usage.retained)
-        self._temporary = max(self._temporary, scratch)
-        self._combined = max(self._combined, usage.retained + scratch)
+        self._storage.observe_archive(usage.retained, usage.temporary)
+        self._retained, self._temporary, self._combined = self._storage.peaks
         rss = self._rss(self._pid)
         if child is not None:
             try:
@@ -525,9 +527,16 @@ class AttemptMeter:
                 pass
         self._peak_rss = max(self._peak_rss, rss)
 
+    def _observed_rss(self) -> int:
+        return max(
+            self._peak_rss,
+            _rss_peak(resource.getrusage(resource.RUSAGE_SELF)) + self._worker_rss,
+        )
+
     def _stop_reason(self) -> str | None:
         limits = self._limits
-        if self._peak_rss > min(_RSS_STOP, limits.rss_bytes):
+        rss = self._observed_rss() if self._worker_rss else self._peak_rss
+        if rss > min(_RSS_STOP, limits.rss_bytes):
             return "rss"
         if (
             self._retained > limits.retained_bytes
@@ -552,6 +561,14 @@ class AttemptMeter:
             yield
         finally:
             self._exclusive.release()
+
+    @contextmanager
+    def _storage_operation(self) -> Iterator[None]:
+        try:
+            with self._storage.writer_operation():
+                yield
+        except StorageQuotaBusy as exc:
+            raise MeterUnavailable(str(exc)) from exc
 
     def run(
         self,
@@ -616,98 +633,101 @@ class AttemptMeter:
         start = time.monotonic_ns()
         soft = limit * 95 // 100
         _check(sum(self._cpu_parts()) < soft)
-        self._previous_captures += self._current_capture
-        self._current_capture = 0
-        self._sample(streams=streams)
-        _check(self._stop_reason() is None)
-        self._running = True
-        try:
-            environment = dict(os.environ if env is None else env)
-            environment.update(
-                OMP_NUM_THREADS="1",
-                MKL_NUM_THREADS="1",
-                BLIS_NUM_THREADS="1",
-                OPENBLAS_NUM_THREADS="1",
-                NUMEXPR_NUM_THREADS="1",
-                VECLIB_MAXIMUM_THREADS="1",
-            )
-            proc = subprocess.Popen(
-                list(argv),
-                cwd=cwd,
-                env=environment,
-                stdin=subprocess.DEVNULL,
-                stdout=child_stdout,
-                stderr=child_stderr,
-                start_new_session=True,
-            )
-            reason = None
+        with self._storage.capturing(streams):
+            self._sample()
+            _check(self._stop_reason() is None)
+            self._running = True
             try:
-                while True:
-                    waited, status, usage = os.wait4(proc.pid, os.WNOHANG)
-                    if waited:
-                        reaped_ns = time.monotonic_ns() - start
-                        break
-                    self._sample(proc.pid, streams)
-                    elapsed = time.monotonic_ns() - start
-                    reason = reason or self._stop_reason()
-                    if reason is None:
-                        if elapsed > wall_seconds * 1e9:
-                            reason = "wall"
-                        elif sum(self._cpu_parts()) + (elapsed + 999) // 1000 >= soft:
-                            reason = "cpu_reserve"
-                    if reason is not None:
-                        try:
-                            os.killpg(proc.pid, signal.SIGKILL)
-                        except ProcessLookupError:
-                            pass
-                        except PermissionError:
-                            # Darwin can refuse a group signal after a fast
-                            # worker exit. Only a real reap establishes that
-                            # this was an exit race and preserves its usage.
-                            waited, status, usage = os.wait4(proc.pid, os.WNOHANG)
-                            if not waited:
-                                raise
+                environment = dict(os.environ if env is None else env)
+                environment.update(
+                    OMP_NUM_THREADS="1",
+                    MKL_NUM_THREADS="1",
+                    BLIS_NUM_THREADS="1",
+                    OPENBLAS_NUM_THREADS="1",
+                    NUMEXPR_NUM_THREADS="1",
+                    VECLIB_MAXIMUM_THREADS="1",
+                )
+                proc = subprocess.Popen(
+                    list(argv),
+                    cwd=cwd,
+                    env=environment,
+                    stdin=subprocess.DEVNULL,
+                    stdout=child_stdout,
+                    stderr=child_stderr,
+                    start_new_session=True,
+                )
+                reason = None
+                try:
+                    while True:
+                        waited, status, usage = os.wait4(proc.pid, os.WNOHANG)
+                        if waited:
                             reaped_ns = time.monotonic_ns() - start
                             break
-                    time.sleep(0.01)
+                        self._sample(proc.pid)
+                        elapsed = time.monotonic_ns() - start
+                        reason = reason or self._stop_reason()
+                        if reason is None:
+                            if elapsed > wall_seconds * 1e9:
+                                reason = "wall"
+                            elif (
+                                sum(self._cpu_parts()) + (elapsed + 999) // 1000 >= soft
+                            ):
+                                reason = "cpu_reserve"
+                        if reason is not None:
+                            try:
+                                os.killpg(proc.pid, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
+                            except PermissionError:
+                                # Darwin can refuse a group signal after a fast
+                                # worker exit. Only a real reap establishes that
+                                # this was an exit race and preserves its usage.
+                                waited, status, usage = os.wait4(proc.pid, os.WNOHANG)
+                                if not waited:
+                                    raise
+                                reaped_ns = time.monotonic_ns() - start
+                                break
+                        time.sleep(0.01)
+                except BaseException:
+                    proc.kill()
+                    proc.wait()
+                    raise
+                code = os.waitstatus_to_exitcode(status)
+                proc.returncode = code
+                peak = _rss_peak(usage)
+                self._worker_rss = max(self._worker_rss, peak)
+                self._sample()
+                reason = reason or self._stop_reason()
+                if reason is None and reaped_ns > wall_seconds * 1e9:
+                    reason = "wall"
+                self._children.append(
+                    {
+                        "exit": code,
+                        "stop": reason,
+                        "rss_bytes": peak,
+                        "cpu_microseconds": math.ceil(_cpu(usage) * 1e6),
+                        "wall_ns": reaped_ns,
+                    }
+                )
+                if reason is not None:
+                    self._status = "censored"
+                elif code < 0:
+                    self._status = "interrupted"
+                elif code > 0:
+                    self._status = "failed"
+                return code
             except BaseException:
-                proc.kill()
-                proc.wait()
+                # No reliable wait/usage information. Never manufacture a receipt.
+                self._done = True
                 raise
-            code = os.waitstatus_to_exitcode(status)
-            proc.returncode = code
-            peak = _rss_peak(usage)
-            self._worker_rss = max(self._worker_rss, peak)
-            self._sample(streams=streams)
-            reason = reason or self._stop_reason()
-            if reason is None and reaped_ns > wall_seconds * 1e9:
-                reason = "wall"
-            self._children.append(
-                {
-                    "exit": code,
-                    "stop": reason,
-                    "rss_bytes": peak,
-                    "cpu_microseconds": math.ceil(_cpu(usage) * 1e6),
-                    "wall_ns": reaped_ns,
-                }
-            )
-            if reason is not None:
-                self._status = "censored"
-            elif code < 0:
-                self._status = "interrupted"
-            elif code > 0:
-                self._status = "failed"
-            return code
-        except BaseException:
-            # No reliable wait/usage information. Never manufacture a receipt.
-            self._done = True
-            raise
-        finally:
-            self._running = False
+            finally:
+                self._running = False
 
     def finish(self, *, interrupted: bool = False) -> MeterReceipt:
-        with self._claim():
-            return self._finish(interrupted=interrupted)
+        with self._claim(), self._storage_operation():
+            receipt = self._finish(interrupted=interrupted)
+            self._storage.finished = True
+            return receipt
 
     def _finish(self, *, interrupted: bool) -> MeterReceipt:
         self._active()
@@ -723,10 +743,7 @@ class AttemptMeter:
             )
             custody = _custody(slot, request)
             self._sample()
-            rss = max(
-                self._peak_rss,
-                _rss_peak(resource.getrusage(resource.RUSAGE_SELF)) + self._worker_rss,
-            )
+            rss = self._observed_rss()
             if self._stop_reason() is not None or rss > min(
                 _RSS_STOP, self._limits.rss_bytes
             ):
