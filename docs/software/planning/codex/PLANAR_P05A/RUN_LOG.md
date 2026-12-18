@@ -293,3 +293,18 @@ See [the follow-up](launch_05/followup/REVIEW.md).
 
 The full regression collected 2,933 distinct cases and recorded 2,930 live passes, 3 failures and 0 skips. Separate verified follow-ups reconciled 3 live exceptions. Both inherited review suites passed all 42 cases. P02, P04 and timing parity passed.
 All scientific registrations remain reserved. Owner review is pending.
+
+### P05A admitted worker and independent readback
+
+`49b26481` exercised actual software admission in a disposable committed registry.
+The observed fresh and interrupted lifecycles passed with four sealed shards and
+36 predecessor locks each. Retry preserved its predecessor's published inode and
+verified bytes. An external one-use verification allowance funded sealed readback
+in a fresh worker. Readback refused an altered executable before debit.
+
+The first 8 MiB observer cap censored inherited Git index setup. A prospectively
+larger per-file limit allowed both complete software cases. The sampled measurements
+and conditional fine worksheet preserve the difference between observed and bounded
+resources. Both fine shapes lack qualified whole-process envelopes. All five
+scientific registrations remain reserved. Exact-source software gates are running.
+See [the admitted execution review](admitted_execution/REVIEW.md).
