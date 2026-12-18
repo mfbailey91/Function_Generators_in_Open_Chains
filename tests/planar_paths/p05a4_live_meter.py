@@ -1,6 +1,7 @@
 """External accounting checks with real small subprocesses and custody."""
 
 import json
+import os
 import signal
 import subprocess
 import sys
@@ -9,9 +10,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
 
 import pytest
-from test_p05a_recovery import _RUN
+from test_p05a_recovery import _LIMITS, _RUN, _SHARDS, _isolated_repo
 from test_p05a_recovery import isolated as isolated
 
+from inequality_mechanisms.experiments.planar_paths import p05a_meter as meter_module
 from inequality_mechanisms.experiments.planar_paths import p05a_recovery as rec
 from inequality_mechanisms.experiments.planar_paths.p05a_meter import (
     AttemptMeter,
@@ -223,3 +225,68 @@ def test_authority_check_does_not_permit_overlapping_launch_or_finish(
                 release.set()
             assert first.result() == 0
         assert meter.finish() == writer.settle_attempt()
+
+
+@pytest.mark.parametrize("memory_mib", [8, 280])
+def test_kernel_reap_peak_is_applied_before_another_child(
+    tmp_path, monkeypatch, memory_mib
+):
+    repo, root, _ = _isolated_repo(
+        tmp_path,
+        monkeypatch,
+        run_id=_RUN,
+        shards=_SHARDS,
+        configuration={
+            "recovery_limits": _LIMITS | {"rss_bytes": 256 << 20},
+            "allowance": {
+                "generation_cpu_seconds": 10,
+                "replay_cpu_seconds": 10,
+                "retry_cpu_seconds": 1,
+            },
+        },
+    )
+    supervisor = meter_module.DurableSupervisor.provision(
+        repo.parent / "owner", b"s" * 32
+    )
+    with rec.open_p05a_writer(
+        repo, _RUN, supervisor=supervisor, read_meter=supervisor.read_meter
+    ) as writer:
+        request = writer.begin_attempt(2_000_000)
+        meter = meter_module.AttemptMeter(supervisor, request, root)
+        real_wait = os.wait4
+        with monkeypatch.context() as patch:
+            # Force the first poll to reap. The observation still comes from the
+            # kernel and does not depend on the sampled worker RSS.
+            patch.setattr(meter_module.os, "wait4", lambda pid, _: real_wait(pid, 0))
+            assert (
+                meter.run(
+                    [
+                        sys.executable,
+                        "-S",
+                        "-c",
+                        "import sys\n"
+                        "pages = bytearray(int(sys.argv[1]) << 20)\n"
+                        "for pos in range(0, len(pages), 4096):\n"
+                        "    pages[pos] = 1\n",
+                        str(memory_mib),
+                    ],
+                    cwd=repo,
+                )
+                == 0
+            )
+        second = [sys.executable, "-S", "-c", "pass"]
+        if memory_mib > 256:
+            with pytest.raises(meter_module.MeterUnavailable):
+                meter.run(second, cwd=repo)
+        else:
+            assert meter.run(second, cwd=repo) == 0
+        receipt = meter.finish()
+        children = supervisor.measurements_for(request)["children"]
+        if memory_mib > 256:
+            assert receipt.status == "censored"
+            assert len(children) == 1 and children[0]["stop"] == "rss"
+            assert children[0]["rss_bytes"] > 256 << 20
+        else:
+            assert receipt.status == "completed"
+            assert len(children) == 2 and all(row["stop"] is None for row in children)
+            assert writer.settle_attempt() == receipt
