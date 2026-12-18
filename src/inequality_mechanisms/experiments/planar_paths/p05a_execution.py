@@ -1,0 +1,586 @@
+"""Supervised launch and replay of exact registered P05A diagnostic phases."""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import os
+import re
+import resource
+import subprocess
+import tempfile
+import time
+from collections.abc import Callable, Iterator, Mapping
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any, BinaryIO
+
+from inequality_mechanisms.audits.p05a_qualification import digest
+from inequality_mechanisms.audits.planar_p05a import (
+    _campaign_inputs,
+    load_p05a_diagnostic_admission,
+)
+from inequality_mechanisms.audits.v4_production_guard import (
+    ProductionIdentity,
+    ProductionResumeError,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_meter import (
+    AttemptMeter,
+    DurableSupervisor,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
+    AttemptRequest,
+    MeterReceipt,
+    Phase,
+    RecoveryWriter,
+    SealedPackage,
+    _bytes,
+    open_p05a_writer,
+    verify_sealed_p05a,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_worker import (
+    CONTINUE,
+    HEADER,
+    MAX_CONTROL_BYTES,
+    MAX_FRAME_BYTES,
+    PHASES,
+    WORKER_SCHEMA,
+    chunk_ids,
+    read_frame,
+    worker_command,
+)
+from inequality_mechanisms.experiments.v4.population_phase_b_limits import (
+    _cpu,
+    _rss_peak,
+)
+
+_DIGEST = re.compile(r"[0-9a-f]{64}")
+_PHASE_RECEIPT = "p05a_diagnostic_phase_receipt"
+
+
+class DiagnosticPublicationInterrupted(RuntimeError):
+    """A supervised phase was interrupted after a durable publication."""
+
+
+@dataclass(frozen=True, slots=True)
+class DiagnosticPhaseReceipt:
+    identity: ProductionIdentity
+    attempt: AttemptRequest
+    meter: MeterReceipt
+    science_sha256: str | None
+    sealed: bool
+
+
+def _phase_record(
+    authority: DurableSupervisor, request: AttemptRequest
+) -> tuple[str, list[Mapping[str, Any]]]:
+    events = list(authority.events_for(request))
+    receipts = [event for event in events if event.get("event") == _PHASE_RECEIPT]
+    science = receipts[0].get("science_sha256") if len(receipts) == 1 else None
+    if (
+        not isinstance(science, str)
+        or not _DIGEST.fullmatch(science)
+        or receipts[0].get("phase") != request.phase
+        or receipts[0].get("attempt_sha256") != request.binding_sha256
+    ):
+        raise ProductionResumeError(
+            "P05A phase lacks its exact metered science receipt"
+        )
+    return science, [item for item in events if item.get("event") != _PHASE_RECEIPT]
+
+
+@contextmanager
+def _control_pipe() -> Iterator[tuple[BinaryIO, BinaryIO]]:
+    receiver, sender = os.pipe()
+    with os.fdopen(receiver, "rb", buffering=0) as reader:
+        with os.fdopen(sender, "wb", buffering=0) as writer:
+            yield reader, writer
+
+
+def _ticket(
+    role: str,
+    run_id: str,
+    identity: ProductionIdentity,
+    *,
+    cpu_seconds: int,
+    capture_bytes: int,
+    **extra: Any,
+) -> bytes:
+    data = _bytes(
+        {
+            "schema": WORKER_SCHEMA,
+            "role": role,
+            "run_id": run_id,
+            "parent_pid": os.getpid(),
+            "source_revision": identity.source_revision,
+            "config_sha256": identity.config_digest,
+            "worker_cpu_seconds": cpu_seconds,
+            "capture_bytes": capture_bytes,
+        }
+        | extra
+    )
+    if len(data) > MAX_CONTROL_BYTES:
+        raise ProductionResumeError("P05A control ticket exceeds its fixed bound")
+    return data
+
+
+def _frame_available(stream: BinaryIO, limit: int) -> dict[str, Any] | None:
+    fd = stream.fileno()
+    size = os.fstat(fd).st_size
+    if size < HEADER.size:
+        return None
+    (length,) = HEADER.unpack(os.pread(fd, HEADER.size, 0))
+    if not 0 < length <= min(limit, MAX_FRAME_BYTES) - HEADER.size:
+        raise ProductionResumeError("P05A worker capture exceeds its registered cap")
+    if size > HEADER.size + length:
+        raise ProductionResumeError("P05A worker emitted trailing output")
+    if size == HEADER.size + length:
+        return read_frame(os.pread(fd, length, HEADER.size))
+    return None
+
+
+def _await_phase(stream: BinaryIO, limit: int, child: Future[int]) -> dict[str, Any]:
+    while not child.done():
+        ready = _frame_available(stream, limit)
+        if ready is not None:
+            return ready
+        time.sleep(0.01)
+    raise ProductionResumeError(
+        f"P05A worker exited before publication ({child.result()})"
+    )
+
+
+def _phase_result(
+    report: Mapping[str, Any],
+    request: AttemptRequest,
+    identity: ProductionIdentity,
+    work_digest: str,
+) -> tuple[str, dict[str, bytes], list[Mapping[str, Any]]]:
+    science = report.get("science_sha256")
+    shards, events = report.get("shards"), report.get("events")
+    if (
+        report.get("schema") != WORKER_SCHEMA
+        or report.get("role") != "phase"
+        or report.get("phase") != request.phase
+        or report.get("attempt_sha256") != request.binding_sha256
+        or report.get("config_sha256") != identity.config_digest
+        or report.get("contract_sha256") != work_digest
+        or type(report.get("pid")) is not int
+        or report["pid"] <= 0
+        or not isinstance(science, str)
+        or not _DIGEST.fullmatch(science)
+        or type(shards) is not dict
+        or shards.keys() != chunk_ids(request.phase)
+        or any(type(item) is not str for item in shards.values())
+        or type(events) is not list
+        or any(type(item) is not dict for item in events)
+    ):
+        raise ProductionResumeError(
+            "P05A worker result differs from the admitted attempt"
+        )
+    return (
+        science,
+        {name: body.encode("utf-8") for name, body in shards.items()},
+        events,
+    )
+
+
+def _metered_phase(
+    repo: Path,
+    run_id: str,
+    config: Mapping[str, Any],
+    writer: RecoveryWriter,
+    authority: DurableSupervisor,
+    request: AttemptRequest,
+    root: Path,
+    predecessor: str | None,
+    after_publication: Callable[[str], None] | None,
+) -> DiagnosticPhaseReceipt:
+    meter = AttemptMeter(authority, request, root)
+    capture = min(MAX_FRAME_BYTES, config["recovery_limits"]["temporary_bytes"])
+    ticket = _ticket(
+        "phase",
+        run_id,
+        writer.identity,
+        cpu_seconds=min(
+            math.ceil(request.cpu_cap_microseconds / 1_000_000),
+            config["limits"]["worker_cpu_seconds"],
+        ),
+        capture_bytes=capture,
+        attempt=asdict(request),
+    )
+    failure: Exception | None = None
+    science: str | None = None
+    events: list[Mapping[str, Any]] = []
+    with (
+        tempfile.TemporaryFile(dir=authority.path.parent) as output,
+        _control_pipe() as (reader, sender),
+        ThreadPoolExecutor(max_workers=1) as pool,
+    ):
+        sender.write(ticket)
+        child = pool.submit(
+            meter.run,
+            worker_command(repo),
+            cwd=repo,
+            stdin=reader,
+            stdout=output,
+            stderr=subprocess.DEVNULL,
+            wall_seconds=config["worker_wall_seconds"][request.phase],
+        )
+        try:
+            response = _await_phase(output, capture, child)
+            science, shards, events = _phase_result(
+                response,
+                request,
+                writer.identity,
+                digest(config["timing_work"][request.phase]),
+            )
+            if predecessor is not None and science != predecessor:
+                raise ProductionResumeError(
+                    "P05A independent replay science differs from generation"
+                )
+            for name, data in sorted(shards.items()):
+                if name in writer.missing_shards:
+                    writer.publish(name, data)
+                    if after_publication is not None:
+                        after_publication(name)
+                elif name in writer.unverified_shards:
+                    writer.revalidate_retained(name, data)
+                else:
+                    raise ProductionResumeError(
+                        "P05A phase would replace a verified shard"
+                    )
+            sender.write(CONTINUE)
+        except Exception as exc:
+            failure = exc
+        finally:
+            sender.close()
+        code = child.result()
+        for item in events:
+            meter.observe(item)
+        if failure is None and code == 0:
+            meter.observe(
+                {
+                    "event": _PHASE_RECEIPT,
+                    "phase": request.phase,
+                    "attempt_sha256": request.binding_sha256,
+                    "science_sha256": science,
+                    "worker_pid": response["pid"],
+                    "work_contract_sha256": response["contract_sha256"],
+                }
+            )
+        receipt = meter.finish(interrupted=failure is not None)
+        writer.settle_attempt()
+    if failure is not None and not isinstance(
+        failure, DiagnosticPublicationInterrupted
+    ):
+        if receipt.status != "censored":
+            raise failure
+    complete = failure is None and code == 0 and receipt.status == "completed"
+    if complete and request.phase == "independent_replay":
+        writer.seal("completed", "generation and independent replay agree")
+    return DiagnosticPhaseReceipt(
+        writer.identity,
+        request,
+        receipt,
+        science if complete else None,
+        complete and request.phase == "independent_replay",
+    )
+
+
+def _execution_limits(config: Mapping[str, Any]) -> None:
+    wall, readback = (
+        config.get("worker_wall_seconds"),
+        config.get("sealed_verification"),
+    )
+    if (
+        not isinstance(wall, Mapping)
+        or set(wall) != set(PHASES)
+        or any(type(value) is not int or value <= 0 for value in wall.values())
+        or not isinstance(readback, Mapping)
+        or set(readback) != {"cpu_seconds", "wall_seconds", "max_attempts"}
+        or any(type(value) is not int or value <= 0 for value in readback.values())
+        or readback["max_attempts"] != 1
+    ):
+        raise ProductionResumeError(
+            "P05A diagnostic needs finite launch and independent readback limits"
+        )
+
+
+def execute_diagnostic_phase(
+    repo: Path,
+    run_id: str,
+    authority: DurableSupervisor,
+    phase: Phase,
+    *,
+    expected_identity: ProductionIdentity | None = None,
+    after_publication: Callable[[str], None] | None = None,
+) -> DiagnosticPhaseReceipt:
+    """Run one exact registered phase with source-owned worker and custody."""
+    if phase not in PHASES or (expected_identity is None and phase != "generation"):
+        raise ProductionResumeError("P05A replay requires the exact generated identity")
+    repo = repo.resolve(strict=True)
+    run, config = load_p05a_diagnostic_admission(repo, run_id)
+    _execution_limits(config)
+    if set(dict(run.expected_shards)) != set().union(
+        *(chunk_ids(name) for name in PHASES)
+    ):
+        raise ProductionResumeError("P05A diagnostic shard roster differs")
+    if authority.path.is_relative_to(repo):
+        raise ProductionResumeError(
+            "P05A authority must be outside the admitted checkout"
+        )
+    root = repo / run.registered_root
+    with open_p05a_writer(
+        repo,
+        run_id,
+        supervisor=authority,
+        read_meter=authority.read_meter,
+        expected_identity=expected_identity,
+    ) as writer:
+        predecessor = None
+        if phase == "independent_replay":
+            completed = writer.completed_phase_attempts("generation")
+            if not completed or chunk_ids("generation") & (
+                set(writer.missing_shards) | writer.unverified_shards
+            ):
+                raise ProductionResumeError(
+                    "P05A replay requires a completed verified generation"
+                )
+            predecessor, _ = _phase_record(authority, completed[-1])
+        if not chunk_ids(phase) & (
+            set(writer.missing_shards) | writer.unverified_shards
+        ):
+            raise ProductionResumeError("P05A phase is already complete")
+        retry = bool(writer.phase_attempts(phase))
+        allowance = {
+            "generation": "generation_cpu_seconds",
+            "independent_replay": "replay_cpu_seconds",
+        }
+        seconds = config["allowance"][
+            "retry_cpu_seconds" if retry else allowance[phase]
+        ]
+        request = writer.begin_attempt(
+            seconds * 1_000_000, phase=phase, kind="retry" if retry else "initial"
+        )
+        return _metered_phase(
+            repo,
+            run_id,
+            config,
+            writer,
+            authority,
+            request,
+            root,
+            predecessor,
+            after_publication,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class DiagnosticReadback:
+    package: SealedPackage
+    science_sha256: str
+    accounting_key: str
+    measurement: Mapping[str, Any]
+
+
+def _sealed_input(
+    package: SealedPackage, authority: DurableSupervisor
+) -> tuple[dict[str, Any], dict[str, str]]:
+    published = dict(package.published_by)
+    completed = {
+        receipt.attempt_id
+        for receipt in package.metered_attempts
+        if receipt.status == "completed"
+    }
+    requests = {request.attempt_id: request for request in package.attempt_requests}
+    input_rows: dict[str, Any] = {}
+    digests: dict[str, str] = {}
+    for phase in PHASES:
+        eligible = completed.copy()
+        names = chunk_ids(phase)
+        for name in names:
+            revalidators = {
+                item.retry_attempt_id
+                for item in package.retained_verifications
+                if item.shard_id == name and item.phase == phase
+            }
+            eligible.intersection_update({published[name]} | revalidators)
+        if len(eligible) != 1:
+            raise ProductionResumeError(
+                "P05A phase custody lacks one complete verifying attempt"
+            )
+        request = requests[eligible.pop()]
+        if request.phase != phase:
+            raise ProductionResumeError("P05A sealed phase has a foreign receipt")
+        science, events = _phase_record(authority, request)
+        digests[phase] = science
+        input_rows[phase] = {
+            "events": events,
+            "shards": {
+                name: package.read_shard(name).decode("utf-8") for name in names
+            },
+        }
+    return input_rows, digests
+
+
+def _readback_process(
+    repo: Path,
+    run_id: str,
+    config: Mapping[str, Any],
+    package: SealedPackage,
+    authority: DurableSupervisor,
+    deadline: float,
+) -> tuple[str, dict[str, Any]]:
+    inputs, digests = _sealed_input(package, authority)
+    if len(set(digests.values())) != 1:
+        raise ProductionResumeError("P05A sealed generation and replay disagree")
+    body = _bytes(inputs)
+    limits = config["recovery_limits"]
+    staging = min(
+        limits["temporary_bytes"], limits["combined_bytes"] - package.retained_bytes
+    )
+    if len(body) > MAX_FRAME_BYTES:
+        raise ProductionResumeError(
+            "P05A sealed numerical input exceeds the frame allowance"
+        )
+    capture = min(
+        MAX_FRAME_BYTES, staging - len(body) - MAX_CONTROL_BYTES - HEADER.size
+    )
+    if capture <= HEADER.size:
+        raise ProductionResumeError("P05A sealed verification lacks staging allowance")
+    ticket = _ticket(
+        "readback",
+        run_id,
+        package.identity,
+        cpu_seconds=config["sealed_verification"]["cpu_seconds"],
+        capture_bytes=capture,
+        input_bytes=len(body),
+    )
+    with (
+        tempfile.TemporaryFile(dir=authority.path.parent) as control,
+        tempfile.TemporaryFile(dir=authority.path.parent) as output,
+    ):
+        control.write(ticket)
+        control.write(HEADER.pack(len(body)))
+        control.write(body)
+        control.seek(0)
+        seconds = deadline - time.monotonic()
+        if seconds <= 0:
+            raise TimeoutError(
+                "P05A sealed verification wall allowance exhausted during preparation"
+            )
+        child = subprocess.run(
+            worker_command(repo),
+            cwd=repo,
+            stdin=control,
+            stdout=output,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            timeout=seconds,
+            check=False,
+        )
+        if child.returncode:
+            raise ProductionResumeError(
+                f"P05A sealed verification exited ({child.returncode})"
+            )
+        report = _frame_available(output, capture)
+        if (
+            report is None
+            or report.get("schema") != WORKER_SCHEMA
+            or report.get("role") != "readback"
+            or report.get("config_sha256") != package.identity.config_digest
+            or report.get("digests") != digests
+        ):
+            raise ProductionResumeError("P05A sealed numerical verification differs")
+        metrics = {
+            "worker_pid": report["pid"],
+            "proof_events_by_phase": {
+                name: len(report["proof_events"][name]) for name in PHASES
+            },
+            "input_bytes": os.fstat(control.fileno()).st_size,
+            "capture_bytes": os.fstat(output.fileno()).st_size,
+            "manifest_sha256": package.manifest_sha256,
+        }
+    return digests["generation"], metrics
+
+
+def readback_diagnostic_seal(
+    repo: Path,
+    run_id: str,
+    authority: DurableSupervisor,
+    expected_identity: ProductionIdentity,
+) -> DiagnosticReadback:
+    """Read an authenticated seal and debit fresh numerical verification separately."""
+    repo = repo.resolve(strict=True)
+    if authority.path.is_relative_to(repo):
+        raise ProductionResumeError("P05A verification authority must be external")
+    run, config = load_p05a_diagnostic_admission(repo, run_id, read_only=True)
+    _execution_limits(config)
+    if _campaign_inputs(run).campaign_id != expected_identity.campaign_id:
+        raise ProductionResumeError("P05A readback campaign identity differs")
+    assert run.config and run.bank and run.task
+    if (run.config.sha256, run.bank.sha256, run.task.sha256) != (
+        expected_identity.config_digest,
+        expected_identity.bank_digest,
+        expected_identity.task_digest,
+    ):
+        raise ProductionResumeError(
+            "P05A readback requires the exact admitted identity"
+        )
+    limits = config["sealed_verification"]
+    key = hashlib.sha256(
+        _bytes({"run_id": run_id, "identity": asdict(expected_identity)})
+    ).hexdigest()
+    start = time.monotonic()
+    cpu_start = time.process_time() + _cpu(resource.getrusage(resource.RUSAGE_CHILDREN))
+    authority.reserve_readback(key, limits)
+    data: dict[str, Any] = {"status": "failed"}
+    try:
+        package = verify_sealed_p05a(
+            repo,
+            run_id,
+            expected_identity=expected_identity,
+            read_meter=authority.read_meter,
+            supervisor=authority,
+        )
+        if package.status != "completed":
+            raise ProductionResumeError(
+                "P05A cannot replay a censored sealed diagnostic"
+            )
+        science, metrics = _readback_process(
+            repo,
+            run_id,
+            config,
+            package,
+            authority,
+            start + limits["wall_seconds"],
+        )
+        data.update(metrics, science_sha256=science, status="completed")
+    except (TimeoutError, subprocess.TimeoutExpired):
+        data["status"] = "censored"
+        raise
+    finally:
+        children = resource.getrusage(resource.RUSAGE_CHILDREN)
+        elapsed = time.monotonic() - start
+        cpu = time.process_time() + _cpu(children) - cpu_start
+        rss = _rss_peak(resource.getrusage(resource.RUSAGE_SELF)) + _rss_peak(children)
+        if (
+            elapsed > limits["wall_seconds"]
+            or cpu > limits["cpu_seconds"]
+            or rss > config["recovery_limits"]["rss_bytes"]
+        ):
+            data["status"] = "censored"
+        data.update(
+            cpu_microseconds=math.ceil(cpu * 1_000_000),
+            wall_seconds=elapsed,
+            observed_rss_bytes=rss,
+        )
+        authority.settle_readback(key, data)
+    if data["status"] != "completed":
+        raise ProductionResumeError(
+            "P05A independent sealed readback exceeded a registered allowance"
+        )
+    return DiagnosticReadback(package, science, key, data)

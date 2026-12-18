@@ -348,6 +348,24 @@ class DurableSupervisor:
             return False
         return True
 
+    def reserve_readback(self, key: str, limits: Mapping[str, int]) -> None:
+        """Debit the independent one-use verification outside sealed custody."""
+        with self._transaction(write=True) as state:
+            reads = state.setdefault("sealed_reads", {})
+            _check(key not in reads and limits["max_attempts"] == 1)
+            reads[key] = {"limits": dict(limits), "receipt": None}
+
+    def settle_readback(self, key: str, receipt: Mapping[str, Any]) -> None:
+        with self._transaction(write=True) as state:
+            read = state["sealed_reads"][key]
+            _check(read["receipt"] is None)
+            read["receipt"] = json.loads(_bytes(dict(receipt)))
+
+    def readback_receipt(self, key: str) -> Mapping[str, Any] | None:
+        with self._transaction() as state:
+            read = state.get("sealed_reads", {}).get(key)
+            return None if read is None else read["receipt"]
+
     def _result(self, request: AttemptRequest) -> _State:
         with self._transaction() as state:
             entry, slot = _attempt(state, request)
@@ -514,7 +532,9 @@ class AttemptMeter:
 
     def _sample(self, child: int | None = None) -> None:
         self._assert_root()
-        usage = _archive_usage(self._root, concurrent=child is not None)
+        usage = _archive_usage(
+            self._root, concurrent=self._running or child is not None
+        )
         self._storage.observe_archive(usage.retained, usage.temporary)
         self._retained, self._temporary, self._combined = self._storage.peaks
         rss = self._rss(self._pid)
@@ -576,6 +596,7 @@ class AttemptMeter:
         *,
         cwd: Path,
         env: Mapping[str, str] | None = None,
+        stdin: BinaryIO | None = None,
         stdout: BinaryIO | int | None = None,
         stderr: BinaryIO | int | None = None,
         wall_seconds: float | None = None,
@@ -586,6 +607,7 @@ class AttemptMeter:
                 argv,
                 cwd=cwd,
                 env=env,
+                stdin=stdin,
                 stdout=stdout,
                 stderr=stderr,
                 wall_seconds=wall_seconds,
@@ -597,6 +619,7 @@ class AttemptMeter:
         *,
         cwd: Path,
         env: Mapping[str, str] | None = None,
+        stdin: BinaryIO | None = None,
         stdout: BinaryIO | int | None = None,
         stderr: BinaryIO | int | None = None,
         wall_seconds: float | None = None,
@@ -604,6 +627,8 @@ class AttemptMeter:
         """Launch and reap a worker with temporary capture or discarded output."""
         self._active()
         _check(not self._running and self._status == "completed")
+        if stdin is not None and not stat.S_ISFIFO(os.fstat(stdin.fileno()).st_mode):
+            raise ValueError("Use an anonymous control pipe for metered worker input")
         if (
             any(
                 isinstance(obj, int)
@@ -651,7 +676,7 @@ class AttemptMeter:
                     list(argv),
                     cwd=cwd,
                     env=environment,
-                    stdin=subprocess.DEVNULL,
+                    stdin=stdin if stdin is not None else subprocess.DEVNULL,
                     stdout=child_stdout,
                     stderr=child_stderr,
                     start_new_session=True,

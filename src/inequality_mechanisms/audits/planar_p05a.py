@@ -96,6 +96,17 @@ _RESERVED = {
 _PILOTS = {name: list(shape) for name, shape in DIAGNOSTIC_SHAPES.items()}
 _RUNS = {*_PILOTS, "p05a_calibration_v1", "p05a_deterministic_v1", "p05a_review_v1"}
 
+P05A_SOFTWARE_QUALIFICATION_ID = "p05a_software_qualification_v1"
+P05A_SOFTWARE_QUALIFICATION_SCOPE = "software_qualification"
+P05A_SOFTWARE_QUALIFICATION_SHAPE = (5, 4, 16)
+P05A_SOFTWARE_QUALIFICATION_SHARDS = {
+    f"{phase}/{kind}": f"batches/{phase}/{kind}.json"
+    for phase in PHASES
+    for kind in ("primary", "timed")
+}
+_SOFTWARE_AUTHORIZATION = "explicit_registered_software_qualification"
+_DIAGNOSTIC_TASK = ("span_j1_175_j2_175", "application", "application_000")
+
 
 def _candidate_shards(raw: Any) -> tuple[tuple[str, str], ...]:
     """Reject name collisions even on case-insensitive, normalization-folding disks."""
@@ -125,6 +136,8 @@ def inspect_p05a_run(repo_root: Path, run_id: str) -> PlanarRunAdmission:
     roots = {Path(root).name: root for root in registry.result_roots}
     admissions = payload["run_admissions"]
     flags = payload.get("launch_authorization")
+    software_only = flags == _SOFTWARE_AUTHORIZATION
+    roster = _RUNS | {P05A_SOFTWARE_QUALIFICATION_ID} if software_only else _RUNS
     if (
         registry.branch != PLANAR_MISSION_BRANCH
         or registry.base_commit != P05A_REVIEWED_COMMIT
@@ -134,10 +147,26 @@ def inspect_p05a_run(repo_root: Path, run_id: str) -> PlanarRunAdmission:
         != {"path": P05A_PROTOCOL_REL.as_posix(), "sha256": P05A_PROTOCOL_SHA256}
         or not isinstance(admissions, Mapping)
         or set(admissions) != set(roots)
-        or set(roots) != _RUNS
-        or flags not in {"software_only", "explicit_registered_admissions"}
+        or set(roots) != roster
+        or flags
+        not in {
+            "software_only",
+            "explicit_registered_admissions",
+            _SOFTWARE_AUTHORIZATION,
+        }
     ):
         raise RunAdmissionError("P05A mission identity or admission roster differs")
+    if software_only and any(
+        not isinstance(admissions[name], Mapping)
+        or set(admissions[name]) != {"status", "reason"}
+        or admissions[name]["status"] != "reserved"
+        or not isinstance(admissions[name]["reason"], str)
+        or not admissions[name]["reason"].strip()
+        for name in _RUNS
+    ):
+        raise RunAdmissionError(
+            "P05A software qualification requires all five runs reserved"
+        )
     locks = {lock.path: (lock.kind, lock.object_id) for lock in registry.locks}
     if locks.get(PLANAR_RESULT_PARENT.as_posix()) != ("tree", _P05A_RESULTS_TREE):
         raise RunAdmissionError("P05A requires the reviewed v1 results tree lock")
@@ -151,9 +180,14 @@ def inspect_p05a_run(repo_root: Path, run_id: str) -> PlanarRunAdmission:
         raise RunAdmissionError("P05A requires an admission reason")
     if admission.get("status") == "reserved" and set(admission) == {"status", "reason"}:
         return PlanarRunAdmission(run_id, roots[run_id], "reserved", reason)
+    authorization = (
+        _SOFTWARE_AUTHORIZATION
+        if run_id == P05A_SOFTWARE_QUALIFICATION_ID
+        else "explicit_registered_admissions"
+    )
     if (
         admission.get("status") != "admitted"
-        or flags != "explicit_registered_admissions"
+        or flags != authorization
         or set(admission) != {"status", "reason", "inputs", "expected_shards"}
     ):
         raise RunAdmissionError("P05A has no explicit registered run authorization")
@@ -161,6 +195,11 @@ def inspect_p05a_run(repo_root: Path, run_id: str) -> PlanarRunAdmission:
     if not isinstance(inputs, Mapping) or set(inputs) != {"config", "bank", "task"}:
         raise RunAdmissionError("P05A requires committed config, bank and task inputs")
     shards = _candidate_shards(admission["expected_shards"])
+    if (
+        run_id == P05A_SOFTWARE_QUALIFICATION_ID
+        and dict(shards) != P05A_SOFTWARE_QUALIFICATION_SHARDS
+    ):
+        raise RunAdmissionError("P05A software qualification requires paired shards")
     return PlanarRunAdmission(
         run_id,
         roots[run_id],
@@ -305,10 +344,17 @@ def verify_p05a_admitted_inputs(
         raise RunAdmissionError(
             "P05A recovery budgets exceed or lack a registered allowance"
         )
+    if run.run_id == P05A_SOFTWARE_QUALIFICATION_ID:
+        _verify_software_qualification(repo, run, config)
+        return identity
+    if config.get("scope") == P05A_SOFTWARE_QUALIFICATION_SCOPE:
+        raise ProductionSourceError(
+            "P05A software qualification cannot adopt a science run"
+        )
     if run.run_id in _PILOTS and (
         config.get("settings") != _PILOTS[run.run_id]
         or (config.get("case_id"), config.get("bank_id"), config.get("task_id"))
-        != ("span_j1_175_j2_175", "application", "application_000")
+        != _DIAGNOSTIC_TASK
     ):
         raise ProductionSourceError("P05A pilot shape differs from its declared work")
     if run.run_id in _PILOTS:
@@ -318,6 +364,81 @@ def verify_p05a_admitted_inputs(
             "P05A needs a verified campaign or derived-product admission adapter"
         )
     return identity
+
+
+def _verify_software_qualification(
+    repo: Path, run: PlanarRunAdmission, config: Mapping[str, Any]
+) -> None:
+    settings = config.get("settings")
+    work = config.get("timing_work")
+    wall = config.get("worker_wall_seconds")
+    verification = config.get("sealed_verification")
+    if (
+        not isinstance(wall, Mapping)
+        or set(wall) != set(PHASES)
+        or any(type(value) is not int or value <= 0 for value in wall.values())
+        or not isinstance(verification, Mapping)
+        or set(verification) != {"cpu_seconds", "wall_seconds", "max_attempts"}
+        or any(type(value) is not int or value <= 0 for value in verification.values())
+        or verification["max_attempts"] != 1
+    ):
+        raise RunAdmissionError(
+            "P05A software qualification requires explicit work and verification limits"
+        )
+    if (
+        config.get("scope") != P05A_SOFTWARE_QUALIFICATION_SCOPE
+        or (config.get("case_id"), config.get("bank_id"), config.get("task_id"))
+        != _DIAGNOSTIC_TASK
+        or not isinstance(settings, list)
+        or any(type(value) is not int for value in settings)
+        or tuple(settings) != P05A_SOFTWARE_QUALIFICATION_SHAPE
+        or not isinstance(work, Mapping)
+        or set(work) != set(PHASES)
+        or dict(run.expected_shards) != P05A_SOFTWARE_QUALIFICATION_SHARDS
+    ):
+        raise ProductionSourceError("P05A software qualification task or scope differs")
+
+    try:
+        model = nominal_loss_model(load_p05a_protocol(repo).config)
+        contracts = [_work_contract(work[phase]) for phase in PHASES]
+        generation = contracts[0]
+        source = generation.source_revision
+        if _git(repo, "merge-base", source, "HEAD").strip() != source or any(
+            _git(repo, "rev-parse", f"{source}:{item}")
+            != _git(repo, "rev-parse", f"HEAD:{item}")
+            for item in ("src", "scripts", "pyproject.toml")
+        ):
+            raise ValueError("P05A software qualification source changed")
+        for phase, contract in zip(PHASES, contracts, strict=True):
+            if (
+                contract.run_id != run.run_id
+                or contract.phase != phase
+                or contract.source_revision != source
+                or contract.graph_sha256 != generation.graph_sha256
+                or contract.execution_sha256 != generation.execution_sha256
+                or contract.max_attempts > config["recovery_limits"]["max_attempts"]
+            ):
+                raise ValueError("P05A software qualification work binding differs")
+            contract.check_input(*_DIAGNOSTIC_TASK, *P05A_SOFTWARE_QUALIFICATION_SHAPE)
+            contract.check_model(model)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise RunAdmissionError(
+            "P05A software qualification work is not admitted"
+        ) from exc
+
+
+def load_p05a_diagnostic_admission(
+    repo: Path, run_id: str, *, read_only: bool = False
+) -> tuple[PlanarRunAdmission, Mapping[str, Any]]:
+    """Open the committed contract only for an exact diagnostic admission."""
+    if run_id not in {*_PILOTS, P05A_SOFTWARE_QUALIFICATION_ID}:
+        raise RunAdmissionError("P05A run is outside the diagnostic adapter")
+    run = inspect_p05a_run(repo, run_id)
+    verify_p05a_admitted_inputs(repo, run, read_only=read_only)
+    assert run.config is not None
+    config = _duplicate_safe_json(_verified_input_file(repo, run.config))
+    assert isinstance(config, Mapping)
+    return run, config
 
 
 def _reviewed_memory_inputs(

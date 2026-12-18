@@ -13,14 +13,17 @@ import subprocess
 import time
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 from inequality_mechanisms.audits.p05a_memory import (
     VerifiedGraphDimensions,
     verified_historical_dimensions,
+    verify_runtime_dimensions,
 )
+from inequality_mechanisms.audits.planar_paths import PlanarRunAdmission
 from inequality_mechanisms.experiments.planar_paths.acceptance import (
     AttemptKey,
     RefinementSetting,
@@ -67,6 +70,7 @@ _PROPOSED = {
     "p05a_probe_timing_v1": (65, 32, 512),
     "p05a_probe_spatial_v1": (129, 32, 256),
 }
+_PHASES = ("generation", "independent_replay")
 _FAMILIES = {"primary": ("travel", "load", "loss"), "timed": ("with_waits", "no_waits")}
 
 
@@ -119,7 +123,7 @@ def _execution(protocol: PlanarProtocol) -> str:
     )
 
 
-def _approved_rehearsal(repo: Path, supplied: PlanarProtocol) -> PlanarProtocol:
+def _reduced_protocol(repo: Path) -> PlanarProtocol:
     approved = load_p05a_protocol(repo)
     approved.config["numerics"].update(
         grid_ladder=[5, 9, 17],
@@ -127,6 +131,11 @@ def _approved_rehearsal(repo: Path, supplied: PlanarProtocol) -> PlanarProtocol:
         timed_ticks_ladder=[8, 16, 32],
         calibration_reference={"grid_n": 5, "edge_samples": 4, "timed_ticks": 16},
     )
+    return approved
+
+
+def _approved_rehearsal(repo: Path, supplied: PlanarProtocol) -> PlanarProtocol:
+    approved = _reduced_protocol(repo)
     if canonical_bytes(asdict(supplied)) != canonical_bytes(asdict(approved)):
         raise ValueError(
             "P05A rehearsal inputs differ from the frozen physical protocol"
@@ -209,6 +218,93 @@ def _scope(
     # substitute for a verified worker reservation and independent metering.
     verified_historical_dimensions(repo, w.run_id)
     raise ValueError("P05A scientific diagnostics require a metered admitted worker")
+
+
+@dataclass(frozen=True, slots=True)
+class AdmittedDiagnosticScope:
+    """Exact repository admission and independently resolved numerical inputs."""
+
+    repo: Path
+    admission: PlanarRunAdmission
+    protocol: PlanarProtocol
+    contracts: Mapping[str, TimingWorkContract]
+    dimensions: VerifiedGraphDimensions
+    historical_edges: int
+    read_only: bool
+
+    def _contract(self, phase: str) -> TimingWorkContract:
+        if phase not in self.contracts:
+            raise ValueError("P05A diagnostic phase is not admitted")
+        return self.contracts[phase]
+
+
+def load_admitted_diagnostic_scope(
+    repo: Path, run_id: str, *, read_only: bool = False
+) -> AdmittedDiagnosticScope:
+    """Resolve committed inputs for a worker or separately authorized reader."""
+    from inequality_mechanisms.audits.planar_p05a import (
+        P05A_SOFTWARE_QUALIFICATION_ID,
+        _work_contract,
+        load_p05a_diagnostic_admission,
+    )
+
+    repo = repo.resolve(strict=True)
+    admission, config = load_p05a_diagnostic_admission(
+        repo, run_id, read_only=read_only
+    )
+    reduced = run_id == P05A_SOFTWARE_QUALIFICATION_ID
+    expected_shape = _SMALL if reduced else _PROPOSED.get(run_id)
+    if (
+        admission.status != "admitted"
+        or admission.run_id != run_id
+        or expected_shape is None
+        or canonical_bytes(config.get("settings")) != canonical_bytes(expected_shape)
+        or tuple(config.get(k) for k in ("case_id", "bank_id", "task_id")) != _TASK
+        or {key for key, _ in admission.expected_shards}
+        != {f"{phase}/{family}" for phase in _PHASES for family in _FAMILIES}
+    ):
+        raise ValueError("P05A diagnostic admission differs from its exact task")
+    protocol = _reduced_protocol(repo) if reduced else load_p05a_protocol(repo)
+    settings = RefinementSetting(*expected_shape)
+    model = nominal_loss_model(protocol.config)
+    work_records = config["timing_work"]
+    if not isinstance(work_records, Mapping) or set(work_records) != set(_PHASES):
+        raise ValueError("P05A needs each admitted diagnostic work phase")
+    contracts = {phase: _work_contract(work_records[phase]) for phase in _PHASES}
+    generation = contracts["generation"]
+    for phase, work in contracts.items():
+        work.check_input(*_TASK, *expected_shape)
+        work.check_model(model)
+        if (
+            work.phase != phase
+            or work.run_id != run_id
+            or work.graph_sha256 != generation.graph_sha256
+            or work.source_revision != generation.source_revision
+            or work.execution_sha256 != generation.execution_sha256
+        ):
+            raise ValueError("P05A diagnostic phase work identities differ")
+
+    graph = ExpectedGraphCache(repo, protocol)(
+        AttemptKey(*_TASK, "fourbar", "historical_b", "timed_loss"), settings
+    )
+    if graph.identity["sha256"] != generation.graph_sha256:
+        raise ValueError("P05A admitted diagnostic graph identity changed")
+    nodes, edges = len(graph.arrays["q"]), len(graph.arrays["directed_edges"])
+    dimensions = (
+        VerifiedGraphDimensions(generation.graph_sha256, nodes, edges)
+        if reduced
+        else verified_historical_dimensions(repo, run_id)
+    )
+    verify_runtime_dimensions(dimensions, nodes=nodes, directed_edges=edges)
+    return AdmittedDiagnosticScope(
+        repo,
+        admission,
+        protocol,
+        MappingProxyType(contracts),
+        dimensions,
+        int(graph.arrays["b_edges"].sum()),
+        read_only,
+    )
 
 
 def _tagged(work: TimingWorkContract, emit: Emit) -> Emit:
@@ -303,6 +399,27 @@ def run_diagnostic(
     """Build and verify two stable science shards under one task allowance."""
     protocol, dimensions, _ = _scope(repo, protocol, contract)
     return _run_task(repo, protocol, contract, dimensions, emit=emit)
+
+
+def run_admitted_diagnostic(
+    scope: AdmittedDiagnosticScope, phase: str, *, emit: Emit
+) -> tuple[dict[str, bytes], str]:
+    """Execute one phase and return produced shards plus verified science identity."""
+    if scope.read_only:
+        raise ValueError("P05A a read-only scope cannot start a diagnostic worker")
+    contract = scope._contract(phase)
+    events: list[dict[str, Any]] = []
+
+    def collect(event: dict[str, Any]) -> None:
+        events.append(json.loads(canonical_bytes(event)))
+        emit(event)
+
+    shards = _run_task(
+        scope.repo, scope.protocol, contract, scope.dimensions, emit=collect
+    )
+    obs = _decode_science(scope.protocol, contract, shards)
+    _verify_work(contract, obs, events, scope.dimensions, scope.historical_edges)
+    return shards, digest_operands(obs)
 
 
 def _run_task(
@@ -694,18 +811,36 @@ def verify_diagnostic(
     )
 
 
-def _verify_task(
-    repo: Path,
-    protocol: PlanarProtocol,
-    contract: TimingWorkContract,
+def verify_admitted_diagnostic(
+    scope: AdmittedDiagnosticScope,
+    phase: str,
     shards: Mapping[str, bytes],
-    dimensions: VerifiedGraphDimensions,
-    historical_edges: int,
     *,
     events: Sequence[Mapping[str, Any]],
     emit: Emit,
 ) -> str:
-    """Verify the shared science bytes after the caller resolves trusted scope."""
+    """Independently verify sealed science with the trusted publishing phase."""
+    if not scope.read_only:
+        raise ValueError(
+            "P05A sealed verification requires a read-only diagnostic scope"
+        )
+    return _verify_task(
+        scope.repo,
+        scope.protocol,
+        scope._contract(phase),
+        shards,
+        scope.dimensions,
+        scope.historical_edges,
+        events=events,
+        emit=emit,
+    )
+
+
+def _decode_science(
+    protocol: PlanarProtocol,
+    contract: TimingWorkContract,
+    shards: Mapping[str, bytes],
+) -> dict[str, Any]:
     if set(shards) != {f"{contract.phase}/{k}" for k in _FAMILIES}:
         raise ValueError("P05A diagnostic phase roster differs")
     grid, samples, ticks = contract.shape
@@ -739,13 +874,16 @@ def _verify_task(
             raise ValueError("P05A diagnostic shard header differs")
         obs["measured_graph"] = item["graph"]
         obs["route_results" if family == "primary" else "timed_results"] = item["rows"]
-    fresh: list[dict[str, Any]] = []
+    return obs
 
-    def collect(event: dict[str, Any]) -> None:
-        fresh.append(dict(event))
-        emit(event)
 
-    _validate(repo, protocol, contract, obs, _tagged(contract, collect))
+def _verify_work(
+    contract: TimingWorkContract,
+    obs: Mapping[str, Any],
+    events: Sequence[Mapping[str, Any]],
+    dimensions: VerifiedGraphDimensions,
+    historical_edges: int,
+) -> None:
     try:
         _check_events(
             contract,
@@ -756,6 +894,29 @@ def _verify_task(
         )
     except (KeyError, TypeError) as exc:
         raise ValueError("P05A malformed diagnostic work receipt") from exc
+
+
+def _verify_task(
+    repo: Path,
+    protocol: PlanarProtocol,
+    contract: TimingWorkContract,
+    shards: Mapping[str, bytes],
+    dimensions: VerifiedGraphDimensions,
+    historical_edges: int,
+    *,
+    events: Sequence[Mapping[str, Any]],
+    emit: Emit,
+) -> str:
+    """Verify the shared science bytes after the caller resolves trusted scope."""
+    obs = _decode_science(protocol, contract, shards)
+    fresh: list[dict[str, Any]] = []
+
+    def collect(event: dict[str, Any]) -> None:
+        fresh.append(dict(event))
+        emit(event)
+
+    _validate(repo, protocol, contract, obs, _tagged(contract, collect))
+    _verify_work(contract, obs, events, dimensions, historical_edges)
 
     def stable_proofs(records: Sequence[Mapping[str, Any]]) -> list[bytes]:
         # Independent executions may use different wall/CPU time and RSS.

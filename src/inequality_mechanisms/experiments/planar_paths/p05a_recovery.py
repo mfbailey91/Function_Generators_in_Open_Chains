@@ -1025,6 +1025,30 @@ class RecoveryWriter:
         )
 
     @property
+    def identity(self) -> ProductionIdentity:
+        return ProductionIdentity(**self._payload["identity"])
+
+    @property
+    def unverified_shards(self) -> frozenset[str]:
+        return frozenset(_missing_verifications(self._payload))
+
+    def phase_attempts(self, phase: str) -> tuple[AttemptRequest, ...]:
+        return tuple(
+            request
+            for request in _requests(self._state).values()
+            if request.phase == phase
+        )
+
+    def completed_phase_attempts(self, phase: str) -> tuple[AttemptRequest, ...]:
+        settled = _settled_receipts(self._state)
+        return tuple(
+            request
+            for request in self.phase_attempts(phase)
+            if request.attempt_id in settled
+            and settled[request.attempt_id].status == "completed"
+        )
+
+    @property
     def spent_cpu_microseconds(self) -> int:
         result = self._state["spent_cpu_microseconds"]
         assert type(result) is int
