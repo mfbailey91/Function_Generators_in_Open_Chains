@@ -1,6 +1,7 @@
 """Real registered disposable worker, retry, and independently metered readback."""
 
 import json
+import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
@@ -262,6 +263,30 @@ def test_paid_replay_recovery_and_cli_receipt(disposable, monkeypatch, capsys):
     assert inventory() == paid
     with pytest.raises(ProductionResumeError, match="unfinalized supervisor link"):
         replay()
+
+    # A later review commit supports offline readback of a receipt. The one
+    # paid reader must run on the exact original admission commit.
+    subprocess.run(
+        ["git", "commit", "--allow-empty", "-m", "Disposable later review"],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+    )
+    review = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+    ).strip()
+    try:
+        before_review_attempt = authority.path.read_bytes()
+        with pytest.raises(ProductionSourceError, match="executable revision changed"):
+            readback_diagnostic_seal(repo, RUN, authority, generation.identity)
+        assert authority.path.read_bytes() == before_review_attempt
+    finally:
+        subprocess.run(
+            ["git", "update-ref", "HEAD", generation.identity.source_revision, review],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+        )
 
     def readback():
         try:

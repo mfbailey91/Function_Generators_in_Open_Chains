@@ -445,7 +445,8 @@ def _fixture_accounting_agrees(
         or not set(pids) <= set(observed_pids)
     ):
         return False
-    return record["published_by"] == {
+    publishers = record.get("published_by")
+    return isinstance(publishers, dict) and publishers == {
         "generation/primary": ids[0],
         "generation/timed": ids[1] if interrupted else ids[0],
         "independent_replay/primary": ids[-1],
@@ -514,7 +515,7 @@ def _fixture_receipt(
         record, case.get("observed_pids"), expected.interrupted
     ):
         return None
-    return record
+    return dict(record)
 
 
 def _git(repo: Path, *args: str) -> str:

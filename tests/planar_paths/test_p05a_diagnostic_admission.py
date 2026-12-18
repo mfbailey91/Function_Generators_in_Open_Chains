@@ -76,6 +76,14 @@ def test_staging_cannot_exceed_recovery_combined_or_runtime_peak():
         _verify_diagnostic_capacity(config, allowance, limits, recovery)
 
 
+def test_funded_reservation_cannot_exceed_declared_aggregate_ceiling():
+    config, allowance, limits, recovery = _inputs(1)
+    allowance["replay_cpu_seconds"] += 1
+    recovery["cpu_microseconds"] += 1_000_000
+    with pytest.raises(RunAdmissionError, match="cannot fund both phase reservations"):
+        _verify_diagnostic_capacity(config, allowance, limits, recovery)
+
+
 @pytest.mark.parametrize("phase", PHASES)
 def test_each_phase_can_use_the_single_shared_retry(phase):
     config, allowance, limits, recovery = _inputs(1)

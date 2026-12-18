@@ -309,7 +309,10 @@ def verify_p05a_admitted_inputs(
     except (TypeError, PhaseBBudgetError) as exc:
         raise RunAdmissionError("P05A runtime partitions are invalid") from exc
     if (
-        limits.aggregate_cpu_seconds > admission["generation_cpu_seconds"]
+        (
+            not diagnostic
+            and limits.aggregate_cpu_seconds > admission["generation_cpu_seconds"]
+        )
         or limits.retained_bytes > admission["retained_bytes"]
         or limits.combined_bytes > admission["peak_combined_bytes"]
         or limits.peak_rss_bytes > admission["peak_rss_bytes"]
@@ -388,8 +391,14 @@ def _verify_diagnostic_capacity(
     retry = allowance["retry_cpu_seconds"]
     if retry:
         phase_seconds.append(retry)
+    minimum = (
+        limits.worker_cpu_seconds
+        + limits.supervisor_cpu_seconds
+        + limits.termination_margin_seconds
+    )
     if (
-        limits.aggregate_cpu_seconds > min(phase_seconds)
+        min(phase_seconds) < minimum
+        or max(phase_seconds) > limits.aggregate_cpu_seconds
         or recovery["cpu_microseconds"] != sum(phase_seconds) * 1_000_000
         or recovery["max_attempts"] != len(phase_seconds)
     ):

@@ -723,6 +723,8 @@ def readback_diagnostic_seal(
     expected_identity: ProductionIdentity,
 ) -> DiagnosticReadback:
     """Read an authenticated seal and debit fresh numerical verification separately."""
+    start = time.monotonic()
+    cpu_start = time.process_time() + _cpu(resource.getrusage(resource.RUSAGE_CHILDREN))
     repo = repo.resolve(strict=True)
     if authority.path.is_relative_to(repo):
         raise ProductionResumeError("P05A verification authority must be external")
@@ -739,13 +741,19 @@ def readback_diagnostic_seal(
             "P05A readback requires the exact admitted identity"
         )
     limits = config["sealed_verification"]
-    verifier_revision = worker_source_revision(repo)
+    verifier_revision = worker_source_revision(repo, expected_identity.source_revision)
     key = _readback_key(run_id, expected_identity)
-    start = time.monotonic()
-    cpu_start = time.process_time() + _cpu(resource.getrusage(resource.RUSAGE_CHILDREN))
     with eligible_p05a_readback(
         repo, run_id, expected_identity=expected_identity, supervisor=authority
     ) as (custody, finalization):
+        cpu = time.process_time() + _cpu(resource.getrusage(resource.RUSAGE_CHILDREN))
+        if (
+            time.monotonic() - start >= limits["wall_seconds"]
+            or cpu - cpu_start >= limits["cpu_seconds"]
+        ):
+            raise _ReadbackLimit(
+                "P05A sealed verification allowance exhausted before reservation"
+            )
         authority.reserve_readback(
             key, limits, custody=custody, finalization=finalization
         )
