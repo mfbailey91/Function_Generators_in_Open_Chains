@@ -276,3 +276,15 @@ The two historical probe checks retained their expected censor exits.
 The bounded coarse chapter and decision sheet are ready for owner review.
 Scientific execution remains reserved. Production admission and cumulative
 whole-process accounting remain the earliest unfinished software work.
+
+## P05A.5 follow-up source checkpoint
+
+On `cd7624b1`, the independent review reproduced a post-checkpoint
+false finalization and unaffordable retries. `a13d1b8b` binds the
+physical interpolation and rules out impossible producer counters.
+`586633f9` adds intended-checkpoint authentication, retry tail
+reservation, sampled writer/capture coordination, reap-time worker RSS
+checks and a registered work-attempt cap. The source is committed before
+final testing. The registered worker and independent replay project
+remains open. Both probes and all five scientific registrations remain held.
+See [the follow-up](launch_05/followup/REVIEW.md).
