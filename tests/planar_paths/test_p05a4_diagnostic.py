@@ -5,15 +5,15 @@ from copy import deepcopy
 from dataclasses import replace
 
 import pytest
+from test_p05a2_graph import REPO
+from test_p05a3_physics import small_protocol as small_protocol
+
 from inequality_mechanisms.experiments.planar_paths.p05a_diagnostic import (
     DiagnosticIncomplete,
     rehearsal_contract,
     run_diagnostic,
     verify_diagnostic,
 )
-from test_p05a2_graph import REPO
-from test_p05a3_physics import small_protocol as small_protocol
-
 from inequality_mechanisms.experiments.planar_paths.p05a_operands import canonical_bytes
 
 
@@ -51,6 +51,7 @@ def test_reduced_observation_uses_independent_work_events(small_protocol, diagno
         "duplicate_event",
         "cross_run",
         "missing_proof",
+        "understated_proof",
         "cost",
     ],
 )
@@ -76,6 +77,10 @@ def test_reject_partial_or_forged_observations(small_protocol, diagnostic, fault
         terminals[0]["contract_sha256"] = "0" * 64
     if fault == "missing_proof":
         events.remove(next(e for e in events if e["event"] == "p05a_timing_proof"))
+    if fault == "understated_proof":
+        next(e for e in events if e["event"] == "p05a_timing_proof")[
+            "evaluated_cells"
+        ] = 0
     if fault == "cost":
         row = next(r for r in primary["rows"] if r["objective"] == "loss")
         row["direct_output_linear"]["loss"] = 999
@@ -94,6 +99,13 @@ def test_reduced_only_scope(small_protocol, diagnostic):
             REPO,
             small_protocol,
             replace(work, shape=(65, 32, 512)),
+            emit=lambda _: None,
+        )
+    with pytest.raises(ValueError, match="source"):
+        run_diagnostic(
+            REPO,
+            small_protocol,
+            replace(work, source_revision="0" * 40),
             emit=lambda _: None,
         )
     with pytest.raises(ValueError, match="graph"):

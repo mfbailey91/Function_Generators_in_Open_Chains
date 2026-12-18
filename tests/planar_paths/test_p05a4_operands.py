@@ -100,7 +100,10 @@ def test_two_phase_work_fields(graphs, observations, reader):
     assert row["attempted_relaxations"] > 0
     assert reader(stated, row) == stated
     for name in ("move_arcs", "wait_arcs", "layer_states", "attempted_relaxations"):
-        for value in (-1, True, 0.5, None):
+        original = (
+            row if name == "attempted_relaxations" else row["declared_one_pass_work"]
+        )
+        for value in (-1, True, 0.5, None, 0, float(original[name]), 2**60):
             bad = deepcopy(row)
             target = (
                 bad

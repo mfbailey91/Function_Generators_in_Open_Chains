@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from copy import deepcopy
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import pytest
@@ -22,8 +23,16 @@ from inequality_mechanisms.audits.p05a_qualification import (
     derive_memory_proof,
     verify_diagnostic_memory,
 )
-from inequality_mechanisms.audits.planar_p05a import _reviewed_memory_inputs
+from inequality_mechanisms.audits.planar_p05a import (
+    _reviewed_memory_inputs,
+    _work_contract,
+)
 from inequality_mechanisms.audits.planar_paths import RunAdmissionError
+from inequality_mechanisms.experiments.planar_paths.loss_study import StreamedTiming
+from inequality_mechanisms.experiments.planar_paths.p05a_timing_proof import (
+    TimingVerificationLimits,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_work import TimingWorkContract
 
 REPO = Path(__file__).resolve().parents[2]
 LIMIT = PROCESS_TREE_CEILING - WATCHDOG_RESERVE
@@ -156,3 +165,47 @@ def test_runtime_shape_checked_exactly(wrong):
             nodes={"nodes": 22202, "float": 22203.0, "bool": True}.get(wrong, 22203),
             directed_edges=159457 if wrong == "edges" else 159456,
         )
+
+
+def test_replay_smaller_blocks_expand_tile_bitmap():
+    design = replace(_design(), replay_blocks=(128, 0, 1, 0))
+    proof = derive_memory_proof(design, _basis(design))
+    stages = proof["phase_live_bytes"]
+    before = stages["generation"]["arrival_proof"]
+    after = stages["independent_replay"]["arrival_proof"]
+    assert after["proof_cache"] == 0
+    assert after["proof_tile_bitmap"] == (159456 * 512 + 7) // 8
+    assert after["proof_tile_bitmap"] > before["proof_tile_bitmap"]
+    assert after["proof_scratch"] < before["proof_scratch"]
+    with pytest.raises(ValueError, match="block"):
+        replace(design, replay_blocks=(128, 0, False, 0))
+
+
+@pytest.mark.parametrize("phase", PHASES)
+def test_admission_parses_canonical_typed_phase_only(phase):
+    work = TimingWorkContract(
+        run_id=TIMING,
+        phase=phase,
+        task=("span_j1_175_j2_175", "application", "application_000"),
+        shape=(65, 32, 512),
+        source_revision="a" * 40,
+        model_sha256="b" * 64,
+        graph_sha256="c" * 64,
+        execution_sha256="d" * 64,
+        producer=StreamedTiming(max_duration_cells=1000, max_relaxations=1000),
+        verifier=TimingVerificationLimits(
+            max_transition_cells=1000, max_relaxations=1000
+        ),
+        max_attempts=1,
+        max_attempt_cells=24_000,
+        max_attempt_relaxations=24_000,
+        max_total_cells=24_000,
+        max_total_relaxations=24_000,
+    )
+    encoded = json.loads(json.dumps(asdict(work)))
+    assert _work_contract(encoded) == work
+    with pytest.raises(ValueError, match="canonical"):
+        _work_contract(encoded | {"policies": ["timed_loss"]})
+    encoded["producer"]["edge_block_size"] = True
+    with pytest.raises(ValueError):
+        _work_contract(encoded)

@@ -41,8 +41,34 @@ def isolated(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[Path, Path, guard.ProductionIdentity]:
     """Use the actual common topology, source, and ledger validator."""
+    FixtureSupervisor.create(tmp_path.resolve() / "supervisor.sqlite")
+    return _isolated_repo(
+        tmp_path,
+        monkeypatch,
+        run_id=_RUN,
+        shards=_SHARDS,
+        configuration={
+            "recovery_limits": _LIMITS,
+            "allowance": {
+                "generation_cpu_seconds": 10,
+                "replay_cpu_seconds": 10,
+                "retry_cpu_seconds": 1,
+            },
+        },
+    )
+
+
+def _isolated_repo(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    run_id: str,
+    shards: dict[str, str],
+    configuration: dict[str, Any],
+) -> tuple[Path, Path, guard.ProductionIdentity]:
+    """Commit a tiny fixture registry before exercising the shared writer."""
+    assert run_id.startswith("isolated_") or run_id == "p05a_rehearsal_v1"
     repo = tmp_path.resolve() / "repo"
-    FixtureSupervisor.create(repo.parent / "supervisor.sqlite")
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "codex/planar-load-paths")
     _git(repo, "config", "user.name", "A5 isolated tests")
@@ -51,23 +77,11 @@ def isolated(
     (repo / "frozen").mkdir()
     (repo / "frozen" / "evidence").write_text("protected bytes", encoding="utf-8")
     config = repo / "config.json"
-    config.write_text(
-        json.dumps(
-            {
-                "recovery_limits": _LIMITS,
-                "allowance": {
-                    "generation_cpu_seconds": 10,
-                    "replay_cpu_seconds": 10,
-                    "retry_cpu_seconds": 1,
-                },
-            }
-        ),
-        encoding="utf-8",
-    )
+    config.write_text(json.dumps(configuration), encoding="utf-8")
     _git(repo, "add", ".")
     _git(repo, "commit", "-qm", "frozen operands")
     base = _git(repo, "rev-parse", "HEAD")
-    root_rel = (guard.P05A_RESULT_PARENT / _RUN).as_posix()
+    root_rel = (guard.P05A_RESULT_PARENT / run_id).as_posix()
     mission = repo / guard.P05A_MISSION_REL
     mission.parent.mkdir(parents=True)
     mission.write_text(
@@ -75,7 +89,7 @@ def isolated(
             {
                 "schema_version": "planar.paths.mission.p05a.v1",
                 "study_id": "planar_2r_p05a_v1",
-                "run_admissions": {_RUN: {"expected_shards": _SHARDS}},
+                "run_admissions": {run_id: {"expected_shards": shards}},
                 "mission_id": "a5_test",
                 "branch": "codex/planar-load-paths",
                 "base_commit": base,
@@ -97,7 +111,7 @@ def isolated(
         guard.sha256_file(config),
         "b" * 64,
         "c" * 64,
-        f"planar_2r_p05a_v1/{_RUN}",
+        f"planar_2r_p05a_v1/{run_id}",
     )
     source = _git(repo, "rev-parse", "HEAD")
     admission = SimpleNamespace(
@@ -105,7 +119,7 @@ def isolated(
         config=SimpleNamespace(path="config.json", sha256=inputs.config_digest),
         bank=SimpleNamespace(path="frozen/evidence", sha256=inputs.bank_digest),
         task=SimpleNamespace(path="frozen/evidence", sha256=inputs.task_digest),
-        expected_shards=tuple(_SHARDS.items()),
+        expected_shards=tuple(shards.items()),
         status="admitted",
     )
     # The parent branch tests P05A's exact admission policy. This fixture tests
@@ -131,7 +145,7 @@ def isolated(
         lambda repo, run_id, **kwargs: guard.preflight_resume_generation(
             repo,
             registered_root=root_rel,
-            expected_shards=_SHARDS,
+            expected_shards=shards,
             mission_path=guard.P05A_MISSION_REL,
             **kwargs,
         ),

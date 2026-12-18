@@ -3,8 +3,11 @@
 from dataclasses import replace
 
 import pytest
+from p05a1_operands_fixture import SyntheticGraphs
 from test_p05a2_graph import CASE_095, REPO
 from test_p05a2_graph import graphs as graphs
+from test_p05a_calibration import _rows
+from test_p05a_calibration import inventory as inventory
 
 from inequality_mechanisms.experiments.planar_paths.acceptance import (
     AttemptKey,
@@ -17,6 +20,9 @@ from inequality_mechanisms.experiments.planar_paths.calibration_batches import (
 from inequality_mechanisms.experiments.planar_paths.loss_study import (
     StreamedTiming,
     nominal_loss_model,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_calibration import (
+    reconcile_calibration,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_graph import ExpectedGraphCache
 from inequality_mechanisms.experiments.planar_paths.p05a_timing_proof import (
@@ -170,3 +176,78 @@ def test_incomplete_proof_preserves_witness_and_denied_block(graphs, setup, reas
         assert c.evaluated_cells == 0 and c.denied_cells > 0
     else:
         assert c.performed_relaxations == 0 and c.denied_relaxations > 0
+
+
+def test_reconciliation_scopes_limits_to_each_phase(inventory, setup):
+    protocol, binding, attempts = inventory
+    first = next(row for row in attempts if row.key.timed)
+    key, setting = first.key, first.setting
+    rows = [
+        row
+        for row in attempts
+        if row.key.timed
+        and replace(row.key, objective=key.objective) == key
+        and row.setting == setting
+    ]
+    assert len(rows) == 2
+    raw = _rows(protocol, rows, binding, "generation")
+    replay = _rows(protocol, rows, binding, "independent_replay")
+    task = key.case_id, key.bank_id, key.task_id
+    candidate = replace(
+        setup[-1],
+        run_id=binding["archive_id"].split("/")[-1],
+        verifier=replace(setup[-1].verifier, max_relaxations=1_000_000),
+        max_attempt_relaxations=12_600_000,
+        max_total_relaxations=25_200_000,
+        execution_sha256=binding["execution_sha256"],
+        source_revision=binding["source_revision"],
+        task=task,
+        shape=(setting.grid_n, setting.edge_samples, setting.timed_ticks),
+        graph_sha256=raw[0]["execution"]["graph"]["sha256"],
+    )
+    generation = ("generation", task, setting)
+    independent = ("independent_replay", task, setting)
+
+    def check(contracts):
+        return reconcile_calibration(
+            protocol,
+            binding,
+            raw,
+            replay,
+            generation_graph=SyntheticGraphs(protocol),
+            replay_graph=SyntheticGraphs(protocol),
+            work_contracts=contracts,
+        )
+
+    for contracts in (
+        {},
+        {generation: replace(candidate, source_revision="b" * 40)},
+        {generation: candidate, independent: candidate},
+    ):
+        with pytest.raises(ValueError, match="work missing or misbound"):
+            check(contracts)
+    restricted = replace(
+        candidate,
+        phase="independent_replay",
+        verifier=replace(candidate.verifier, max_transition_cells=0),
+    )
+    with pytest.raises(TimingVerificationIncomplete) as failure:
+        check({generation: candidate, independent: restricted})
+    assert failure.value.phase == "independent_replay"
+    assert failure.value.proof.reason == "transition_cell_limit"
+
+
+def test_bound_work_does_not_implicitly_retry_after_exhaustion(setup):
+    graph, key, model, dt, contract = setup
+    args = dict(horizon=16, tick_duration=dt, model=model)
+    timing = replace(
+        contract, verifier=replace(contract.verifier, max_working_bytes=1)
+    ).new_verifier()
+    result = timing.prove(graph, key, **args)
+    assert not result.complete and result.reason == "working_memory_limit"
+    assert result.counters.topology_edges == len(graph.arrays["directed_edges"])
+    assert result.counters.passes_started == result.counters.label_bytes == 0
+    with pytest.raises(ValueError, match="new metered attempt"):
+        timing.prove(graph, key, **args)
+    with pytest.raises(ValueError, match="clock"):
+        timing.prove(graph, key, horizon=16, tick_duration=dt * 2, model=model)

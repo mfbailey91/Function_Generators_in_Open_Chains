@@ -9,15 +9,15 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
 
 import pytest
+from test_p05a_recovery import _RUN
+from test_p05a_recovery import isolated as isolated
+
+from inequality_mechanisms.experiments.planar_paths import p05a_recovery as rec
 from inequality_mechanisms.experiments.planar_paths.p05a_meter import (
     AttemptMeter,
     DurableSupervisor,
     MeterUnavailable,
 )
-from test_p05a_recovery import _RUN
-from test_p05a_recovery import isolated as isolated
-
-from inequality_mechanisms.experiments.planar_paths import p05a_recovery as rec
 from inequality_mechanisms.experiments.planar_paths.p05a_supervisor import (
     SupervisorEvent,
     SupervisorKey,
@@ -104,6 +104,8 @@ def test_worker_death_retry_meter_on_reopen(isolated):
         with pytest.raises(MeterUnavailable):
             AttemptMeter(store, req, root)
         with tempfile.TemporaryFile() as output:
+            with pytest.raises(ValueError, match="temporary file"):
+                meter.run([sys.executable, "-V"], cwd=repo, stdout=output.fileno())
             assert (
                 meter.run(
                     [sys.executable, "-c", "print('payload')"],
@@ -126,7 +128,7 @@ def test_worker_death_retry_meter_on_reopen(isolated):
         assert receipt.cpu_microseconds > 0
         assert receipt.retained_bytes >= len(b"payload\n")
         assert receipt.temporary_bytes >= len(b"payload\n")
-        assert receipt.combined_bytes >= receipt.retained_bytes
+        assert receipt.combined_bytes >= receipt.retained_bytes + len(b"payload\n")
         assert receipt.rss_bytes > 0 and receipt.custody_event_count == 1
         assert store.read_meter(rec.SettlementRequest(**asdict(req))) is None
         assert writer.settle_attempt() == receipt
@@ -206,3 +208,87 @@ def test_meter_death_keeps_unknown_spending_held(isolated):
             AttemptMeter(after, req, root)
         with pytest.raises(rec.ProductionResumeError, match="spending is unknown"):
             writer.settle_attempt()
+
+
+def test_meter_requires_right_archive_before_spending(isolated):
+    repo, root, _ = isolated
+    store = DurableSupervisor.provision(repo.parent / "auth", _SECRET)
+    with rec.open_p05a_writer(
+        repo, _RUN, supervisor=store, read_meter=store.read_meter
+    ) as writer:
+        req = writer.begin_attempt(2_000_000)
+        dummy = repo.parent / "empty"
+        dummy.mkdir()
+        with pytest.raises(MeterUnavailable):
+            AttemptMeter(store, req, dummy)
+        meter = AttemptMeter(store, req, root)
+        receipt = meter.finish()
+        assert receipt.status == "completed"
+        assert writer.settle_attempt() == receipt
+
+
+def test_output_storage_watchdog_keeps_full_charge(isolated):
+    repo, root, _ = isolated
+    store = DurableSupervisor.provision(repo.parent / "auth", _SECRET)
+    with rec.open_p05a_writer(
+        repo, _RUN, supervisor=store, read_meter=store.read_meter
+    ) as writer:
+        req = writer.begin_attempt(2_000_000)
+        meter = AttemptMeter(store, req, root)
+        with tempfile.TemporaryFile() as capture:
+            assert (
+                meter.run(
+                    [
+                        sys.executable,
+                        "-c",
+                        "import os,time;os.ftruncate(1,1048577);time.sleep(5)",
+                    ],
+                    cwd=repo,
+                    stdout=capture,
+                )
+                == -signal.SIGKILL
+            )
+        receipt = meter.finish()
+        assert receipt.status == "censored" and receipt.temporary_bytes == 1048577
+        assert store.measurements_for(req)["children"][0]["stop"] == "storage"
+        with pytest.raises(rec.ProductionResumeError, match="resource caps"):
+            writer.settle_attempt()
+
+
+def test_authority_check_does_not_permit_overlapping_launch_or_finish(
+    isolated, monkeypatch
+):
+    from contextlib import contextmanager
+    from threading import Event
+
+    repo, root, _ = isolated
+    store = DurableSupervisor.provision(repo.parent / "auth", _SECRET)
+    with rec.open_p05a_writer(
+        repo, _RUN, supervisor=store, read_meter=store.read_meter
+    ) as writer:
+        req = writer.begin_attempt(2_000_000)
+        meter = AttemptMeter(store, req, root)
+        ready, release = Event(), Event()
+        original = store._transaction
+
+        @contextmanager
+        def pause(*args, **kwargs):
+            if not ready.is_set():
+                ready.set()
+                assert release.wait(5)
+            with original(*args, **kwargs) as data:
+                yield data
+
+        monkeypatch.setattr(store, "_transaction", pause)
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            first = pool.submit(meter.run, [sys.executable, "-c", "pass"], cwd=repo)
+            try:
+                assert ready.wait(5)
+                with pytest.raises(MeterUnavailable):
+                    meter.run([sys.executable, "-c", "pass"], cwd=repo)
+                with pytest.raises(MeterUnavailable):
+                    meter.finish()
+            finally:
+                release.set()
+            assert first.result() == 0
+        assert meter.finish() == writer.settle_attempt()

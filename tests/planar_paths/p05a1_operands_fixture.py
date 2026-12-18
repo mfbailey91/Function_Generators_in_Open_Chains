@@ -151,6 +151,8 @@ def synthetic_record(
             "duration": optimum["loss_route"]["duration"],
             "optimistic_loss": optimum["optimistic_loss"],
             "edge_status_counts": optimum["edge_status_counts"],
+            "direct_output_linear": optimum["direct_output_linear"],
+            "matched_feasible_controls": optimum["matched_feasible_controls"],
         }
     else:
         fields = sampled_route_fields(graph, key.arm_id, [0, 1], [0])

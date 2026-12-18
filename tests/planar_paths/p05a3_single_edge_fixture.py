@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import asdict
 
 import numpy as np
 
@@ -11,6 +12,7 @@ from inequality_mechanisms.metrics.quasistatic_losses import (
     LossStatus,
     prepare_loss_constraints,
 )
+from inequality_mechanisms.search.timed_paths import timed_work_cardinality
 
 
 def schedule_one_edge(protocol, graph, key, ticks):
@@ -49,17 +51,23 @@ def schedule_one_edge(protocol, graph, key, ticks):
             missing, 0, np.where(known | unresolved_limit, evaluation.total, np.inf)
         )
 
+    attempts = 0
+
     def optimum(optimistic):
+        nonlocal attempts
         move = labels(moving, optimistic)
         if not allow_wait:
+            attempts += 1
             return float(move[-1]), (0, ticks)
         source, goal = labels(holding, optimistic)
         prefixes = np.zeros(ticks)
         for tick in range(1, ticks):
+            attempts += 1
             prefixes[tick] = prefixes[tick - 1] + source
         best = math.inf
         span = (0, ticks)
         for tick in range(1, ticks + 1):
+            attempts += tick + 1  # Move candidates and the goal hold.
             arrivals = prefixes[:tick] + move[tick - 1 :: -1]
             depart = int(np.argmin(arrivals))
             hold_cost = best + goal
@@ -115,6 +123,10 @@ def schedule_one_edge(protocol, graph, key, ticks):
     return {
         "policy": "with_waits" if allow_wait else "no_waits",
         "ticks": ticks,
+        "attempted_relaxations": attempts,
+        "declared_one_pass_work": asdict(
+            timed_work_cardinality(2, 1, ticks, allow_wait=allow_wait)
+        ),
         "duration": ticks * dt,
         "tick_duration": dt,
         "move_ticks": elapsed if feasible else None,

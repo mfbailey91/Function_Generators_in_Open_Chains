@@ -672,18 +672,78 @@ def _require_single_link(path: Path) -> None:
     )
 
 
-def _verify_original_file(root: Path, original: Mapping[str, Any]) -> None:
-    path = root / original["path"]
-    _assert_no_symlink_components(root, path, label="P05A retained shard")
-    _require(path.is_file(), "P05A retained shard is missing")
-    _require_single_link(path)
-    _require(
-        _inode(path) == original["inode"]
-        and path.stat().st_size == original["size_bytes"]
-        and sha256_file(path, max_bytes=MAX_PRODUCTION_SHARD_BYTES)
-        == original["sha256"],
-        "P05A retained shard bytes changed or original inode differs",
+def _verify_original_file(
+    root: Path,
+    original: Mapping[str, Any],
+    *,
+    location: Literal["staged", "linked", "final"] = "final",
+) -> None:
+    """Verify the sole staged/final name or exactly the two in-flight names."""
+    temp, final = root / _STAGED_SHARD, root / original["path"]
+    names = (
+        (temp, final)
+        if location == "linked"
+        else (temp if location == "staged" else final,)
     )
+    reason = "P05A retained shard bytes changed or original inode differs"
+
+    def check_names() -> None:
+        for name in names:
+            _assert_no_symlink_components(root, name, label="P05A retained shard")
+            _require(name.is_file(), "P05A retained shard is missing")
+            info = name.lstat()
+            _require(
+                stat.S_ISREG(info.st_mode)
+                and [info.st_dev, info.st_ino] == original["inode"]
+                and info.st_size == original["size_bytes"],
+                reason,
+            )
+            _require(info.st_nlink == len(names), "P05A shard has a hardlink alias")
+
+    check_names()
+    _require(
+        sha256_file(names[0], max_bytes=MAX_PRODUCTION_SHARD_BYTES)
+        == original["sha256"],
+        reason,
+    )
+    check_names()
+
+
+def _finish_shard_link(
+    root: Path, record: Mapping[str, Any], *, recovered: bool
+) -> None:
+    """Make fresh and recovered publications follow the same inode checks."""
+    temp, target = root / _STAGED_SHARD, root / record["path"]
+    if not recovered:
+        _verify_original_file(root, record, location="staged")
+        _assert_no_symlink_components(root, target, label="P05A shard")
+        _publish_without_replace(temp, target)
+    if not recovered or temp.exists():
+        _verify_original_file(root, record, location="linked")
+        if recovered:
+            # The crash may have happened before fsync of the final directory.
+            _sync_dir(target.parent)
+        temp.unlink()
+        _sync_dir(temp.parent)
+    _verify_original_file(root, record)
+
+
+def _verify_terminal_files(
+    root: Path,
+    manifest_inode: list[int] | None,
+    digest: str,
+    publications: tuple[Mapping[str, Any], ...],
+) -> None:
+    """Keep active custody through the last local mutation before finalize."""
+    manifest = root / _MANIFEST
+    _require_single_link(manifest)
+    _require(
+        _inode(manifest) == manifest_inode
+        and sha256_file(manifest, max_bytes=MAX_PRODUCTION_METADATA_BYTES) == digest,
+        "P05A linked manifest differs from its supervisor authorization",
+    )
+    for record in publications:
+        _verify_original_file(root, record)
 
 
 def _verify_shard_events(
@@ -1095,6 +1155,8 @@ class RecoveryWriter:
         _assert_no_symlink_components(self._root, path, label="P05A shard")
         _assert_no_symlink_components(self._root, temp, label="P05A pending shard")
         _require(not path.exists() and not temp.exists(), "P05A shard path is occupied")
+        # The immutable caller bytes are authoritative, including on recovery.
+        digest = hashlib.sha256(data).hexdigest()
         self._budget_growth(retained=len(data), temporary=len(data))
         self._payload["pending_shard"] = {
             "shard_id": shard_id,
@@ -1106,14 +1168,21 @@ class RecoveryWriter:
         # Commit the staged inode before making any partial scientific write.
         fd = _create_file(temp)
         try:
+            opened = os.fstat(fd)
+            token = [opened.st_dev, opened.st_ino]
+            _require(
+                stat.S_ISREG(opened.st_mode)
+                and opened.st_nlink == 1
+                and token == _inode(temp),
+                "P05A staged shard differs from its opened inode",
+            )
             _sync_dir(temp.parent)
-            self._state["pending_inode"] = _inode(temp)
+            self._state["pending_inode"] = token
             self._checkpoint()
         except BaseException:
             os.close(fd)
             raise
         _write_shard_payload(fd, data)
-        digest = sha256_file(temp, max_bytes=MAX_PRODUCTION_SHARD_BYTES)
         record = {
             "attempt_id": request.attempt_id,
             "binding_sha256": self._run_binding,
@@ -1124,6 +1193,8 @@ class RecoveryWriter:
             "inode": self._state["pending_inode"],
             "size_bytes": len(data),
         }
+        self._assert_locked_root()
+        _verify_original_file(self._root, record, location="staged")
         _append_supervisor(
             self._supervisor,
             self._supervisor_key,
@@ -1135,10 +1206,8 @@ class RecoveryWriter:
         self._checkpoint()
         _ensure_dirs(self._root, path.parent)
         self._budget_growth(retained=len(data))
-        _publish_without_replace(temp, path)
+        _finish_shard_link(self._root, record, recovered=False)
         self._state["pending_published"] = True
-        temp.unlink()
-        _sync_dir(temp.parent)
         _finish_pending(self._payload)
         self._checkpoint()
 
@@ -1276,16 +1345,30 @@ class RecoveryWriter:
         if not checkpoint.authorized:
             _append_supervisor(self._supervisor, self._supervisor_key, history, intent)
             history = (*history, intent)
-        if checkpoint.inode is None:
+        manifest_inode = checkpoint.inode
+        if manifest_inode is None:
             _write_manifest_draft(draft, data)
-            event = _seal_link(intent, _inode(draft))
+            manifest_inode = _inode(draft)
+            _check_manifest_draft(self._root, intent, manifest_inode)
+            event = _seal_link(intent, manifest_inode)
             _append_supervisor(self._supervisor, self._supervisor_key, history, event)
             history = (*history, event)
-        else:
-            _check_manifest_draft(self._root, intent, checkpoint.inode)
+        _check_manifest_draft(self._root, intent, manifest_inode)
         _publish_without_replace(draft, path)
+        _require(
+            _inode(path) == _inode(draft) == manifest_inode
+            and path.stat().st_nlink == 2,
+            "P05A linked and staged manifests differ",
+        )
         draft.unlink()
         _sync_dir(draft.parent)
+        self._assert_locked_root()
+        _verify_terminal_files(
+            self._root,
+            manifest_inode,
+            hashlib.sha256(data).hexdigest(),
+            tuple(_publications(self._state).values()),
+        )
         _append_supervisor(
             self._supervisor,
             self._supervisor_key,
@@ -1658,12 +1741,14 @@ def _restore(
         return
     temp = root / _STAGED_SHARD
     digest = payload["p05a"]["pending_sha256"]
-    if not recovered and digest is not None:
-        target = root / pending["path"]
-        _ensure_dirs(root, target.parent)
-        writer._budget_growth(retained=temp.lstat().st_size)
-        _publish_without_replace(temp, target)
-    if temp.exists():
+    if digest is not None:
+        record = _publications(payload["p05a"])[pending["shard_id"]]
+        if not recovered:
+            _ensure_dirs(root, (root / pending["path"]).parent)
+            writer._budget_growth(retained=record["size_bytes"])
+        _finish_shard_link(root, record, recovered=recovered)
+    elif temp.exists():
+        # Only an uncommitted partial write lacks an external publication.
         temp.unlink()
         _sync_dir(temp.parent)
     payload["p05a"]["pending_published"] = digest is not None
@@ -2017,6 +2102,7 @@ class _VerifiedSeal:
     package: SealedPackage
     supervisor_key: SupervisorKey
     checkpoint: _SealingCheckpoint
+    publications: tuple[Mapping[str, Any], ...]
 
 
 def _verify_seal(
@@ -2124,7 +2210,11 @@ def _verify_seal(
         ),
         "P05A manifest differs from its verified ledger and shard roster",
     )
-    authenticated = _verify_shard_events(root, current, run_binding, sealed=True)
+    # Portable identities only apply to readback; that path must authenticate
+    # the external finalize event below before returning a sealed package.
+    authenticated = _verify_shard_events(
+        root, current, run_binding, sealed=locked_cleanup_fd is None
+    )
     _require(
         _check_accounting(current, config, read_meter, run_binding) is None,
         "P05A sealed package carries unknown spending",
@@ -2221,7 +2311,12 @@ def _verify_seal(
         ),
     )
 
-    return _VerifiedSeal(package, supervisor_key, checkpoint)
+    return _VerifiedSeal(
+        package,
+        supervisor_key,
+        checkpoint,
+        tuple(_publications(current["p05a"]).values()),
+    )
 
 
 def verify_sealed_p05a(
@@ -2289,7 +2384,12 @@ def finish_interrupted_p05a_seal(
                 os.fsync(pending_fd)
             finally:
                 os.close(pending_fd)
-        _require_single_link(root / _MANIFEST)
+        _verify_terminal_files(
+            root,
+            verified.checkpoint.inode,
+            verified.package.manifest_sha256,
+            verified.publications,
+        )
         _append_supervisor(
             supervisor,
             verified.supervisor_key,

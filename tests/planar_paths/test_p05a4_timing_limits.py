@@ -98,3 +98,17 @@ def test_frozen_small_proof_limit(proof_inputs, grid, ticks, expected):
             == pytest.approx(0.041282066289829625, rel=1e-12, abs=1e-13)
         )
         assert limits.max_relaxations < complete.counters.attempted_relaxations <= cap
+        assert complete.counters.performed_relaxations == 58_957_938
+        no_wait = TimingVerifier(replace(limits, max_relaxations=cap)).prove(
+            graph,
+            replace(key, objective="timed_loss_no_wait"),
+            horizon=ticks,
+            tick_duration=duration / ticks,
+            model=nominal_loss_model(protocol.config),
+        )
+        print(grid, ticks, cap, "no_wait", no_wait)
+        assert no_wait.complete and no_wait.certified == no_wait.optimistic
+        assert complete.certified <= no_wait.certified
+        assert (
+            no_wait.counters.hold_evaluations == no_wait.counters.hold_relaxations == 0
+        )
