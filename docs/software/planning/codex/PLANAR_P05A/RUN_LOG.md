@@ -232,3 +232,12 @@ exceptions, machine identity, missing deployment controls and both decisions.
 
 All five scientific registrations remain reserved. The clock is prospective.
 No owner review, diagnostic launch, funding, historical restart or P06.
+
+## P05A.5 launch decision
+
+The attached implementation plan and bounded closeout matched the
+checksum-verified packet. Tested the reviewed P05A.4 source at
+`6e459d35f7b8487be3e42544e1ce6c64c061abea`, using the existing exact
+clone of the PR branch. The external checker reproduced 15 named
+failures and eight positive neighbors. The preserved receipts are
+under `launch_05/reproducer/`. No registered output was opened.

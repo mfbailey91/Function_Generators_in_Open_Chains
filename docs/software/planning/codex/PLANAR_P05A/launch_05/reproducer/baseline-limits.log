@@ -1,0 +1,30 @@
+bytes allowed 805306368 nodes 51 edges 264 result True structural_tick_shortage None
+.bytes allowed 1 nodes 51 edges 264 result True structural_tick_shortage None
+Fsleep 0.1 wall cap 0.004 measured 0.027631667 return code -9 stop wall receipt censored
+.sleep 0.006 wall cap 0.004 measured 0.01526175 return code 0 stop None receipt completed
+Fexplicit True captured 1048577 temporary 1048577 receipt censored exit -9
+.explicit False captured 1048577 temporary 0 receipt completed exit 0
+F
+=================================== FAILURES ===================================
+_________ test_topology_with_hop_shortage_respects_local_budget[True] __________
+test_review_limits.py:67: in test_topology_with_hop_shortage_respects_local_budget
+    assert not proof.complete and proof.reason == "working_memory_limit"
+E   AssertionError: assert (not True)
+E    +  where True = TimingProof(minimum_hops=3, eligible_edges=0, structural_reason='structural_tick_shortage', certified=None, optimistic...ology_edges=264, prepared_move_edges=0, setup_cpu_seconds=0.00014700000000011926, tile_tracking_bytes=0), reused=False).complete
+________________________ test_exit_between_polls[0.006] ________________________
+test_review_limits.py:99: in test_exit_between_polls
+    assert receipt.status == "censored"
+E   AssertionError: assert 'completed' == 'censored'
+E     
+E     - censored
+E     + completed
+________________________ test_capture_accounting[False] ________________________
+test_review_limits.py:148: in test_capture_accounting
+    assert receipt.temporary_bytes >= actual and receipt.status == "censored"
+E   AssertionError: assert (0 >= 1048577)
+E    +  where 0 = MeterReceipt(attempt_id='attempt_0001', binding_sha256='e222fb3b0abc71887cf0290afeda9d5a5ddca4cfc74002cba058f52a2a330c...ed_shards=(), custody_event_count=0, custody_sha256='37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570').temporary_bytes
+=========================== short test summary info ============================
+FAILED test_review_limits.py::test_topology_with_hop_shortage_respects_local_budget[True]
+FAILED test_review_limits.py::test_exit_between_polls[0.006] - AssertionError...
+FAILED test_review_limits.py::test_capture_accounting[False] - AssertionError...
+3 failed, 3 passed in 9.86s
