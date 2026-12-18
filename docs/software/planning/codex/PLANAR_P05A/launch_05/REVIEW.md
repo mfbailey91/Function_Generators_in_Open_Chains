@@ -17,9 +17,18 @@ These are descriptive paired results on a 33-point grid with 16 edge samples. Th
 
 On committed source `29f10ec8`, the unchanged review packet passed all 23 cases (eight diagnostic, nine custody and six limits). The combined archive and recovery run passed 42 cases. All four dedicated 5/4/16 rehearsal scenarios passed. Clean and interrupted-and-retried publication each reproduced 30 paired keys, with 18 primary and 12 timed rows in each phase and the original scientific digest. The independent inherited V4.7 custody test passed with all six expected archived inputs verified by hash. [Software receipts](verification/software_gate.json)
 
-The intermediate `76e94637` revision passed both inherited 21-case suites. It also exposed an omitted peak field in the compact manifest and a contended rehearsal with three failures. The final source restored the authenticated peak summary and passed the dedicated rehearsal at the original limits. The raw failures and the source of each check are retained. The full regression is tracked separately below.
+The intermediate `76e94637` revision exposed an omitted peak field in the compact manifest and a contended rehearsal with three failures. The final source restored the authenticated peak summary and passed the dedicated rehearsal at the original limits. Both inherited 21-case suites, Ruff, strict mypy, all P01–P05 readbacks and timing parity passed on `29f10ec8`. The two historical probe checks exited 1 as expected, each with 33 historical locks, a missing witness and zero verified rows. The 36 P05A predecessor locks verified.
 
-The full regression collected 2,909 distinct cases. At this checkpoint 0 of 13 partitions had reported a final result. Full-regression and final project-gate reconciliation are pending.
+The 13 live regression partitions covered 2,909 distinct cases with 2,907 passes, two failures and zero skips. A test-only follow-up at `a28051d4` retained the same 2,909 IDs and updated the older memory fixture to check both a one-byte refusal before topology and a later refusal after topology. That rerun passed all 20 selected tests. The inherited V4.7 custody case failed in the live checkout because `launch.json` was absent. The identical case passed with six hash-verified archived inputs. In total, 2,909 project cases and all 521 focused cases reconciled across the live run and the two separate checks. [Case reconciliation](verification/full_reconciliation.json)
+
+## Reduced-fixture measurements
+
+| 5/4/16 rehearsal | CPU seconds across lifecycle | Elapsed seconds | Peak recorded attempt RSS | Peak recorded combined bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Clean generation and replay | 57.66 | 57.47 | 244,023,296 | 274,241 |
+| Interrupted publication, retry and replay | 71.53 | 71.17 | 242,597,888 | 276,566 |
+
+The emitted receipt covers the reduced fixture. It preserves the separate attempt costs, worker reaps, phase work counters, retry and sealed clone readback. The fine-grid allocator, all descendants and unsampled peaks require independent qualification. [Raw observations](verification/rehearsal-observations.json)
 
 ## Per-probe disposition
 

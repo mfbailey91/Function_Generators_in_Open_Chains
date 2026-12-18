@@ -1,0 +1,25 @@
+nanobind: leaked 4 instances!
+ - leaked instance 0x16e234688 of type "ompl._ompl.base.SpaceInformation"
+ - leaked instance 0x16eae27e8 of type "inequality_mechanisms.adapters.ompl.validity._MotionValidator"
+ - leaked instance 0x16da022c8 of type "ompl._ompl.base.RealVectorStateSpace"
+ - leaked instance 0x16e235668 of type "inequality_mechanisms.adapters.ompl.validity._Checker"
+nanobind: leaked 5 types!
+ - leaked type "ompl._ompl.base.SpaceInformation"
+ - leaked type "ompl._ompl.base.StateSpace"
+ - leaked type "ompl._ompl.base.StateValidityChecker"
+ - leaked type "ompl._ompl.base.RealVectorStateSpace"
+ - leaked type "ompl._ompl.base.MotionValidator"
+nanobind: leaked 119 functions!
+ - leaked function "getValueAddressAtIndex"
+ - leaked function "getStateDimension"
+ - leaked function "setup"
+ - leaked function "getValidSegmentCountFactor"
+ - leaked function "averageValidMotionLength"
+ - leaked function "sanityChecks"
+ - leaked function "getSubstateLocationsByName"
+ - leaked function "__init__"
+ - leaked function "clearValidStateSamplerAllocator"
+ - leaked function "searchValidNearby"
+ - ... skipped remainder
+nanobind: this is likely caused by a reference counting issue in the binding code.
+See https://nanobind.readthedocs.io/en/latest/refleaks.html

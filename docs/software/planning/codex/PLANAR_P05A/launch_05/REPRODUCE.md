@@ -29,6 +29,12 @@ python -B -m pytest -q -p no:cacheprovider tests/planar_paths tests/v4/test_v4_p
 python -B -m pytest -q -p no:cacheprovider
 ```
 
+The live suite recorded a timing-memory assertion from an older fixture that expected hop counts after a one-byte refusal. The test-only follow-up `a28051d4df4fd607239250306e1eaa79c3d2a003` leaves the source, scripts, configs and results identical and preserves the collected IDs. Use that revision to repeat the corrected fixture.
+
+```sh
+python -B -m pytest -q -p no:cacheprovider tests/planar_paths/test_p05a3_timing_proof.py tests/planar_paths/test_p05a5_meter_boundaries.py
+```
+
 The [P05A.4 verification guide](../qualification_04/VERIFICATION.md) gives the P01–P05 readbacks and separate commands for the six-file inherited V4.7 replay. The P05 historical timing and spatial checks are expected to exit 1, with a typed censor, 33 verified locks, a missing witness and zero verified rows. The five new launch inspections return `held` as structured output and exit 0 after successful inspection.
 
 ```sh

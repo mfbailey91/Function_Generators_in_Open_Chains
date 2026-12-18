@@ -260,3 +260,19 @@ admitted worker with separate replay and durable whole-lifecycle accounting.
 Calibration, deterministic and derived-review adapters are still pending.
 All five registrations remain reserved. The fine numerical gate is `not_run`
 and the scientific status is `incomplete_execution`. Owner review is pending.
+
+### P05A.5 project gate reconciliation
+
+All 13 partitions of `29f10ec8` returned, with 2,907 live passes and no skips.
+The unchanged older timing-memory assertion failed against the new topology
+preflight. Test-only revision `a28051d4` preserved all 2,909 collected IDs and
+passed 20 timing checks, including both memory boundaries. The inherited V4.7
+case failed in the live checkout with a missing `launch.json` and passed on
+six hash-verified archived inputs. All 2,909 cases reconcile across these
+runs, including 521 focused cases. Required project readbacks through P05,
+timing parity, both inherited external suites and static checks passed.
+The two historical probe checks retained their expected censor exits.
+
+The bounded coarse chapter and decision sheet are ready for owner review.
+Scientific execution remains reserved. Production admission and cumulative
+whole-process accounting remain the earliest unfinished software work.
