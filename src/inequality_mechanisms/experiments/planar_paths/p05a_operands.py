@@ -436,7 +436,7 @@ def _timed_outcome(
         * math.dist(task["q_goal"], task["q_start"])
         / (model["q_feed"] * setting.timed_ticks)
     )
-    topology = timing.topology(expected_graph, attempt.key, setting.timed_ticks)
+    topology = timing.checked_topology(expected_graph, attempt.key, setting.timed_ticks)
     reported_hops = reach.get("optimistic_minimum_hops")
     if (
         "optimistic_minimum_hops" not in reach

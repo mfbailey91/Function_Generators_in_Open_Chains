@@ -1578,11 +1578,11 @@ def _final_payload(
     )
     # The v4 archive already authenticates the complete resume ledger by
     # hash. Keep the ledger itself as the one copy of its accounting.
-    records = (
-        {key: value for key, value in payload.items() if key != "p05a"}
-        if version == _RECEIPT_SCHEMA
-        else dict(payload)
-    )
+    records = dict(payload)
+    if version == _RECEIPT_SCHEMA:
+        records["p05a"] = {
+            "spent_cpu_microseconds": payload["p05a"]["spent_cpu_microseconds"],
+        }
     return records | {
         "schema_version": version,
         "package_status": terminal["status"],

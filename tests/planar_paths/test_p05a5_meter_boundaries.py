@@ -3,6 +3,7 @@
 import math
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -67,7 +68,9 @@ def test_meter_applies_the_wall_limit_even_if_first_poll_reaps(
 
 
 @pytest.mark.parametrize("explicit", [False, True])
-def test_meter_charges_inherited_and_explicit_regular_stderr(isolated, explicit):
+def test_meter_charges_inherited_and_explicit_regular_stderr(
+    isolated, explicit, monkeypatch
+):
     repo, root, _ = isolated
     supervisor = meter_module.DurableSupervisor.provision(
         repo.parent / "auth", b"y" * 32
@@ -77,22 +80,37 @@ def test_meter_charges_inherited_and_explicit_regular_stderr(isolated, explicit)
     ) as writer:
         request = writer.begin_attempt(2_000_000)
         meter = meter_module.AttemptMeter(supervisor, request, root)
+        baseline = 4096
+        written = 1048577
         with tempfile.TemporaryFile() as stream:
+            os.ftruncate(stream.fileno(), baseline)
             original = os.dup(2)
             try:
                 os.dup2(stream.fileno(), 2)
-                code = meter.run(
-                    [sys.executable, "-c", "import os;os.ftruncate(2,1048577)"],
-                    cwd=repo,
-                    stderr=stream if explicit else None,
-                )
+                wait4 = os.wait4
+                with monkeypatch.context() as patch:
+                    # Exercise capture accounting when the first poll reaps.
+                    patch.setattr(
+                        meter_module.os, "wait4", lambda pid, _: wait4(pid, 0)
+                    )
+                    code = meter.run(
+                        [
+                            sys.executable,
+                            "-S",
+                            "-c",
+                            f"import os;os.ftruncate(2,{baseline + written})",
+                        ],
+                        cwd=repo,
+                        stdout=subprocess.DEVNULL,
+                        stderr=stream if explicit else None,
+                    )
             finally:
                 os.dup2(original, 2)
                 os.close(original)
-            assert os.fstat(stream.fileno()).st_size == 1048577
+            assert os.fstat(stream.fileno()).st_size == baseline + written
         receipt = meter.finish()
-        assert code <= 0
-        assert receipt.temporary_bytes >= 1048577 and receipt.status == "censored"
+        assert code == 0 and receipt.status == "censored"
+        assert receipt.temporary_bytes == written + (baseline if explicit else 0)
 
 
 def test_same_suffix_copy_cannot_start_meter_or_steal_reservation(isolated):
@@ -136,7 +154,7 @@ def test_one_byte_shortage_never_constructs_topology(monkeypatch):
     with pytest.raises(
         timing.TimingVerificationIncomplete, match="working_memory_limit"
     ):
-        verifier.topology(graph, key, 1)
+        verifier.checked_topology(graph, key, 1)
     duration = (
         1.5 * math.dist(graph.identity["q_start"], graph.identity["q_goal"]) / 0.1
     )

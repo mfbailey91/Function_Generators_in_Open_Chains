@@ -531,7 +531,12 @@ class TimingVerifier:
             work.counters(started),
         )
 
-    def topology(
+    @staticmethod
+    def topology(graph: ExpectedGraph, key: AttemptKey, horizon: int) -> TimingTopology:
+        """Read historical topology using the standard bounded verifier."""
+        return TimingVerifier().checked_topology(graph, key, horizon)
+
+    def checked_topology(
         self, graph: ExpectedGraph, key: AttemptKey, horizon: int
     ) -> TimingTopology:
         _, stopped = self._start_topology(graph, time.process_time())

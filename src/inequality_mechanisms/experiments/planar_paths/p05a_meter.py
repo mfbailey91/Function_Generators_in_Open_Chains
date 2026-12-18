@@ -163,7 +163,6 @@ def _append(
             and req.cpu_cap_microseconds > 0
             and req.phase in ("generation", "independent_replay")
             and req.kind in ("initial", "retry")
-            and req.archive_root_inode is not None
         )
         _check(
             req.binding_sha256
@@ -396,15 +395,20 @@ def _output(stream: BinaryIO | int | None, inherited: int) -> BinaryIO | int:
     return subprocess.DEVNULL
 
 
-def _capture_fds(*streams: BinaryIO | int) -> tuple[int, ...]:
-    captures = {}
-    for stream in streams:
+def _capture_fds(
+    *streams: tuple[BinaryIO | int, bool],
+) -> tuple[tuple[int, int], ...]:
+    captures: dict[tuple[int, int], tuple[int, int]] = {}
+    for stream, inherited in streams:
         fd = stream if isinstance(stream, int) else stream.fileno()
         if fd < 0:
             continue
         info = os.fstat(fd)
         _check(stat.S_ISREG(info.st_mode))
-        captures[(info.st_dev, info.st_ino)] = fd
+        inode = (info.st_dev, info.st_ino)
+        baseline = info.st_size if inherited else 0
+        if inode not in captures or baseline < captures[inode][1]:
+            captures[inode] = fd, baseline
     return tuple(captures.values())
 
 
@@ -496,13 +500,16 @@ class AttemptMeter:
             raise MeterUnavailable("P05A metered archive is unavailable") from exc
         _check(os.path.samestat(self._root_stat, current))
 
-    def _sample(self, child: int | None = None, streams: tuple[int, ...] = ()) -> None:
+    def _sample(
+        self, child: int | None = None, streams: tuple[tuple[int, int], ...] = ()
+    ) -> None:
         self._assert_root()
         usage = _archive_usage(self._root, concurrent=child is not None)
         # Captures can coexist with subsequently published bytes. Charge each
         # launch's high water through settlement, even after a stream closes.
         self._current_capture = max(
-            self._current_capture, sum(os.fstat(fd).st_size for fd in streams)
+            self._current_capture,
+            sum(max(0, os.fstat(fd).st_size - baseline) for fd, baseline in streams),
         )
         scratch = usage.temporary + self._previous_captures + self._current_capture
         self._retained = max(self._retained, usage.retained)
@@ -590,7 +597,9 @@ class AttemptMeter:
         ):
             raise ValueError("Use a temporary file for metered worker output")
         child_stdout, child_stderr = _output(stdout, 1), _output(stderr, 2)
-        streams = _capture_fds(child_stdout, child_stderr)
+        streams = _capture_fds(
+            (child_stdout, stdout is None), (child_stderr, stderr is None)
+        )
         limit = self._req.cpu_cap_microseconds
         if wall_seconds is None:
             wall_seconds = 2 * limit / 1_000_000 + 10
@@ -651,6 +660,15 @@ class AttemptMeter:
                             os.killpg(proc.pid, signal.SIGKILL)
                         except ProcessLookupError:
                             pass
+                        except PermissionError:
+                            # Darwin can refuse a group signal after a fast
+                            # worker exit. Only a real reap establishes that
+                            # this was an exit race and preserves its usage.
+                            waited, status, usage = os.wait4(proc.pid, os.WNOHANG)
+                            if not waited:
+                                raise
+                            reaped_ns = time.monotonic_ns() - start
+                            break
                     time.sleep(0.01)
             except BaseException:
                 proc.kill()
