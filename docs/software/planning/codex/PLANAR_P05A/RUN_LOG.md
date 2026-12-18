@@ -288,3 +288,8 @@ checks and a registered work-attempt cap. The source is committed before
 final testing. The registered worker and independent replay project
 remains open. Both probes and all five scientific registrations remain held.
 See [the follow-up](launch_05/followup/REVIEW.md).
+
+### P05A.5 follow-up verification
+
+The full regression collected 2,933 distinct cases and recorded 2,930 live passes, 3 failures and 0 skips. Separate verified follow-ups reconciled 3 live exceptions. Both inherited review suites passed all 42 cases. P02, P04 and timing parity passed.
+All scientific registrations remain reserved. Owner review is pending.
