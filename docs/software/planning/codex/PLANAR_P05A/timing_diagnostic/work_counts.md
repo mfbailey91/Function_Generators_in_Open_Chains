@@ -1,0 +1,33 @@
+# P05A timing 65/32/512 conditional work inventory
+
+These bounds use the historical exact-attachments record for `span_j1_175_j2_175 / application / application_000`, stage `65.32.128/exact_attachments`, in `results/planar_paths/planar_2r_v1/p05_probe_timing_fine_v1/resource.jsonl`. The pinned predecessor manifest SHA-256 is `650f6babd0afac3d3705af604ed4ca10c9c03446cacebd85533b6bf9de0c618f`. A new proof must confirm N=22,203 and E=159,456 with the actual graph arrays and bind their digest. The prior journal authenticates these dimensions. The geometry-only reconstruction on the final source confirms them and hashes the actual arrays. Historical B is a subset of the full graph. Using E and N for each domain gives safe, generally loose ceilings. Replace them with verified per-domain edge and hold counts and maximum in-degree after separate authorized geometry-only preparation.
+
+Let H=512, T=H(H+1)/2=131,328 and D=max in-degree. Unique directed non-self edges imply D≤min(E,N−1)=22,202. There are 12 arm/domain/policy slots, six permitting holds. Each can run a certified and an optimistic forward pass. Every write phase independently runs its own producer and separate proof, and the sealed reader independently repeats the numerical proof for both inputs.
+
+| Work counted | One pass or slot where indicated | One producing phase, 12 slots | Sealed reader, both phase inputs |
+| --- | ---: | ---: | ---: |
+| Producer edge scans (E×H per pass) | 81,641,472 | 1,959,395,328 | — |
+| Producer move duration scans, move requests, or move relaxations (each ≤E×T per pass) | 20,941,037,568 | 502,584,901,632 | — |
+| Producer and proof hold relaxations (each ≤N×H per wait-enabled pass) | 11,367,936 | 136,415,232 each | 272,830,464 proof only |
+| Producer traceback cold requests or comparisons (≤D×T per slot) | 2,915,744,256 | 34,988,931,072 | — |
+| Producer all duration requests or cold evaluations (≤2×E×T+D×T per slot) | 44,797,819,392 | 537,573,832,704 | — |
+| Producer or proof relaxations, each (including holds) | 41,904,811,008 per with-waits slot | 502,721,316,864 each | 1,005,442,633,728 proof only |
+| Proof padded cold move cells (≤P per pass) | 22,206,742,528 | 532,961,820,672 | 1,065,923,641,344 |
+| Proof total cold cells (≤2P+N per wait-enabled slot, holds prepared once) | 44,413,507,259 per with-waits slot | 532,961,953,890 | 1,065,923,907,780 |
+
+Traceback arrival ticks strictly decrease, so at most H compare-wait events and ∑(D×arrival)≤D×T move comparisons, with actual candidates pruned by reachable prefix and early exit. Producer witness model reevaluation is separate, at most H calls per slot or 6,144 per phase. Producer precomputes wait costs once per arm/domain pair for all N nodes, 133,218 evaluations per phase, outside the move duration-cell counters. Verifier timed witness replay covers at most a further H model evaluations per slot. No cache hits are assumed in any maximum.
+
+At `proof_block_cells=2048`, the proof has 2,491 full 64-edge tiles with stride 32 and one 32-edge tail with stride 64. At arrival a a visited tile can request all ticks up to `min(H, stride × ceil(a/stride))`, even though only a durations are live. Sum over a in 1…H to get 139,264 padded duration positions per edge in full-width tiles and 147,456 per tail edge. `P = 159,424×139,264 + 32×147,456 = 22,206,742,528`. Re-evictions cannot exceed this bound because it counts every padded request as a miss. The proof's arrival scans and relaxations use active ticks only. A different block size requires recomputing P.
+
+| Lifecycle, excluding setup, controls, witness and custody | Maximum counted cold duration and proof cells | Maximum producer plus proof relaxations |
+| --- | ---: | ---: |
+| Generation + independent replay + sealed readback | 3,206,995,480,968 | 3,016,327,901,184 |
+| Same lifecycle with one completely spent interruption retry | 4,277,531,267,562 | 4,021,770,534,912 |
+
+All limits above are mathematical count ceilings. They do not imply a feasible uncensored trial or a wall or CPU forecast. Preparing a substantiated CPU and wall interval requires timed non-scientific isolated kernel groups with the actual production runtime, allocation bounds and varied block occupancy including sparse and saturated loose-bound cases, plus measured process and archive costs. The censored 128-tick predecessor and 5/4/16 fixture are independent observations with no justified scaling to this workload.
+
+Each write process makes three logically cold graph builds through scope loading, the calibration probe and the independent validation cache. The sealed reader makes three more through scope loading and one independent validation cache per phase. A retry repeats the affected sequence. Setup and the deterministic controls also require coefficients, quadrature, force certification, attachment closure and Dijkstra/minimax oracle work; duration-cell counts do not charge those costs. For orientation, the proof alone prepares up to 12×E×32=61,231,104 nominal moving quadrature points per validation pass over the 12 slots and 6×N×32=4,262,976 potential hold points. Counted quadrature points do not cap native intermediates or force subdivisions.
+
+The archive frame remains independently unqualified. The producer can retain 12 travel/load path witnesses, six loss witnesses and up to 12 matched control paths. Each simple path could carry up to N vertices and E-domain edge IDs at this coarse bound. A conservative 81 encoded bytes per per-vertex/index/q coordinate record times 30 paths and N gives 53,953,290 bytes before timed steps, event receipts, wrappers or combined phase framing. This is a loose reservation estimate and provides no evidence of actual frame overflow. It cannot demonstrate that both phase inputs fit the 32 MiB sealed-reader frame. A tighter pre-launch path/output bound or bounded streaming frame is needed. Verify storage and resident-memory caps with the registered encoded staging and capture paths, no matter how far numerical pruning reduces work.
+
+The verified Historical B mask gives 16,656 eligible directed edges before application-specific proof pruning. Using those domain counts reduces the loose two-domain ceilings to 308,160,101,376 producer duration cells including traceback and 294,320,736,354 proof cells per phase. The producer and proof relaxation ceilings are each 277,677,656,064 per phase. Two produce-and-proof phases and one reader repeating both proof phases give a counted-cell ceiling of 1,793,603,148,168 before separate setup, controls and witness work. The optional full retry adds another 602,480,837,730 counted cells. The worksheet records the revised operands and each domain's contributions.
