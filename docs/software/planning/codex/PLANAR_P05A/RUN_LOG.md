@@ -210,3 +210,25 @@ with a real interruption and fresh clone readback. Review identified capture
 retention, concurrent worker admission, proof-count and source-identity gaps.
 The candidate adds focused controls and fixes. F6 verification follows on
 the clean source revision. Both proposed settings remain held and unrun.
+
+## 2026-12-17 · P05A.4 isolated verification and review
+
+Clean source `f5f99a729541bf2e5c8e29fa522dd87e0c9ab20f` passed both external suites,
+all 21 cases in each, and the independent readbacks. The first full
+collection yielded 2,882 passes, three failures and five skips. All five
+Node cases passed with the installed runtime. A pooled parent reproduced
+both new meter censors. Its lifetime RSS reached 2,099,970,048 bytes.
+The test-only revision `dc34fd58e9163e27bdf958c7499c7e9057d0fe6e` isolates supervisors
+without changing the meter. It retained the full collection and repeated
+the two affected groups with all 500 IDs passing. All 502 focused IDs are
+covered. One inherited V4.7 live failure remains among 2,890 IDs. Its
+identical test passed separately with six hash-verified archival inputs.
+
+Clean and interrupted 5/4/16 runs reproduced the same 30 paired keys.
+The first publication survived and only the missing shard was published
+by retry. Exhaustion and unknown spending stopped further qualification.
+See [the review](qualification_04/REVIEW.md) for exact receipts, all initial
+exceptions, machine identity, missing deployment controls and both decisions.
+
+All five scientific registrations remain reserved. The clock is prospective.
+No owner review, diagnostic launch, funding, historical restart or P06.

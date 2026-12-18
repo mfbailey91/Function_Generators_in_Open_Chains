@@ -23,3 +23,12 @@ deterministic matrices remain gated.
 [Progress](progress.json) · [Run log](RUN_LOG.md) · [Resource plan](resource_plan.json)
 
 [Review packet and continuation](HANDOFF.md) · [Timing resource model](RESOURCES.md)
+
+
+## Latest software review
+
+[P05A.4](qualification_04/REVIEW.md) covers the reduced diagnostic, interruption,
+retry and independent clone readback. Both proposed full settings remain held.
+The [recovery matrix](qualification_04/REHEARSAL.md) and the
+[verification record](qualification_04/VERIFICATION.md) distinguish isolated
+software measurements from the scientific runs.
