@@ -357,7 +357,8 @@ class ExpectedGraphCache:
             self._attached = attach_task(lattice, geometry.arms, task)
             self._task_key = task_key
 
-        primary_force = key.objective in {"travel", "load"}
+        # Fixed-feed replay also verifies its matched travel and load paths.
+        primary_force = key.objective in {"travel", "load", "loss"}
         if (
             self._overlay is None
             or primary_force

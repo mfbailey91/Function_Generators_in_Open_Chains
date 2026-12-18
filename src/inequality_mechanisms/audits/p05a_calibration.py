@@ -26,6 +26,7 @@ from inequality_mechanisms.experiments.planar_paths.calibration_resources import
     build_resource_workload,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_calibration import (
+    WorkContracts,
     calibration_workload_sha256,
     canonical_bytes,
     reconcile_calibration,
@@ -210,6 +211,7 @@ def verify_p05a_calibration(
     supervisor: RunSupervisor | None = None,
     expected_source_revision: str | None = None,
     emit_timing: Emit | None = None,
+    work_contracts: WorkContracts | None = None,
 ) -> dict[str, Any]:
     """Recompute the full numerical receipt from both exact metered raw phases.
 
@@ -342,6 +344,7 @@ def verify_p05a_calibration(
         generation_graph=ExpectedGraphCache(repo, protocol),
         replay_graph=ExpectedGraphCache(repo, protocol),
         emit_timing=emit_timing,
+        work_contracts=work_contracts,
     )
     require(
         read("refinement") == report,

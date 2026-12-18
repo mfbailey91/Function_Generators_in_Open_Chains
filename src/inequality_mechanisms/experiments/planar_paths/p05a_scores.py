@@ -23,6 +23,7 @@ from inequality_mechanisms.metrics.quasistatic_losses import (
     WORK_BALANCE_ATOL,
     WORK_BALANCE_RTOL,
     LossEvaluation,
+    LossStatus,
     prepare_loss_constraints,
 )
 from inequality_mechanisms.metrics.wrench_directions import DIRECTION_EPS
@@ -113,9 +114,26 @@ def fixed_feed_replay(
         goal,
         evaluation,
         duration,
-        include_matched=False,
+        include_matched=True,
         sampled_direction_policy=True,
     )
+    # The direct physical segment can be cheaper than every lattice path.
+    # It need not be an edge in the represented graph.
+    direct = prepare_loss_constraints(
+        graph.arms[key.arm_id],
+        q[[start]],
+        q[[goal]],
+        graph.identity["direction"],
+        nominal_loss_model(protocol.config),
+        edge_n_samples=graph.identity["edge_samples"],
+    )
+    feed = protocol.config["p04_losses"]["q_feed"]
+    segment = direct.evaluate(direct.edges.joint_length / feed)
+    optimum["direct_output_linear"] = {
+        "status": LossStatus(int(segment.status[0])).name.lower(),
+        "loss": float(segment.total[0]) if np.isfinite(segment.total[0]) else None,
+        "duration": float(segment.duration[0]),
+    }
     return optimum, evaluation, duration
 
 
@@ -124,7 +142,9 @@ def _equal(actual: Any, expected: Any, field: str) -> None:
         matches = actual is None
     elif isinstance(expected, bool):
         matches = actual is expected
-    elif isinstance(expected, (int, float)):
+    elif isinstance(expected, int):
+        matches = type(actual) is int and actual == expected
+    elif isinstance(expected, float):
         matches = type(actual) in {int, float} and actual == expected
     elif isinstance(expected, dict):
         matches = isinstance(actual, Mapping) and set(actual) == set(expected)
@@ -161,6 +181,16 @@ def verify_primary_score(
             row.get("edge_status_counts"),
             optimum["edge_status_counts"],
             "edge statuses",
+        )
+        _equal(
+            row.get("direct_output_linear"),
+            optimum["direct_output_linear"],
+            "direct comparison",
+        )
+        _equal(
+            row.get("matched_feasible_controls"),
+            optimum.get("matched_feasible_controls", {}),
+            "matched feasible controls",
         )
         optimum_route = optimum["loss_route"]
         if (route is None) != (optimum_route is None):

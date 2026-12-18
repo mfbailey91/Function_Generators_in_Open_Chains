@@ -301,3 +301,24 @@ def verify_memory_envelope(
     return MemoryEnvelope(
         labels, solver_bytes, coeff, peaks["generation"], peaks["independent_replay"]
     )
+
+
+# Keep MEMORY_SCHEMA and verify_memory_envelope available for archived v2
+# readback. Only the v3 contract in p05a_qualification can support new pilots.
+DIAGNOSTIC_MEMORY_SCHEMA = "planar.paths.p05a.memory_preflight.v3"
+
+
+def verify_runtime_dimensions(
+    graph: VerifiedGraphDimensions, *, nodes: int, directed_edges: int
+) -> None:
+    """Check the measured attachment before any duration or search allocation."""
+    if (
+        type(nodes) is not int
+        or type(directed_edges) is not int
+        or type(graph.nodes) is not int
+        or type(graph.directed_edges) is not int
+        or nodes < 1
+        or directed_edges < 0
+        or (nodes, directed_edges) != (graph.nodes, graph.directed_edges)
+    ):
+        raise ValueError("P05A runtime graph differs from qualified dimensions")

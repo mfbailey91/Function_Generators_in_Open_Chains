@@ -74,6 +74,28 @@ class TimingCounters:
     label_bytes: int = 0
     cpu_seconds: float = 0.0
     worker_peak_rss_bytes: int = 0
+    cache_hit_cells: int = 0
+    cache_evictions: int = 0
+    repeated_cells: int = 0
+    padded_cells: int = 0
+    scanned_cells: int = 0
+    inactive_blocks: int = 0
+    eligible_proposals: int = 0
+    denied_cells: int = 0
+    denied_relaxations: int = 0
+    denied_blocks: int = 0
+    performed_relaxations: int = 0
+    certified_relaxations: int = 0
+    optimistic_relaxations: int = 0
+    hold_evaluations: int = 0
+    hold_relaxations: int = 0
+    passes_started: int = 0
+    passes_completed: int = 0
+    topology_nodes: int = 0
+    topology_edges: int = 0
+    prepared_move_edges: int = 0
+    setup_cpu_seconds: float = 0.0
+    tile_tracking_bytes: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +108,21 @@ class TimingProof(TimingTopology):
     reused: bool = False
 
 
+class TimingVerificationIncomplete(ValueError):
+    """A resource stop keeps the verified witness apart from any optimum."""
+
+    def __init__(
+        self, proof: TimingProof, key: AttemptKey, phase: str, incumbent: float | None
+    ) -> None:
+        super().__init__(
+            f"P05A independent timing verification incomplete ({proof.reason})"
+        )
+        self.proof = proof
+        self.key = key
+        self.phase = phase
+        self.incumbent = incumbent
+
+
 @dataclass(slots=True)
 class _Work:
     limits: TimingVerificationLimits
@@ -95,25 +132,57 @@ class _Work:
     cache_peak_bytes: int = 0
     label_bytes: int = 0
 
+    cache_hit_cells: int = 0
+    cache_evictions: int = 0
+    repeated_cells: int = 0
+    padded_cells: int = 0
+    scanned_cells: int = 0
+    inactive_blocks: int = 0
+    eligible_proposals: int = 0
+    denied_cells: int = 0
+    denied_relaxations: int = 0
+    denied_blocks: int = 0
+    performed_relaxations: int = 0
+    certified_relaxations: int = 0
+    optimistic_relaxations: int = 0
+    hold_evaluations: int = 0
+    hold_relaxations: int = 0
+    passes_started: int = 0
+    passes_completed: int = 0
+    topology_nodes: int = 0
+    topology_edges: int = 0
+    prepared_move_edges: int = 0
+    setup_cpu_seconds: float = 0.0
+    tile_tracking_bytes: int = 0
+
     def compute(self, size: int) -> None:
         self.attempted_cells += size
         if self.evaluated_cells + size > self.limits.max_transition_cells:
+            self.denied_cells += size
+            self.denied_blocks += 1
             raise _ProofExhausted("transition_cell_limit")
 
-    def relax(self, size: int) -> None:
+    def relax(self, size: int, *, hold: bool = False) -> None:
         self.attempted_relaxations += size
         if self.attempted_relaxations > self.limits.max_relaxations:
+            self.denied_relaxations += size
+            self.denied_blocks += 1
             raise _ProofExhausted("relaxation_limit")
+        self.performed_relaxations += size
+        if hold:
+            self.hold_relaxations += size
+        if self.passes_started == 1:
+            self.certified_relaxations += size
+        else:
+            self.optimistic_relaxations += size
 
     def counters(self, started: float) -> TimingCounters:
+        data = asdict(self)
+        del data["limits"]
         return TimingCounters(
-            self.attempted_cells,
-            self.evaluated_cells,
-            self.attempted_relaxations,
-            self.cache_peak_bytes,
-            self.label_bytes,
-            time.process_time() - started,
-            resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+            **data,
+            cpu_seconds=time.process_time() - started,
+            worker_peak_rss_bytes=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
             * (1 if sys.platform == "darwin" else 1024),
         )
 
@@ -221,10 +290,26 @@ def _sum_costs(prefix: _Float, transition: _Float) -> _Float:
     return result
 
 
+def _tile_layout(edges: int, horizon: int, block_cells: int) -> tuple[int, int, int]:
+    """One bit per potential tile, including space for the final short block."""
+    width = min(64, block_cells)
+    depth = block_cells // width
+    columns = (horizon + depth - 1) // depth
+    rows = (edges + width - 1) // width
+    return width, columns, (rows * columns + 7) // 8
+
+
 class _Tiles:
     """Retain only byte-bounded exact transition blocks between arrivals/passes."""
 
-    def __init__(self, evaluate: _MoveCosts, work: _Work) -> None:
+    def __init__(
+        self, evaluate: _MoveCosts, work: _Work, edges: int, horizon: int
+    ) -> None:
+        self._width, self._columns, size = _tile_layout(
+            edges, horizon, work.limits.block_cells
+        )
+        self._seen = bytearray(size)
+        work.tile_tracking_bytes = size
         self.evaluate = evaluate
         self.work = work
         self._cache: OrderedDict[tuple[int, int], tuple[_Costs, int]] = OrderedDict()
@@ -236,6 +321,7 @@ class _Tiles:
         found = self._cache.get(key)
         if found is not None:
             self.work.attempted_cells += count
+            self.work.cache_hit_cells += count
             self._cache.move_to_end(key)
             return found[0]
         self.work.compute(count)
@@ -243,6 +329,13 @@ class _Tiles:
             np.tile(edges, len(durations)), np.repeat(durations, len(edges))
         )
         self.work.evaluated_cells += count
+        # Duration stride varies only for the last, possibly short, edge block.
+        row = key[0] // self._width
+        column = (key[1] - 1) // (self.work.limits.block_cells // len(edges))
+        byte, bit = divmod(row * self._columns + column, 8)
+        if self._seen[byte] & (1 << bit):
+            self.work.repeated_cells += count
+        self._seen[byte] |= 1 << bit
         known = values[0].reshape((len(durations), len(edges)))
         low = values[1].reshape(known.shape)
         # Charge both arrays and bounded Python bookkeeping for each cached tile.
@@ -252,6 +345,7 @@ class _Tiles:
             while self._bytes + resident > capacity:
                 _, (_, evicted) = self._cache.popitem(last=False)
                 self._bytes -= evicted
+                self.work.cache_evictions += 1
             self._cache[key] = (known, low), resident
             self._bytes += resident
             self.work.cache_peak_bytes = max(self.work.cache_peak_bytes, self._bytes)
@@ -287,13 +381,17 @@ def _arrival_optimum(
             & np.isfinite(previous)
             & np.isfinite(wait_cost)
         )
-        work.relax(int(np.count_nonzero(use_hold)))
+        work.scanned_cells += len(holds)
+        active_holds = int(np.count_nonzero(use_hold))
+        work.eligible_proposals += active_holds
+        work.relax(active_holds, hold=True)
         live[holds[use_hold]] = _sum_costs(previous[use_hold], wait_cost[use_hold])
         for offset in range(0, len(edges), edge_block_size):
             edge_ids = np.arange(offset, min(offset + edge_block_size, len(edges)))
             source, target = s[edge_ids], t[edge_ids]
             on_time = arrival <= max_remaining[target]
             if not np.any(on_time):
+                work.inactive_blocks += 1
                 continue
             duration_block_size = work.limits.block_cells // len(edge_ids)
             for first in range(1, arrival + 1, duration_block_size):
@@ -303,8 +401,15 @@ def _arrival_optimum(
                 active_ticks = all_ticks[: arrival + 1 - first]
                 prefix = labels[(arrival - active_ticks)[:, None], source]
                 reachable = np.isfinite(prefix) & on_time
-                if not np.any(reachable):
+                work.scanned_cells += reachable.size
+                eligible = int(np.count_nonzero(reachable))
+                if not eligible:
+                    work.inactive_blocks += 1
                     continue
+                work.eligible_proposals += eligible
+                work.padded_cells += (len(all_ticks) - len(active_ticks)) * len(
+                    edge_ids
+                )
                 cost = moves.costs(edge_ids, all_ticks)[optimistic][: len(active_ticks)]
                 use = reachable & np.isfinite(cost)
                 work.relax(int(np.count_nonzero(use)))
@@ -327,11 +432,12 @@ def _verify_costs(
     move_costs: _MoveCosts,
     work: _Work,
 ) -> tuple[float, float]:
-    moves = _Tiles(move_costs, work)
+    moves = _Tiles(move_costs, work, len(edges), horizon)
     results = []
     for optimistic in (False, True):
         # This routine returns only a scalar, releasing its sole label table
         # before the second pass starts.
+        work.passes_started += 1
         results.append(
             _arrival_optimum(
                 nodes,
@@ -347,6 +453,7 @@ def _verify_costs(
                 work=work,
             )
         )
+        work.passes_completed += 1
     return results[0], results[1]
 
 
@@ -368,6 +475,7 @@ def _working_components(
         + min(256, max(e, holds)) * (samples * 256 + 2048)
         + limits.block_cells * 2048
         + limits.cache_bytes
+        + _tile_layout(e, horizon, limits.block_cells)[2]
     )
 
 
@@ -378,9 +486,15 @@ class TimingVerifier:
         self,
         limits: TimingVerificationLimits = TimingVerificationLimits(),
         *,
+        phase: str = "isolated",
+        check_proof: Callable[[ExpectedGraph, AttemptKey, int, float, LossModel], None]
+        | None = None,
         on_proof: Callable[[ExpectedGraph, AttemptKey, int, TimingProof], None]
         | None = None,
     ) -> None:
+        self.phase = phase
+        self._check_proof = check_proof
+        self._attempted: set[AttemptKey] = set()
         self._limits = limits
         self._on_proof = on_proof
         self._geometry: tuple[str, str] | None = None
@@ -410,6 +524,8 @@ class TimingVerifier:
             or tick_duration <= 0.0
         ):
             raise ValueError("P05A timing proof needs a moving clock and timing policy")
+        if self._check_proof is not None:
+            self._check_proof(graph, key, horizon, tick_duration, model)
         graph.arm_index(key.arm_id)
         arm = graph.arms[key.arm_id]
         geometry = (graph.identity["sha256"], graph.identity["realized_case_sha256"])
@@ -426,6 +542,10 @@ class TimingVerifier:
             self._proofs.move_to_end(slot)
             checked = replace(previous, counters=TimingCounters(), reused=True)
         else:
+            if self._check_proof is not None:
+                if key in self._attempted:
+                    raise ValueError("P05A repeat proof requires a new metered attempt")
+                self._attempted.add(key)
             checked = self._compute(graph, key, horizon, tick_duration, model)
             if checked.complete:
                 self._proofs[slot] = checked
@@ -445,7 +565,10 @@ class TimingVerifier:
     ) -> TimingProof:
         started = time.process_time()
         work = _Work(self._limits)
+        work.topology_nodes = len(graph.arrays["q"])
+        work.topology_edges = len(graph.arrays["directed_edges"])
         topology, edges, holds, bounds = _graph_topology(graph, key, horizon)
+        work.setup_cpu_seconds = time.process_time() - started
         shortest, eligible, structural = (
             topology.minimum_hops,
             topology.eligible_edges,
@@ -488,6 +611,7 @@ class TimingVerifier:
                 edge_n_samples=samples,
                 batch_size=256,
             )
+            work.prepared_move_edges = len(edges)
             hold_costs = (np.empty(len(holds)), np.empty(len(holds)))
             for begin in range(0, len(holds), self._limits.block_cells):
                 end = min(begin + self._limits.block_cells, len(holds))
@@ -504,6 +628,7 @@ class TimingVerifier:
                 )
                 hold = _label_costs(wait.evaluate(tick_duration))
                 work.evaluated_cells += end - begin
+                work.hold_evaluations += end - begin
                 for target_cost, cost in zip(hold_costs, hold, strict=True):
                     target_cost[begin:end] = cost
 
@@ -512,6 +637,7 @@ class TimingVerifier:
                     prepared.evaluate(tick_duration * durations, indices=ids)
                 )
 
+            work.setup_cpu_seconds = time.process_time() - started
             certified, optimistic = _verify_costs(
                 len(q),
                 start,
@@ -525,6 +651,8 @@ class TimingVerifier:
                 work,
             )
         except _ProofExhausted as exc:
+            if not work.passes_started:
+                work.setup_cpu_seconds = time.process_time() - started
             return TimingProof(
                 shortest,
                 eligible,

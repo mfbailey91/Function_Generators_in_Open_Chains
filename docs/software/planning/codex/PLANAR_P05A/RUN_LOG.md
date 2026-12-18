@@ -192,3 +192,21 @@ The software review and diagnostic readiness checklist are in
 whole-process generation and replay bounds, clock adoption and phase
 allowances remain required before any run admission. The five science
 runs are still reserved. Owner review remains pending.
+
+## 2026-12-17 · P05A.4 qualification candidate
+
+The pinned cbe52ac4 baseline passed the previous 21 controls. The supplied
+new checker reproduced eight named failures and 13 passes. The copied
+reproducer preserves the external packet and its hashes. The new tests
+preceded the corresponding fixes. Work used a writable clone of the planar
+branch because the original checkout was read-only in this session.
+
+F1 binds original payload and file identity until external finalization.
+F2 adds bounded producer and independent proof controls. F3 replays comparison
+routes and checks the 30-key reduced diagnostic. F4 supplies a local external
+authority and a process meter for isolated use. F5 derives the phase overlap
+and requires independently reviewed bounds. Development rehearsals completed
+with a real interruption and fresh clone readback. Review identified capture
+retention, concurrent worker admission, proof-count and source-identity gaps.
+The candidate adds focused controls and fixes. F6 verification follows on
+the clean source revision. Both proposed settings remain held and unrun.

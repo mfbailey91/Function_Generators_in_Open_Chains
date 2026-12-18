@@ -142,11 +142,19 @@ class _TimingWork:
     duration_denied: int = 0
     relaxations: int = 0
     relaxations_denied: int = 0
+    edge_scans: int = 0
+    duration_scans: int = 0
+    cache_evictions: int = 0
+    hold_relaxations: int = 0
     traceback_moves_compared: int = 0
     traceback_waits_compared: int = 0
 
     def counters(self) -> dict[str, int]:
         return {
+            "edge_scans_cumulative": self.edge_scans,
+            "duration_scans_cumulative": self.duration_scans,
+            "duration_cache_evictions_cumulative": self.cache_evictions,
+            "hold_relaxations_cumulative": self.hold_relaxations,
             "duration_cells_visited_cumulative": self.requested,
             "duration_cells_requested_cumulative": self.requested,
             "duration_cells_evaluated_cumulative": self.evaluated,
@@ -208,6 +216,7 @@ class _CostBlocks:
         if charge <= self.capacity:
             while self.bytes + charge > self.capacity:
                 _, (_, _, remove) = self.cache.popitem(last=False)
+                self.work.cache_evictions += 1
                 self.bytes -= remove
             self.cache[key] = loss.copy(), unclear.copy(), charge
             self.bytes += charge
@@ -263,8 +272,10 @@ class _Search:
             stop = np.flatnonzero(can_wait & finite_wait)
             if not self._fit(len(stop)):
                 return None
+            self.costs.work.hold_relaxations += len(stop)
             candidate = _total(current[stop], wait_cost[stop])
             labels[tick + 1, stop] = np.minimum(labels[tick + 1, stop], candidate)
+            self.costs.work.edge_scans += len(self.source)
             active = available[self.source] & (source_bound <= tick)
             candidate_edges = np.flatnonzero(
                 active & (edge_remainder < remaining) & (edge_remainder < n)
@@ -275,6 +286,7 @@ class _Search:
                 1, remaining - int(np.min(edge_remainder[candidate_edges])) + 1
             ):
                 # Apply directed hop pruning before requesting a duration.
+                self.costs.work.duration_scans += len(candidate_edges)
                 ids = candidate_edges[
                     edge_remainder[candidate_edges] <= remaining - duration
                 ]

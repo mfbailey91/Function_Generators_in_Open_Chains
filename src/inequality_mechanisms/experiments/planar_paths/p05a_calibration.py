@@ -17,6 +17,7 @@ from inequality_mechanisms.experiments.planar_paths.calibration_resources import
     build_resource_workload,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_graph import (
+    ExpectedGraph,
     ResolveExpectedGraph,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_operands import (
@@ -32,11 +33,16 @@ from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
     P05A_STUDY_ID,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_timing_proof import (
+    TimingProof,
     TimingVerifier,
     timing_proof_event,
 )
+from inequality_mechanisms.experiments.planar_paths.p05a_work import TimingWorkContract
 from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
 from inequality_mechanisms.experiments.planar_paths.study_run import Emit
+
+WorkSlot = tuple[str, tuple[str, str, str], RefinementSetting]
+WorkContracts = Mapping[WorkSlot, TimingWorkContract]
 
 P05A_REFINEMENT_SCHEMA = "planar.paths.p05a.refinement.v4"
 P05A_RAW_ATTEMPT_SCHEMA = "planar.paths.p05a.raw_attempt.v4"
@@ -144,12 +150,14 @@ def _read_attempt(
     operands["key"] = AttemptKey(**operands["key"])
     operands["setting"] = RefinementSetting(**operands["setting"])
     stated = Attempt(**operands)
+    if timing is not None and timing.phase not in {"isolated", phase}:
+        raise ValueError("P05A calibration verifier phase differs")
     observed = validate_execution_operand(
         protocol,
         stated,
         row["execution"],
         expected_graph=resolve_graph(stated.key, stated.setting),
-        timing=timing,
+        timing=timing or TimingVerifier(phase=phase),
     )
     if stated != observed:
         raise ValueError(
@@ -167,6 +175,7 @@ def reconcile_calibration(
     generation_graph: ResolveExpectedGraph,
     replay_graph: ResolveExpectedGraph,
     emit_timing: Emit | None = None,
+    work_contracts: WorkContracts | None = None,
 ) -> dict[str, Any]:
     """Recompute all groups from raw attempts, independent of any asserted verdict.
 
@@ -185,15 +194,41 @@ def reconcile_calibration(
         resolve_graph: ResolveExpectedGraph,
     ) -> tuple[dict[tuple[AttemptKey, RefinementSetting], tuple[Attempt, str]], bool]:
         materialized = tuple(rows)
-        timing = TimingVerifier(
-            on_proof=(
-                lambda graph, key, horizon, proof: emit_timing(
+
+        def report(
+            graph: ExpectedGraph, key: AttemptKey, horizon: int, proof: TimingProof
+        ) -> None:
+            if emit_timing is not None:
+                emit_timing(
                     timing_proof_event(graph, key, horizon, proof) | {"phase": phase}
                 )
-            )
-            if emit_timing is not None
-            else None
-        )
+
+        fallback = TimingVerifier(phase=phase, on_proof=report if emit_timing else None)
+        verifiers: dict[WorkSlot, TimingVerifier] = {}
+
+        def verifier(row: Mapping[str, Any]) -> TimingVerifier:
+            key = AttemptKey(**row["attempt"]["key"])
+            if work_contracts is None or not key.timed:
+                return fallback
+            setting = RefinementSetting(**row["attempt"]["setting"])
+            task = key.case_id, key.bank_id, key.task_id
+            slot = phase, task, setting
+            if slot not in verifiers:
+                work = work_contracts.get(slot)
+                if (
+                    type(work) is not TimingWorkContract
+                    or work.phase != phase
+                    or work.source_revision != binding["source_revision"]
+                    or work.execution_sha256 != binding["execution_sha256"]
+                    or work.run_id != binding["archive_id"].rsplit("/", 1)[-1]
+                    or setting.timed_ticks is None
+                ):
+                    raise ValueError("P05A calibration work missing or misbound")
+                work.check_input(
+                    *task, setting.grid_n, setting.edge_samples, setting.timed_ticks
+                )
+                verifiers[slot] = work.new_verifier(report if emit_timing else None)
+            return verifiers[slot]
 
         def paired_claims() -> Iterator[tuple[Hashable, Mapping[str, Any]]]:
             for raw in materialized:
@@ -230,7 +265,7 @@ def reconcile_calibration(
                 bound_sha256=identity,
                 phase=phase,
                 resolve_graph=resolve_graph,
-                timing=timing,
+                timing=verifier(row),
             )
             key = (attempt.key, attempt.setting)
             if key in found:

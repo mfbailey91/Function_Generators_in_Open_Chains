@@ -9,6 +9,8 @@ from collections.abc import Hashable, Iterable, Mapping
 from dataclasses import asdict, replace
 from typing import Any
 
+import numpy as np
+
 from inequality_mechanisms.experiments.planar_paths.acceptance import (
     Attempt,
     AttemptKey,
@@ -24,10 +26,15 @@ from inequality_mechanisms.experiments.planar_paths.p05a_scores import (
     verify_timed_steps,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_timing_proof import (
+    TimingVerificationIncomplete,
     TimingVerifier,
 )
-from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
+from inequality_mechanisms.experiments.planar_paths.protocol import (
+    HISTORICAL_DOMAIN_ID,
+    PlanarProtocol,
+)
 from inequality_mechanisms.metrics.quasistatic_losses import LossStatus
+from inequality_mechanisms.search.timed_paths import timed_work_cardinality
 
 P05A_OBSERVATION_SCHEMA = "planar.paths.p05a.solver_observation.v4"
 _TASK_FIELDS = ("q_start", "q_goal", "direction")
@@ -307,6 +314,46 @@ def _timed_path(
     _near(row.get("wait_time"), waits * tick_duration, "elapsed wait time")
 
 
+def _verify_timed_work(
+    graph: ExpectedGraph, key: AttemptKey, row: Mapping[str, Any], ticks: int
+) -> None:
+    """Recompute unpruned sizes. Measured counters also need meter evidence."""
+    attempts = _count(row.get("attempted_relaxations"), "relaxation count")
+    declared = row.get("declared_one_pass_work")
+    if ticks == 0:
+        if "declared_one_pass_work" not in row or declared is not None or attempts:
+            raise ValueError("P05A stationary timing requires zero work")
+        return
+    # The solver preserves all vertex IDs but selects the domain's edges
+    # before computing its one-pass size. Directed hop pruning comes later.
+    arrays = graph.arrays
+    edges = (
+        int(np.count_nonzero(arrays["b_edges"]))
+        if key.domain_id == HISTORICAL_DOMAIN_ID
+        else len(arrays["directed_edges"])
+    )
+    work = timed_work_cardinality(
+        len(arrays["q"]), edges, ticks, allow_wait=key.objective == "timed_loss"
+    )
+    expected = asdict(work)
+    if (
+        not isinstance(declared, Mapping)
+        or set(declared) != set(expected)
+        or any(_count(declared[k], "one-pass work") != v for k, v in expected.items())
+    ):
+        raise ValueError("P05A declared one-pass work differs from the trusted graph")
+    if attempts < len(row["steps"]):
+        raise ValueError("P05A relaxation count cannot support the witnessed steps")
+    if attempts and row["reachability"]["reason"] in {
+        "structural_tick_shortage",
+        "structurally_disconnected",
+    }:
+        raise ValueError("P05A structural failure cannot consume relaxations")
+    # At most one certified and one optimistic search are performed.
+    if attempts > 2 * (work.wait_arcs + work.move_arcs):
+        raise ValueError("P05A relaxation count exceeds both unpruned passes")
+
+
 def _timed_outcome(
     protocol: PlanarProtocol,
     attempt: Attempt,
@@ -339,6 +386,7 @@ def _timed_outcome(
     if bound is not None and value is not None and bound > value:
         raise ValueError("P05A optimistic bound exceeds the certified timing loss")
     if stationary:
+        _verify_timed_work(expected_graph, attempt.key, row, 0)
         certified_reason = _stationary(
             row, graph, task, protocol, attempt.key, expected_graph
         )
@@ -466,6 +514,7 @@ def _timed_outcome(
         raise ValueError(
             "P05A timing reachability flags contradict the witnessed outcome"
         )
+    proof = None
     if topology.structural_reason is None and status != "budget_exhausted":
         proof = timing.prove(
             expected_graph,
@@ -474,14 +523,13 @@ def _timed_outcome(
             tick_duration=dt,
             model=nominal_loss_model(protocol.config),
         )
-        if not proof.complete:
-            raise ValueError(
-                f"P05A independent timing verification incomplete ({proof.reason})"
-            )
-        if value != proof.certified or bound != proof.optimistic:
+        if proof.complete and (value != proof.certified or bound != proof.optimistic):
             raise ValueError(
                 "P05A timed status, witness or bound misses the independent optimum"
             )
+    _verify_timed_work(expected_graph, attempt.key, row, setting.timed_ticks)
+    if proof is not None and not proof.complete:
+        raise TimingVerificationIncomplete(proof, attempt.key, timing.phase, value)
     return replace(
         attempt, status=reduced, feasible=feasible, value=score, reason=reason
     )
@@ -505,6 +553,17 @@ def _primary_outcome(
     expected_graph.check_witness(attempt.key, row)
     if stationary_loss:
         _stationary(row, graph, task, protocol, attempt.key, expected_graph)
+        point_status = row["stationary_point"]["status"]
+        direct = {
+            "status": point_status,
+            "loss": 0.0 if point_status == "certified_feasible" else None,
+            "duration": 0.0,
+        }
+        if (
+            canonical_bytes(row.get("direct_output_linear")) != canonical_bytes(direct)
+            or row.get("matched_feasible_controls") != {}
+        ):
+            raise ValueError("P05A stationary direct or matched control differs")
         if status == "zero_motion":
             if value != 0.0 or row.get("duration") != 0.0 or route is None:
                 raise ValueError("P05A invalid stationary fixed-feed loss or duration")

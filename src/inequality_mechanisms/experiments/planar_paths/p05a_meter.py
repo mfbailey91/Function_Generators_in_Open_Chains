@@ -1,0 +1,708 @@
+"""Trusted supervisor for a single numerical worker per attempt.
+
+Provision the journal outside the checkout, controlled by the supervisor, with
+a separately held secret. The worker receives neither the secret nor an
+authority handle. A signed, locked head records every snapshot change. Copying
+back an older checkout, or restoring the snapshot alone, cannot rewind spending.
+Authority storage and its head must themselves have independent rollback
+protection. Their joint restoration and same-user hostile processes require a
+deployment boundary which the isolated local rehearsal does not establish.
+
+The attempt interval covers launch, child interpreter startup, parent work,
+publication and child shutdown. An enclosing run accountant must also cover
+the launcher's startup, operations between attempts, finalization and cleanup.
+The watchdog samples the single child and supervisor. A separately established
+whole-tree memory bound and enforcement of the one-worker policy are required
+before deployment. There is deliberately no production binding here.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import hmac
+import json
+import math
+import os
+import resource
+import signal
+import stat
+import subprocess
+import tempfile
+import threading
+import time
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any, BinaryIO, Literal
+
+from inequality_mechanisms.audits.v4_production_guard import (
+    MissionRegistryError,
+    _duplicate_safe_json,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
+    AttemptRequest,
+    MeterReceipt,
+    RecoveryLimits,
+    SettlementRequest,
+    _bytes,
+    _request_binding,
+    _supervisor_key,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_supervisor import (
+    SupervisorEvent,
+    SupervisorHistory,
+    SupervisorKey,
+)
+from inequality_mechanisms.experiments.v4.population_phase_b_limits import (
+    _archive_usage,
+    _cpu,
+    _rss_monitor,
+    _rss_peak,
+)
+
+_MAX_SIZE = 32 * 1024**2
+_RSS_STOP = 1792 * 1024**2
+_VERSION = "planar.paths.p05a.authority.v1"
+_State = dict[str, Any]
+_Status = Literal["completed", "interrupted", "failed", "censored"]
+
+
+class MeterUnavailable(RuntimeError):
+    """Missing authority, unsupported data or an uncertain attempt."""
+
+
+def _check(condition: object) -> None:
+    if not condition:
+        raise MeterUnavailable("Unverified P05A authority or attempted operation")
+
+
+def _digest(data: object) -> str:
+    return hashlib.sha256(_bytes(data)).hexdigest()
+
+
+def _check_file(fd: int) -> None:
+    info = os.fstat(fd)
+    _check(
+        stat.S_ISREG(info.st_mode)
+        and info.st_nlink == 1
+        and info.st_uid == os.geteuid()
+        and not info.st_mode & 0o077
+    )
+
+
+def _entries(slot: _State) -> SupervisorHistory:
+    return tuple(
+        SupervisorEvent(row["kind"], _bytes(row["record"])) for row in slot["history"]
+    )
+
+
+def _slot(state: _State, key: SupervisorKey) -> _State | None:
+    for value in (key.contract_sha256, key.admission_sha256):
+        _check(
+            type(value) is str
+            and len(value) == 64
+            and bytes.fromhex(value).hex() == value
+        )
+    slot: _State | None = state["slots"].get(key.admission_sha256)
+    if slot is not None:
+        _check(slot["contract"] == key.contract_sha256)
+    else:
+        _check(
+            all(
+                entry["contract"] != key.contract_sha256
+                for entry in state["slots"].values()
+            )
+        )
+    return slot
+
+
+def _attempt(state: _State, request: AttemptRequest) -> tuple[_State, _State]:
+    entry: _State = state["attempts"][request.binding_sha256]
+    expected = {
+        field: getattr(request, field) for field in AttemptRequest.__dataclass_fields__
+    }
+    _check(_bytes(expected) == _bytes(entry["request"]))
+    return entry, state["slots"][entry["slot"]]
+
+
+def _custody(slot: _State, request: AttemptRequest) -> list[_State]:
+    return [
+        event
+        for event in slot["history"]
+        if event["kind"] in {"publication", "revalidate"}
+        and event["record"]["attempt_id"] == request.attempt_id
+    ]
+
+
+def _append(
+    state: _State, key: SupervisorKey, slot: _State, event: SupervisorEvent
+) -> None:
+    """Canonical transitions with independently metered settlements."""
+    history = slot["history"]
+    previous = history[-1]["kind"] if history else None
+    row = json.loads(event.record)
+    _check(isinstance(row, dict) and _bytes(row) == event.record)
+    record = {"kind": event.kind, "record": row}
+    _check(record not in history)
+    if event.kind == "reserve":
+        _check(previous in (None, "settle"))
+        req = AttemptRequest(**row)
+        _check(_bytes(asdict(req)) == event.record)
+        count = sum(r["kind"] == "reserve" for r in history)
+        _check(
+            req.attempt_id == f"attempt_{count + 1:04d}"
+            and type(req.cpu_cap_microseconds) is int
+            and req.cpu_cap_microseconds > 0
+            and req.phase in ("generation", "independent_replay")
+            and req.kind in ("initial", "retry")
+        )
+        _check(
+            req.binding_sha256
+            == _request_binding(
+                key.contract_sha256,
+                req.attempt_id,
+                req.cpu_cap_microseconds,
+                req.phase,
+                req.kind,
+            )
+        )
+        _check(req.binding_sha256 not in state["attempts"])
+        _check(
+            (req.kind == "retry")
+            == any(
+                r["kind"] == "reserve" and r["record"]["phase"] == req.phase
+                for r in history
+            )
+        )
+        if previous == "settle":
+            _check(history[-1]["record"]["status"] != "censored")
+        state["attempts"][req.binding_sha256] = {
+            "request": row,
+            "slot": key.admission_sha256,
+            "started": False,
+            "result": None,
+        }
+        slot["active"] = req.binding_sha256
+    elif event.kind in ("publication", "revalidate", "settle"):
+        _check(previous in ("reserve", "publication", "revalidate"))
+        attempt = state["attempts"][slot["active"]]
+        request = attempt["request"]
+        _check(attempt["started"] and row["attempt_id"] == request["attempt_id"])
+        if event.kind == "settle":
+            _check(
+                attempt["result"] is not None
+                and _bytes(attempt["result"]["receipt"]) == event.record
+            )
+            slot["active"] = None
+        else:
+            _check(
+                attempt["result"] is None
+                and row["phase"] == request["phase"]
+                and row["binding_sha256"] == key.contract_sha256
+            )
+            _check(event.kind != "revalidate" or request["kind"] == "retry")
+    elif event.kind == "seal":
+        _check(previous == "settle")
+    elif event.kind == "link":
+        _check(
+            previous == "seal"
+            and history[-1]["record"]["manifest_sha256"] == row["manifest_sha256"]
+        )
+    else:
+        _check(
+            event.kind == "finalize"
+            and previous == "link"
+            and _bytes(history[-2]["record"]) == event.record
+        )
+    history.append(record)
+
+
+class DurableSupervisor:
+    """An explicitly provisioned, external, authenticated compare-and-append store."""
+
+    def __init__(self, path: Path, secret: bytes) -> None:
+        _check(type(secret) is bytes and len(secret) >= 32)
+        self.path = path.parent.resolve() / path.name
+        self._secret = secret
+        self._head = self.path.with_name(self.path.name + ".head")
+
+    @classmethod
+    def provision(cls, path: Path, secret: bytes) -> DurableSupervisor:
+        """Create a new empty authority once. Missing files are never auto-created."""
+        authority = cls(path, secret)
+        _check(not any((folder / ".git").exists() for folder in authority.path.parents))
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        fd = os.open(authority._head, flags, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            os.close(os.open(authority.path, flags, 0o600))
+            authority._save(fd, {"schema": _VERSION, "slots": {}, "attempts": {}})
+        finally:
+            os.close(fd)
+        return authority
+
+    def _mac(self, raw: bytes) -> bytes:
+        label = os.fsencode(self.path) + b"\x00"
+        return hmac.digest(self._secret, label + raw, "sha256")
+
+    def _save(self, fd: int, state: _State) -> None:
+        raw = _bytes(state)
+        _check(len(raw) <= _MAX_SIZE)
+        tmp_fd, stage = tempfile.mkstemp(dir=self.path.parent)
+        try:
+            with os.fdopen(tmp_fd, "wb") as stream:
+                stream.write(raw)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(stage, self.path)
+            # Between replace and the head fsync a crash causes a hold. Never
+            # repair the head by trusting the contents of the snapshot alone.
+            _check(os.write(fd, self._mac(raw)) == 32)
+            os.fsync(fd)
+            directory = os.open(self.path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        finally:
+            Path(stage).unlink(missing_ok=True)
+
+    @contextmanager
+    def _transaction(self, *, write: bool = False) -> Iterator[_State]:
+        try:
+            fd = os.open(
+                self._head,
+                (os.O_RDWR if write else os.O_RDONLY) | os.O_NOFOLLOW | os.O_NONBLOCK,
+            )
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX if write else fcntl.LOCK_SH)
+                _check_file(fd)
+                length = os.lseek(fd, 0, os.SEEK_END)
+                _check(length >= 32 and length % 32 == 0)
+                tag = os.pread(fd, 32, length - 32)
+                source = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                with os.fdopen(source, "rb") as stream:
+                    _check_file(source)
+                    raw = stream.read(_MAX_SIZE + 1)
+                _check(
+                    len(raw) <= _MAX_SIZE and hmac.compare_digest(tag, self._mac(raw))
+                )
+                state = json.loads(raw)
+                _check(state["schema"] == _VERSION)
+                yield state
+                if write:
+                    self._save(fd, state)
+            finally:
+                os.close(fd)
+        except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+            raise MeterUnavailable(
+                "P05A authority could not authenticate operation"
+            ) from exc
+
+    def history(self, key: SupervisorKey) -> SupervisorHistory | None:
+        try:
+            with self._transaction() as state:
+                slot = _slot(state, key)
+                return () if slot is None else _entries(slot)
+        except MeterUnavailable:
+            return None
+
+    def compare_and_append(
+        self, key: SupervisorKey, expected: SupervisorHistory, event: SupervisorEvent
+    ) -> bool:
+        try:
+            with self._transaction(write=True) as state:
+                slot = _slot(state, key)
+                if slot is None:
+                    _check(not expected and event.kind == "reserve")
+                    slot = {
+                        "contract": key.contract_sha256,
+                        "history": [],
+                        "active": None,
+                    }
+                    state["slots"][key.admission_sha256] = slot
+                _check(_entries(slot) == expected)
+                _append(state, key, slot, event)
+        except MeterUnavailable:
+            return False
+        return True
+
+    def _result(self, request: AttemptRequest) -> _State:
+        with self._transaction() as state:
+            entry, slot = _attempt(state, request)
+            result: _State = entry["result"]
+            _check(result is not None)
+            receipt = result["receipt"]
+            _check(_digest(result["measurements"]) == receipt["journal_sha256"])
+            expected = SettlementRequest(
+                **entry["request"],
+                custody_event_count=receipt["custody_event_count"],
+                custody_sha256=receipt["custody_sha256"],
+            )
+            if isinstance(request, SettlementRequest):
+                _check(_bytes(asdict(expected)) == _bytes(asdict(request)))
+            custody = _custody(slot, request)
+            _check(
+                expected.custody_event_count == len(custody)
+                and expected.custody_sha256 == _digest(custody)
+            )
+            return result
+
+    def read_meter(self, request: SettlementRequest) -> MeterReceipt | None:
+        try:
+            _check(isinstance(request, SettlementRequest))
+            row = self._result(request)["receipt"]
+            row["revalidated_shards"] = tuple(map(tuple, row["revalidated_shards"]))
+            return MeterReceipt(**row)
+        except MeterUnavailable:
+            return None
+
+    def events_for(self, request: AttemptRequest) -> tuple[_State, ...]:
+        return tuple(self._result(request)["measurements"]["events"])
+
+    def measurements_for(self, request: AttemptRequest) -> _State:
+        result: _State = self._result(request)["measurements"]
+        return result
+
+
+def _children_cpu() -> float:
+    return _cpu(resource.getrusage(resource.RUSAGE_CHILDREN))
+
+
+class AttemptMeter:
+    """Single-use trusted observer started only on a new durable reservation.
+
+    CPU is the parent process delta plus the larger of reaped-child totals
+    and the direct wait4 measurements (never their sum). Only one child may
+    run at a time. The receipt keeps independently measured high-water values
+    apart from the recorded scientific execution events.
+    """
+
+    def __init__(
+        self, supervisor: DurableSupervisor, request: AttemptRequest, root: Path
+    ) -> None:
+        self._exclusive = threading.Lock()
+        self._pid = os.getpid()
+        self._started = time.monotonic_ns()
+        self._parent_start = time.process_time_ns()
+        self._children_start = _children_cpu()
+        self._supervisor = supervisor
+        self._req = request
+        self._root = root.resolve(strict=True)
+        _check(
+            type(request) is AttemptRequest
+            and not supervisor.path.is_relative_to(self._root)
+        )
+        try:
+            ledger = _duplicate_safe_json(self._root / "resume.json")
+            key = _supervisor_key(ledger)
+            self._limits = RecoveryLimits(**ledger["p05a"]["limits"])
+            _check(
+                self._root.parts[-len(Path(ledger["registered_root"]).parts) :]
+                == Path(ledger["registered_root"]).parts
+            )
+            _check(
+                _bytes(ledger["p05a"]["attempts"][-1]["request"])
+                == _bytes(asdict(request))
+            )
+            self._root_stat = self._root.stat()
+        except (
+            MissionRegistryError,
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            IndexError,
+        ) as exc:
+            raise MeterUnavailable("Meter requires the exact reserved archive") from exc
+        self._status: _Status = "completed"
+        self._done = self._running = False
+        self._events: list[_State] = []
+        self._children: list[_State] = []
+        self._peak_rss = self._worker_rss = 0
+        self._retained = self._temporary = self._combined = 0
+        self._previous_captures = self._current_capture = 0
+        self._rss = _rss_monitor()
+        self._sample()
+        _check(self._stop_reason() is None)
+        with supervisor._transaction(write=True) as state:
+            entry, slot = _attempt(state, request)
+            _check(
+                entry["slot"] == key.admission_sha256
+                and slot["contract"] == key.contract_sha256
+            )
+            _check(not entry["started"] and slot["active"] == request.binding_sha256)
+            entry["started"] = True
+
+    def _active(self) -> None:
+        _check(self._pid == os.getpid() and not self._done)
+
+    def observe(self, event: Mapping[str, Any]) -> None:
+        """Freeze an observation immediately, independently of supplied charges."""
+        with self._claim():
+            self._active()
+            _check(isinstance(event, Mapping))
+            self._events.append(json.loads(_bytes(dict(event))))
+
+    def _sample(self, child: int | None = None, streams: tuple[int, ...] = ()) -> None:
+        _check(os.path.samestat(self._root_stat, self._root.lstat()))
+        usage = _archive_usage(self._root, concurrent=child is not None)
+        # Captures can coexist with subsequently published bytes. Charge each
+        # launch's high water through settlement, even after a stream closes.
+        self._current_capture = max(
+            self._current_capture, sum(os.fstat(fd).st_size for fd in streams)
+        )
+        scratch = usage.temporary + self._previous_captures + self._current_capture
+        self._retained = max(self._retained, usage.retained)
+        self._temporary = max(self._temporary, scratch)
+        self._combined = max(self._combined, usage.retained + scratch)
+        rss = self._rss(self._pid)
+        if child is not None:
+            try:
+                rss += self._rss(child)
+            except ProcessLookupError:
+                # A child which exited between wait4 and this read is
+                # accounted for with the kernel high-water value below.
+                pass
+        self._peak_rss = max(self._peak_rss, rss)
+
+    def _stop_reason(self) -> str | None:
+        limits = self._limits
+        if self._peak_rss > min(_RSS_STOP, limits.rss_bytes):
+            return "rss"
+        if (
+            self._retained > limits.retained_bytes
+            or self._temporary > limits.temporary_bytes
+            or self._combined > limits.combined_bytes
+        ):
+            return "storage"
+        return None
+
+    def _cpu_parts(self) -> tuple[int, int]:
+        parent = (time.process_time_ns() - self._parent_start + 999) // 1000
+        children = max(
+            sum(child["cpu_microseconds"] for child in self._children),
+            math.ceil((_children_cpu() - self._children_start) * 1_000_000),
+        )
+        return parent, children
+
+    @contextmanager
+    def _claim(self) -> Iterator[None]:
+        _check(self._exclusive.acquire(blocking=False))
+        try:
+            yield
+        finally:
+            self._exclusive.release()
+
+    def run(
+        self,
+        argv: Sequence[str],
+        *,
+        cwd: Path,
+        env: Mapping[str, str] | None = None,
+        stdout: BinaryIO | int | None = None,
+        stderr: BinaryIO | int | None = None,
+        wall_seconds: float | None = None,
+    ) -> int:
+        """Launch and reap a dedicated worker. Output must not use blocking pipes."""
+        with self._claim():
+            return self._run(
+                argv,
+                cwd=cwd,
+                env=env,
+                stdout=stdout,
+                stderr=stderr,
+                wall_seconds=wall_seconds,
+            )
+
+    def _run(
+        self,
+        argv: Sequence[str],
+        *,
+        cwd: Path,
+        env: Mapping[str, str] | None = None,
+        stdout: BinaryIO | int | None = None,
+        stderr: BinaryIO | int | None = None,
+        wall_seconds: float | None = None,
+    ) -> int:
+        """Launch and reap a dedicated worker. Output must not use blocking pipes."""
+        self._active()
+        _check(not self._running and self._status == "completed")
+        if (
+            any(
+                isinstance(obj, int)
+                and obj not in (subprocess.DEVNULL, subprocess.STDOUT)
+                for obj in (stdout, stderr)
+            )
+            or stdout == subprocess.STDOUT
+        ):
+            raise ValueError("Use a temporary file for metered worker output")
+        streams = tuple(
+            {
+                obj.fileno()
+                for obj in (stdout, stderr)
+                if obj is not None and not isinstance(obj, int)
+            }
+        )
+        limit = self._req.cpu_cap_microseconds
+        if wall_seconds is None:
+            wall_seconds = 2 * limit / 1_000_000 + 10
+        _check(math.isfinite(wall_seconds) and wall_seconds > 0)
+        with self._supervisor._transaction() as state:
+            entry, slot = _attempt(state, self._req)
+            _check(
+                slot["active"] == self._req.binding_sha256
+                and entry["started"]
+                and entry["result"] is None
+            )
+        # Bound the single-thread worker CPU by elapsed time while alive.
+        # Preserve 5% of the attempt for stopping, joining and measurement.
+        start = time.monotonic_ns()
+        soft = limit * 95 // 100
+        _check(sum(self._cpu_parts()) < soft)
+        self._previous_captures += self._current_capture
+        self._current_capture = 0
+        self._running = True
+        try:
+            environment = dict(os.environ if env is None else env)
+            environment.update(
+                OMP_NUM_THREADS="1",
+                MKL_NUM_THREADS="1",
+                BLIS_NUM_THREADS="1",
+                OPENBLAS_NUM_THREADS="1",
+                NUMEXPR_NUM_THREADS="1",
+                VECLIB_MAXIMUM_THREADS="1",
+            )
+            proc = subprocess.Popen(
+                list(argv),
+                cwd=cwd,
+                env=environment,
+                stdin=subprocess.DEVNULL,
+                stdout=stdout,
+                stderr=stderr,
+                start_new_session=True,
+            )
+            reason = None
+            try:
+                while True:
+                    waited, status, usage = os.wait4(proc.pid, os.WNOHANG)
+                    if waited:
+                        break
+                    self._sample(proc.pid, streams)
+                    elapsed = time.monotonic_ns() - start
+                    reason = reason or self._stop_reason()
+                    if reason is None:
+                        if elapsed > wall_seconds * 1e9:
+                            reason = "wall"
+                        elif sum(self._cpu_parts()) + (elapsed + 999) // 1000 >= soft:
+                            reason = "cpu_reserve"
+                    if reason is not None:
+                        try:
+                            os.killpg(proc.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                    time.sleep(0.01)
+            except BaseException:
+                proc.kill()
+                proc.wait()
+                raise
+            code = os.waitstatus_to_exitcode(status)
+            proc.returncode = code
+            peak = _rss_peak(usage)
+            self._worker_rss = max(self._worker_rss, peak)
+            self._sample(streams=streams)
+            reason = reason or self._stop_reason()
+            self._children.append(
+                {
+                    "exit": code,
+                    "stop": reason,
+                    "rss_bytes": peak,
+                    "cpu_microseconds": math.ceil(_cpu(usage) * 1e6),
+                    "wall_ns": time.monotonic_ns() - start,
+                }
+            )
+            if reason is not None:
+                self._status = "censored"
+            elif code < 0:
+                self._status = "interrupted"
+            elif code > 0:
+                self._status = "failed"
+            return code
+        except BaseException:
+            # No reliable wait/usage information. Never manufacture a receipt.
+            self._done = True
+            raise
+        finally:
+            self._running = False
+
+    def finish(self, *, interrupted: bool = False) -> MeterReceipt:
+        with self._claim():
+            return self._finish(interrupted=interrupted)
+
+    def _finish(self, *, interrupted: bool) -> MeterReceipt:
+        self._active()
+        _check(not self._running)
+        self._done = True
+        request = self._req
+        with self._supervisor._transaction(write=True) as state:
+            entry, slot = _attempt(state, request)
+            _check(
+                slot["active"] == request.binding_sha256
+                and entry["started"]
+                and entry["result"] is None
+            )
+            custody = _custody(slot, request)
+            self._sample()
+            rss = max(
+                self._peak_rss,
+                _rss_peak(resource.getrusage(resource.RUSAGE_SELF)) + self._worker_rss,
+            )
+            if self._stop_reason() is not None or rss > min(
+                _RSS_STOP, self._limits.rss_bytes
+            ):
+                self._status = "censored"
+            if interrupted and self._status == "completed":
+                self._status = "interrupted"
+            proofs = tuple(
+                sorted(
+                    (event["record"]["shard_id"], event["record"]["sha256"])
+                    for event in custody
+                    if event["kind"] == "revalidate"
+                )
+            )
+            parent, children = self._cpu_parts()
+            if parent + children > request.cpu_cap_microseconds:
+                self._status = "censored"
+            measurements = {
+                "request": entry["request"],
+                "events": self._events,
+                "children": self._children,
+                "parent_cpu_microseconds": parent,
+                "children_cpu_microseconds": children,
+                "sampled_tree_rss_bytes": self._peak_rss,
+                "wall_ns": time.monotonic_ns() - self._started,
+                "custody_sha256": _digest(custody),
+                "status": self._status,
+                "rss_bytes": rss,
+                "retained_bytes": self._retained,
+                "temporary_bytes": self._temporary,
+                "combined_bytes": self._combined,
+            }
+            receipt = MeterReceipt(
+                request.attempt_id,
+                request.binding_sha256,
+                self._status,
+                parent + children,
+                self._retained,
+                self._temporary,
+                self._combined,
+                rss,
+                _digest(measurements),
+                proofs if self._status == "completed" else (),
+                len(custody),
+                _digest(custody),
+            )
+            entry["result"] = {"receipt": asdict(receipt), "measurements": measurements}
+        return receipt

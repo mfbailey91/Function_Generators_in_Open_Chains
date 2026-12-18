@@ -35,6 +35,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_timing_proof import (
     TimingVerifier,
     timing_proof_event,
 )
+from inequality_mechanisms.experiments.planar_paths.p05a_work import TimingWorkContract
 from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
 from inequality_mechanisms.experiments.planar_paths.study_run import Emit
 
@@ -86,6 +87,7 @@ def evaluate_batch(
     scope: Scope,
     input_digests: Mapping[AttemptKey, str],
     emit: Emit,
+    work_contracts: Mapping[tuple[str, str, str], TimingWorkContract] | None = None,
 ) -> Iterable[tuple[Mapping[str, Any], tuple[Attempt, ...]]]:
     """Stream complete per-task operands with their bound acceptance rows."""
     resolve_graph = ExpectedGraphCache(repo, protocol)
@@ -106,7 +108,18 @@ def evaluate_batch(
         include_primary=batch.primary,
         scope=scope,
         emit=emit,
+        **({"work_contracts": work_contracts} if work_contracts is not None else {}),
     ):
+        if work_contracts is not None and observation["timed_results"]:
+            work = work_contracts[
+                batch.case_id, observation["bank_id"], observation["task_id"]
+            ]
+            timing = work.new_verifier(
+                on_proof=lambda graph, key, horizon, proof: emit(
+                    timing_proof_event(graph, key, horizon, proof)
+                    | {"phase": "batch_validation"}
+                )
+            )
         yield (
             observation,
             tuple(

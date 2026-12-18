@@ -8,9 +8,16 @@ from typing import Any
 from unicodedata import normalize
 
 from inequality_mechanisms.audits.p05a_memory import (
-    MEMORY_SCHEMA,
+    DIAGNOSTIC_MEMORY_SCHEMA,
+    PROCESS_TREE_CEILING,
     verified_historical_dimensions,
-    verify_memory_envelope,
+)
+from inequality_mechanisms.audits.p05a_qualification import (
+    DIAGNOSTIC_SHAPES,
+    PHASES,
+    DiagnosticDesign,
+    digest,
+    verify_diagnostic_memory,
 )
 from inequality_mechanisms.audits.planar_paths import (
     PLANAR_MISSION_BRANCH,
@@ -25,6 +32,7 @@ from inequality_mechanisms.audits.planar_paths import (
 from inequality_mechanisms.audits.v4_production_guard import (
     P05A_ATTEMPT_JOURNAL,
     P05A_MISSION_REL,
+    P05A_RESULT_PARENT,
     PLANAR_MISSION_REL,
     PLANAR_RESULT_PARENT,
     CampaignInputs,
@@ -39,17 +47,31 @@ from inequality_mechanisms.audits.v4_production_guard import (
     preflight_fresh_generation,
     preflight_resume_generation,
 )
+from inequality_mechanisms.experiments.planar_paths.loss_study import (
+    StreamedTiming,
+    nominal_loss_model,
+)
 from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
     P05A_PROTOCOL_REL,
     P05A_PROTOCOL_SHA256,
     P05A_STUDY_ID,
+    load_p05a_protocol,
 )
+from inequality_mechanisms.experiments.planar_paths.p05a_timing_proof import (
+    TimingVerificationLimits,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_work import TimingWorkContract
 from inequality_mechanisms.experiments.planar_paths.protocol import (
     _PROTOCOL_SHA256,
     PLANAR_PROTOCOL_REL,
     PLANAR_STUDY_ID,
 )
 from inequality_mechanisms.experiments.v4.integrated_task_bank import BANK_REL
+from inequality_mechanisms.experiments.v4.population_execution_identity import (
+    capture_population_environment,
+    execution_identity_issues,
+    resource_execution_identity,
+)
 from inequality_mechanisms.experiments.v4.population_phase_b_limits import (
     PhaseBBudget,
     PhaseBBudgetError,
@@ -71,10 +93,7 @@ _RESERVED = {
     "manifest.json",
     ".v4_pending",
 }
-_PILOTS = {
-    "p05a_probe_spatial_v1": [129, 32, 256],
-    "p05a_probe_timing_v1": [65, 32, 512],
-}
+_PILOTS = {name: list(shape) for name, shape in DIAGNOSTIC_SHAPES.items()}
 _RUNS = {*_PILOTS, "p05a_calibration_v1", "p05a_deterministic_v1", "p05a_review_v1"}
 
 
@@ -301,6 +320,135 @@ def verify_p05a_admitted_inputs(
     return identity
 
 
+def _reviewed_memory_inputs(
+    repo: Path,
+    run_id: str,
+) -> dict[str, Mapping[str, Any]]:
+    """Read separate immutable deployment inputs from the committed mission.
+
+    The owner-reviewed registry is the trust anchor. Neither the per-run
+    config nor its proposed preflight may supply or select these bounds.
+    """
+    path = _committed_file(repo, P05A_MISSION_REL.as_posix())
+    entries = _duplicate_safe_json(path).get("memory_qualifications")
+    pointers = entries.get(run_id) if isinstance(entries, Mapping) else None
+    if not isinstance(pointers, Mapping) or set(pointers) != set(PHASES):
+        raise RunAdmissionError("P05A independent deployment bounds are unavailable")
+    basis: dict[str, Mapping[str, Any]] = {}
+    for name in PHASES:
+        pointer = _input_lock(pointers[name], label=f"P05A independent {name}")
+        folder = P05A_MISSION_REL.parent / "qualification_04" / "reviewed" / run_id
+        if pointer.path != (folder / f"{name}.json").as_posix():
+            raise RunAdmissionError("P05A independent phase path differs")
+        data = _duplicate_safe_json(_verified_input_file(repo, pointer))
+        if not isinstance(data, Mapping):
+            raise RunAdmissionError("P05A independent bounds record is invalid")
+        basis[name] = data
+    return basis
+
+
+def _work_contract(row: Mapping[str, Any]) -> TimingWorkContract:
+    """Rehydrate the exact JSON encoding without Python numeric coercion."""
+    values = dict(row)
+    values.pop("policies")
+    values["task"] = tuple(values["task"])
+    values["shape"] = tuple(values["shape"])
+    values["producer"] = StreamedTiming(**values["producer"])
+    values["verifier"] = TimingVerificationLimits(**values["verifier"])
+    contract = TimingWorkContract(**values)
+    if digest(row) != contract.digest:
+        raise ValueError("P05A timing work is not canonical")
+    return contract
+
+
+def _memory_design(
+    repo: Path,
+    config: Mapping[str, Any],
+) -> DiagnosticDesign:
+    """Bind reviewed costs to source, machine, banks, work and exact graph."""
+    run_id = config["run_id"]
+    run = inspect_p05a_run(repo, run_id)
+    work = config["timing_work"]
+    if not isinstance(work, Mapping) or set(work) != set(PHASES):
+        raise ValueError("P05A needs both timing work contracts")
+    contracts = [_work_contract(work[name]) for name in PHASES]
+    generation, replay = contracts
+    source = generation.source_revision
+    # Work precedes its admission receipt. The supplied source must be an
+    # ancestor with exactly the same executable trees as the current source.
+    if _git(repo, "merge-base", source, "HEAD").strip() != source or any(
+        _git(repo, "rev-parse", f"{source}:{item}")
+        != _git(repo, "rev-parse", f"HEAD:{item}")
+        for item in ("src", "scripts", "pyproject.toml")
+    ):
+        raise ValueError("P05A qualification source changed")
+    model = nominal_loss_model(load_p05a_protocol(repo).config)
+    for contract, phase in zip(contracts, PHASES, strict=True):
+        contract.check_input(
+            config["case_id"], config["bank_id"], config["task_id"], *config["settings"]
+        )
+        contract.check_model(model)
+        if (
+            contract.phase != phase
+            or contract.run_id != run_id
+            or contract.source_revision != source
+            or contract.graph_sha256 != generation.graph_sha256
+            or contract.max_attempts > config["recovery_limits"]["max_attempts"]
+        ):
+            raise ValueError("P05A execution proof and diagnostic contract differ")
+    # Exclude the future receipt and the derived machine key from its
+    # own identity. The full work records are checked after this calculation.
+    operands = {
+        "config": {
+            k: v
+            for k, v in config.items()
+            if k not in ("memory_preflight", "timing_work")
+        },
+        "expected_shards": run.expected_shards,
+        "work": {
+            name: {k: v for k, v in row.items() if k != "execution_sha256"}
+            for name, row in work.items()
+        },
+    }
+    workload = digest(operands)
+    environment = capture_population_environment(
+        archive_root=repo / P05A_RESULT_PARENT / run_id
+    )
+    identity = resource_execution_identity(
+        environment,
+        source_revision=source,
+        design_digest=workload,
+        workers=1,
+        cache_regime="p05a_phase_local_solver_and_verifier",
+    )
+    issues = execution_identity_issues(identity, workers=1, require_storage=True)
+    if issues or any(
+        pool["num_threads"] != 1 for pool in environment["numerical_runtime"]["pools"]
+    ):
+        raise ValueError(f"P05A processor, runtime or backend not qualified: {issues}")
+    execution = digest(identity)
+    if any(item.execution_sha256 != execution for item in contracts):
+        raise ValueError("P05A execution fingerprint differs from approved work")
+    return DiagnosticDesign(
+        run_id,
+        verified_historical_dimensions(repo, run_id),
+        DIAGNOSTIC_SHAPES[run_id],
+        source,
+        workload,
+        execution,
+        generation.producer.edge_block_size,
+        generation.producer.cache_bytes,
+        generation.verifier.block_cells,
+        generation.verifier.cache_bytes,
+        (
+            replay.producer.edge_block_size,
+            replay.producer.cache_bytes,
+            replay.verifier.block_cells,
+            replay.verifier.cache_bytes,
+        ),
+    )
+
+
 def _verify_memory_budget(repo: Path, config: Mapping[str, Any], ceiling: int) -> None:
     """Require a positively registered whole-process envelope before admission."""
     pointer = _input_lock(config.get("memory_preflight"), label="P05A memory proof")
@@ -311,27 +459,26 @@ def _verify_memory_budget(repo: Path, config: Mapping[str, Any], ceiling: int) -
     ):
         raise RunAdmissionError("P05A memory preflight requires the exact proof path")
     memory = _duplicate_safe_json(_verified_input_file(repo, pointer))
-    if not isinstance(memory, Mapping) or (
-        memory.get("schema_version") != MEMORY_SCHEMA
+    if (
+        type(ceiling) is not int
+        or ceiling != PROCESS_TREE_CEILING
+        or not isinstance(memory, Mapping)
+        or memory.get("schema_version") != DIAGNOSTIC_MEMORY_SCHEMA
         or memory.get("run_id") != run_id
         or memory.get("study_id") != P05A_STUDY_ID
         or memory.get("protocol_sha256") != P05A_PROTOCOL_SHA256
     ):
         raise RunAdmissionError(
-            "P05A memory proof requires the current v2 graph and study identity"
+            "P05A admission requires the v3 diagnostic memory proof and 2 GiB ceiling"
         )
+    reviewed = _reviewed_memory_inputs(repo, run_id)
     try:
-        verify_memory_envelope(
-            memory,
-            settings=config["settings"],
-            graph=verified_historical_dimensions(repo, run_id),
-            ceiling_bytes=ceiling,
-            edge_block_size=1024,
-            cache_bytes=16 * 1024**2,
-            verified_phase_bounds=None,
-        )
-    except ValueError as exc:
-        raise RunAdmissionError(str(exc)) from exc
+        design = _memory_design(repo, config)
+        peaks = verify_diagnostic_memory(design, reviewed, memory)
+        if max(peaks.values()) > config["recovery_limits"]["rss_bytes"]:
+            raise ValueError("P05A phase peaks exceed recovery RSS cap")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise RunAdmissionError(f"P05A invalid memory admission: {exc}") from exc
 
 
 def preflight_p05a_fresh(

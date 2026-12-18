@@ -11,6 +11,10 @@ from typing import Any
 
 import numpy as np
 
+from inequality_mechanisms.audits.p05a_memory import (
+    VerifiedGraphDimensions,
+    verify_runtime_dimensions,
+)
 from inequality_mechanisms.experiments.planar_paths.load_lattice import (
     NestedLattice,
     attach_task,
@@ -29,6 +33,7 @@ from inequality_mechanisms.experiments.planar_paths.load_study import (
 from inequality_mechanisms.experiments.planar_paths.loss_study import (
     StreamedTiming,
     evaluate_loss_task,
+    nominal_loss_model,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_graph import (
     GraphGeometry,
@@ -41,6 +46,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_operands import (
     P05A_OBSERVATION_SCHEMA,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_protocol import P05A_STUDY_ID
+from inequality_mechanisms.experiments.planar_paths.p05a_work import TimingWorkContract
 from inequality_mechanisms.experiments.planar_paths.protocol import (
     FULL_DOMAIN_ID,
     HISTORICAL_DOMAIN_ID,
@@ -452,6 +458,7 @@ def _evaluate_arrays(
     emit: Emit,
     retain_paths: bool = False,
     primary: bool = True,
+    timing_engine: StreamedTiming | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     arm_ids = tuple(arms)
     sampled_direction_policy = config.get("study_id") == P05A_STUDY_ID
@@ -558,7 +565,7 @@ def _evaluate_arrays(
             sensitivities=False,
             timelines=False,
             emit=emit,
-            timing_engine=StreamedTiming()
+            timing_engine=(timing_engine or StreamedTiming())
             if config.get("study_id") == P05A_STUDY_ID or not primary
             else None,
             primary_loss=primary,
@@ -633,6 +640,8 @@ def run_calibration_probe(
     edge_n: int,
     ticks: int,
     emit: Emit,
+    work: TimingWorkContract | None = None,
+    dimensions: VerifiedGraphDimensions | None = None,
 ) -> dict[str, Any]:
     """Compute one real case/task/setting across the frozen arms and domains.
 
@@ -640,6 +649,11 @@ def run_calibration_probe(
     is no filesystem writing here. An interrupted probe yields no completed
     result row, and the external event journal identifies unfinished work.
     """
+    if work is not None:
+        work.check_input(case_id, bank_id, task_id, grid_n, edge_n, ticks)
+        if protocol.config.get("study_id") != P05A_STUDY_ID:
+            raise ValueError("P05A bounded work requires the candidate protocol")
+        work.check_model(nominal_loss_model(protocol.config))
     task = _probe_task(
         protocol,
         case_id,
@@ -690,6 +704,16 @@ def run_calibration_probe(
         if candidate
         else None
     )
+    if dimensions is not None:
+        verify_runtime_dimensions(
+            dimensions,
+            nodes=len(arrays["q"]),
+            directed_edges=len(arrays["directed_edges"]),
+        )
+    if work is not None and (
+        measured is None or measured["sha256"] != work.graph_sha256
+    ):
+        raise ValueError("P05A diagnostic graph changed before solving")
     del bounds, lattice
     routes, timed, certificates = _evaluate_arrays(
         arrays,
@@ -702,6 +726,7 @@ def run_calibration_probe(
         timings=timings,
         emit=emit,
         retain_paths=candidate,
+        timing_engine=work.producer if work is not None else None,
     )
     observation = _observation(
         case_id,
@@ -734,6 +759,7 @@ def iter_calibration_case(
     scope: str = "calibration",
     include_timed: bool = True,
     include_primary: bool = True,
+    work_contracts: Mapping[tuple[str, str, str], TimingWorkContract] | None = None,
 ) -> Iterator[dict[str, Any]]:
     """Yield frozen task observations from one shared cold case and setting.
 
@@ -837,6 +863,18 @@ def iter_calibration_case(
                 emit=emit,
             )
             timed_ticks = ticks if (bank_id, task.task_id) in timed_tasks else None
+            contract = None
+            if timed_ticks is not None and work_contracts is not None:
+                contract = work_contracts[case_id, bank_id, task.task_id]
+                contract.check_input(
+                    case_id, bank_id, task.task_id, grid_n, edge_n, ticks
+                )
+                contract.check_model(nominal_loss_model(config))
+                identity = _measured_graph(
+                    geometry, lattice, arrays, bank_id=bank_id, task=task
+                )
+                if contract.graph_sha256 != identity["sha256"]:
+                    raise ValueError("P05A batch graph differs from work contract")
             routes, timed, certificates = _evaluate_arrays(
                 arrays,
                 arms,
@@ -849,6 +887,7 @@ def iter_calibration_case(
                 emit=emit,
                 retain_paths=True,
                 primary=include_primary,
+                timing_engine=contract.producer if contract is not None else None,
             )
             measured = (
                 _measured_graph(geometry, lattice, arrays, bank_id=bank_id, task=task)
