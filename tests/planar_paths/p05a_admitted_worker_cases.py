@@ -13,6 +13,7 @@ from inequality_mechanisms.audits.planar_p05a import (
 from inequality_mechanisms.audits.v4_production_guard import (
     P05A_RESULT_PARENT,
     ProductionResumeError,
+    ProductionSourceError,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_execution import (
     DiagnosticPublicationInterrupted,
@@ -49,8 +50,24 @@ def _verify(repo, authority, phases, interrupted):
     assert replay.sealed
     assert generation.science_sha256 == replay.science_sha256 == SCIENCE
     assert generation.meter.cpu_microseconds > 0 and replay.meter.cpu_microseconds > 0
+    executable = (
+        repo / "src/inequality_mechanisms/experiments/planar_paths/p05a_worker.py"
+    )
+    original = executable.read_bytes()
+    authority_before = authority.path.read_bytes()
+    try:
+        executable.write_bytes(original + b"\n# Disposable dirty-source test.\n")
+        with pytest.raises(ProductionSourceError, match="executable input differs"):
+            readback_diagnostic_seal(repo, RUN, authority, generation.identity)
+        assert authority.path.read_bytes() == authority_before
+    finally:
+        executable.write_bytes(original)
     inspected = readback_diagnostic_seal(repo, RUN, authority, generation.identity)
     assert inspected.science_sha256 == SCIENCE
+    assert (
+        inspected.measurement["verifier_revision"]
+        == generation.identity.source_revision
+    )
     package = inspected.package
     assert package.status == "completed" and len(package.shards) == 4
     assert inspected.measurement == authority.readback_receipt(inspected.accounting_key)

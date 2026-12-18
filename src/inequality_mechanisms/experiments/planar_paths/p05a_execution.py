@@ -55,6 +55,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_worker import (
     chunk_ids,
     read_frame,
     worker_command,
+    worker_source_revision,
 )
 from inequality_mechanisms.experiments.v4.population_phase_b_limits import (
     _cpu,
@@ -113,6 +114,7 @@ def _ticket(
     *,
     cpu_seconds: int,
     capture_bytes: int,
+    verifier_revision: str,
     **extra: Any,
 ) -> bytes:
     data = _bytes(
@@ -125,6 +127,7 @@ def _ticket(
             "config_sha256": identity.config_digest,
             "worker_cpu_seconds": cpu_seconds,
             "capture_bytes": capture_bytes,
+            "verifier_revision": verifier_revision,
         }
         | extra
     )
@@ -173,6 +176,7 @@ def _phase_result(
         or report.get("phase") != request.phase
         or report.get("attempt_sha256") != request.binding_sha256
         or report.get("config_sha256") != identity.config_digest
+        or report.get("verifier_revision") != identity.source_revision
         or report.get("contract_sha256") != work_digest
         or type(report.get("pid")) is not int
         or report["pid"] <= 0
@@ -216,6 +220,7 @@ def _metered_phase(
             config["limits"]["worker_cpu_seconds"],
         ),
         capture_bytes=capture,
+        verifier_revision=writer.identity.source_revision,
         attempt=asdict(request),
     )
     failure: Exception | None = None
@@ -341,6 +346,9 @@ def execute_diagnostic_phase(
             "P05A authority must be outside the admitted checkout"
         )
     root = repo / run.registered_root
+    worker_source_revision(
+        repo, expected_identity.source_revision if expected_identity else None
+    )
     with open_p05a_writer(
         repo,
         run_id,
@@ -492,6 +500,7 @@ def _readback_process(
     package: SealedPackage,
     authority: DurableSupervisor,
     deadline: float,
+    verifier_revision: str,
 ) -> tuple[str, dict[str, Any]]:
     inputs, digests = _sealed_input(package, authority)
     if len(set(digests.values())) != 1:
@@ -517,6 +526,7 @@ def _readback_process(
         cpu_seconds=config["sealed_verification"]["cpu_seconds"],
         capture_bytes=capture,
         input_bytes=len(body),
+        verifier_revision=verifier_revision,
     )
     with (
         tempfile.TemporaryFile(dir=authority.path.parent) as control,
@@ -541,6 +551,7 @@ def _readback_process(
             or report.get("role") != "readback"
             or report.get("config_sha256") != package.identity.config_digest
             or report.get("digests") != digests
+            or report.get("verifier_revision") != verifier_revision
             or report.get("pid") != worker_pid
         ):
             raise ProductionResumeError("P05A sealed numerical verification differs")
@@ -553,6 +564,7 @@ def _readback_process(
             "input_bytes": os.fstat(control.fileno()).st_size,
             "capture_bytes": os.fstat(output.fileno()).st_size,
             "manifest_sha256": package.manifest_sha256,
+            "verifier_revision": verifier_revision,
         }
     return digests["generation"], metrics
 
@@ -581,6 +593,7 @@ def readback_diagnostic_seal(
             "P05A readback requires the exact admitted identity"
         )
     limits = config["sealed_verification"]
+    verifier_revision = worker_source_revision(repo)
     key = hashlib.sha256(
         _bytes({"run_id": run_id, "identity": asdict(expected_identity)})
     ).hexdigest()
@@ -607,7 +620,9 @@ def readback_diagnostic_seal(
             package,
             authority,
             start + limits["wall_seconds"],
+            verifier_revision,
         )
+        worker_source_revision(repo, verifier_revision)
         data.update(metrics, science_sha256=science, status="completed")
     except (TimeoutError, subprocess.TimeoutExpired):
         data["status"] = "censored"

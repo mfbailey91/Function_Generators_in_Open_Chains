@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import resource
@@ -15,7 +16,11 @@ from pathlib import Path
 from typing import Any, BinaryIO
 
 from inequality_mechanisms.audits.planar_p05a import inspect_p05a_run
-from inequality_mechanisms.audits.v4_production_guard import _duplicate_safe_json
+from inequality_mechanisms.audits.v4_production_guard import (
+    ProductionSourceError,
+    _assert_no_symlink_components,
+    _duplicate_safe_json,
+)
 from inequality_mechanisms.experiments.planar_paths.p05a_diagnostic import (
     AdmittedDiagnosticScope,
     load_admitted_diagnostic_scope,
@@ -36,6 +41,60 @@ _BOOTSTRAP = (
     "from inequality_mechanisms.experiments.planar_paths.p05a_worker import main; "
     "raise SystemExit(main())"
 )
+
+
+_EXECUTABLE_INPUTS = ("src", "scripts", "pyproject.toml")
+
+
+def worker_source_revision(repo: Path, expected: str | None = None) -> str:
+    """Bind every executable input the fresh interpreter can load to Git bytes."""
+
+    def git(*args: str) -> bytes:
+        return subprocess.check_output(["git", *args], cwd=repo)
+
+    source = git("rev-parse", "HEAD").decode().strip()
+    if expected is not None and source != expected:
+        raise ProductionSourceError("P05A worker executable revision changed")
+    algorithm = git("rev-parse", "--show-object-format").decode().strip()
+    tree = git("ls-tree", "-r", "-z", source, "--", *_EXECUTABLE_INPUTS)
+    if not tree:
+        raise ProductionSourceError("P05A worker executable tree is absent")
+    for entry in tree.rstrip(b"\0").split(b"\0"):
+        metadata, name = entry.split(b"\t", 1)
+        mode, kind, oid = metadata.split()
+        if kind != b"blob" or mode not in (b"100644", b"100755"):
+            raise ProductionSourceError(
+                "P05A worker executable tree has a nonregular member"
+            )
+        file = repo / os.fsdecode(name)
+        _assert_no_symlink_components(repo, file, label="P05A executable source")
+        fd = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode):
+                raise ProductionSourceError(
+                    f"P05A executable input is nonregular: {file.name}"
+                )
+            digest = hashlib.new(algorithm, usedforsecurity=False)
+            digest.update(f"blob {info.st_size}\0".encode())
+            while block := stream.read(1024 * 1024):
+                digest.update(block)
+        if digest.hexdigest().encode() != oid:
+            raise ProductionSourceError(
+                f"P05A executable input differs from Git: {os.fsdecode(name)}"
+            )
+    extra = git("ls-files", "-z", "--others", "--", *_EXECUTABLE_INPUTS)
+    for value in extra.rstrip(b"\0").split(b"\0") if extra else ():
+        additional = Path(os.fsdecode(value))
+        if not (
+            additional.parent.name == "__pycache__" and additional.suffix == ".pyc"
+        ):
+            raise ProductionSourceError(
+                f"P05A executable input is untracked: {additional}"
+            )
+    if git("rev-parse", "HEAD").decode().strip() != source:
+        raise ProductionSourceError("P05A worker source changed during inspection")
+    return source
 
 
 def worker_command(repo: Path) -> tuple[str, ...]:
@@ -81,13 +140,6 @@ def _registered_scope(repo: Path, ticket: Mapping[str, Any]) -> AdmittedDiagnost
     if ticket["config_sha256"] != admission.config.sha256:
         raise ValueError("P05A worker ticket differs from its admitted config")
     if not reads_seal:
-        if (
-            subprocess.check_output(
-                ["git", "rev-parse", "HEAD"], cwd=repo, text=True
-            ).strip()
-            != ticket["source_revision"]
-        ):
-            raise ValueError("P05A worker source differs from its attempt")
         root = repo / admission.registered_root
         current = root.lstat()
         ledger = _duplicate_safe_json(root / "resume.json")
@@ -136,12 +188,16 @@ def main() -> int:
     budget, capture = ticket["worker_cpu_seconds"], ticket["capture_bytes"]
     _cap(resource.RLIMIT_CPU, budget)
     _cap(resource.RLIMIT_FSIZE, capture)
+    executable = worker_source_revision(repo, ticket["verifier_revision"])
+    if role == "phase" and executable != ticket["source_revision"]:
+        raise ValueError("P05A worker source differs from its attempt")
     scope = _registered_scope(repo, ticket)
     report: dict[str, Any] = {
         "schema": WORKER_SCHEMA,
         "role": role,
         "pid": os.getpid(),
         "config_sha256": ticket["config_sha256"],
+        "verifier_revision": executable,
     }
     if role == "phase":
         phase = ticket["attempt"]["phase"]

@@ -8,6 +8,8 @@ from typing import Any
 
 from inequality_mechanisms.audits.p05a_qualification import DIAGNOSTIC_SHAPES, digest
 from inequality_mechanisms.audits.planar_p05a import (
+    P05A_SOFTWARE_QUALIFICATION_ID,
+    P05A_SOFTWARE_QUALIFICATION_SHAPE,
     inspect_p05a_run,
     verify_p05a_admitted_inputs,
 )
@@ -80,7 +82,11 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
     except (OSError, MissionRegistryError, ProductionSourceError) as exc:
         add("predecessor_locks", str(exc))
     root = repo / run.registered_root
-    shape = DIAGNOSTIC_SHAPES.get(run_id)
+    shape = (
+        P05A_SOFTWARE_QUALIFICATION_SHAPE
+        if run_id == P05A_SOFTWARE_QUALIFICATION_ID
+        else DIAGNOSTIC_SHAPES.get(run_id)
+    )
     try:
         _assert_no_symlink_components(repo, root, label="P05A registered root")
         if root.exists():
@@ -122,10 +128,8 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
             verify_p05a_admitted_inputs(repo, run)
         except (RunAdmissionError, ProductionSourceError, ProductionPathError) as exc:
             add("admitted_inputs", str(exc))
-    add(
-        "deployed_execution",
-        "An admitted production execution adapter is still required.",
-    )
+    if shape is None:
+        add("deployed_execution", "This stage requires a campaign or review adapter.")
     return {
         "schema_version": "planar.paths.p05a.launch_readiness.v1",
         "run_id": run_id,
@@ -135,6 +139,7 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
         "verified_predecessor_locks": lock_count,
         "processor": environment.get("processor"),
         "shape": shape,
-        "decision": "held",
+        "execution_adapter": "diagnostic" if shape is not None else None,
+        "decision": "held" if blockers else "ready",
         "blockers": blockers,
     }

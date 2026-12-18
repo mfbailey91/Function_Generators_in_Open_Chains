@@ -21,12 +21,12 @@ def test_reserved_timing_lists_independent_launch_blockers():
     assert report["verified_predecessor_locks"] == 36
     assert report["decision"] == "held"
     assert report["registry_status"] == "reserved"
+    assert report["execution_adapter"] == "diagnostic"
     assert set(item["key"] for item in report["blockers"]) >= {
         "registered_admission",
         "phase_allowances",
         "clock_adoption",
         "whole_process_bounds",
-        "deployed_execution",
     }
     assert not (REPO / P05A_RESULT_PARENT).exists()
 
@@ -53,6 +53,5 @@ def test_failed_identity_checks_keep_other_blockers_visible(monkeypatch):
         "predecessor_locks",
         "registered_admission",
         "whole_process_bounds",
-        "deployed_execution",
     }
     assert not (REPO / P05A_RESULT_PARENT).exists()
