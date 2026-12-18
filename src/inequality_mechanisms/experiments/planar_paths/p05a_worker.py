@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
@@ -141,8 +142,17 @@ def _registered_scope(repo: Path, ticket: Mapping[str, Any]) -> AdmittedDiagnost
         raise ValueError("P05A worker ticket differs from its admitted config")
     if not reads_seal:
         root = repo / admission.registered_root
-        current = root.lstat()
-        ledger = _duplicate_safe_json(root / "resume.json")
+        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            current = os.fstat(fd)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                ledger = _duplicate_safe_json(root / "resume.json")
+            else:
+                raise ValueError("P05A phase worker requires its live exclusive writer")
+        finally:
+            os.close(fd)
         active = ledger["p05a"]["attempts"][-1]
         if (
             not stat.S_ISDIR(current.st_mode)

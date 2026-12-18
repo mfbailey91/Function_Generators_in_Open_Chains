@@ -249,6 +249,7 @@ def _metered_phase(
                 writer.identity,
                 digest(config["timing_work"][request.phase]),
             )
+            worker_source_revision(repo, writer.identity.source_revision)
             if predecessor is not None and science != predecessor:
                 raise ProductionResumeError(
                     "P05A independent replay science differs from generation"
