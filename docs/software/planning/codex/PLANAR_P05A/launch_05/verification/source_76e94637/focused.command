@@ -1,0 +1,17 @@
+76e946373c92a832edf3b8dff6f3842d6ec10e81
+/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python
+-B
+-m
+pytest
+-q
+-p
+no:cacheprovider
+--tb=short
+--junitxml=/private/tmp/p05a5-work/final-candidate/focused.xml
+tests/planar_paths/test_p05a5_archive.py
+tests/planar_paths/test_p05a5_diagnostic.py
+tests/planar_paths/test_p05a5_launch_readiness.py
+tests/planar_paths/test_p05a5_meter_boundaries.py
+tests/planar_paths/test_p05a4_meter.py
+tests/planar_paths/test_p05a4_timing_limits.py
+tests/planar_paths/test_p05a_recovery.py

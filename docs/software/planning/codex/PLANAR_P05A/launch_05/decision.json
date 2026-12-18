@@ -1,0 +1,98 @@
+{
+  "source": "29f10ec8102c0ea2a813caebe0fba934b506b3dc",
+  "decision": "hold_both",
+  "qualification_status": "incomplete",
+  "authorization": "software_only",
+  "owner_review": "pending",
+  "authorized_scientific_cpu_seconds": 0,
+  "clock": {
+    "status": "prospective",
+    "rungs": [
+      128,
+      256,
+      512
+    ],
+    "reference_ticks": 256
+  },
+  "host_receipt": "verification/host.json",
+  "execution_assumptions": {
+    "workers": 1,
+    "numeric_threads": 1,
+    "process_tree_rss_ceiling_bytes": 2147483648,
+    "preflight_watchdog_reserve_bytes": 268435456,
+    "preflight_rss_limit_bytes": 1879048192
+  },
+  "approved_envelope_fields": [
+    "cpu_seconds",
+    "wall_seconds",
+    "work_cells",
+    "work_relaxations",
+    "rss_bytes",
+    "retained_bytes",
+    "temporary_bytes",
+    "combined_bytes",
+    "maximum_attempts"
+  ],
+  "probe_workload": {
+    "case": "span_j1_175_j2_175",
+    "task": "application_000",
+    "primary_keys_per_phase": 18,
+    "timed_keys_per_phase": 12
+  },
+  "probes": {
+    "p05a_probe_timing_v1": {
+      "shape": [
+        65,
+        32,
+        512
+      ],
+      "modeled_simultaneous_bytes": 534046300,
+      "remaining_before_early_stop_bytes": 1345001892,
+      "qualified_envelope_by_phase": {
+        "generation": null,
+        "independent_replay": null,
+        "retry": null,
+        "sealed_verification_and_readback": null,
+        "stop_and_teardown": null
+      },
+      "maximum_attempts": null,
+      "independent_whole_process_bounds": null,
+      "production_verified_rows": 0,
+      "decision": "held"
+    },
+    "p05a_probe_spatial_v1": {
+      "shape": [
+        129,
+        32,
+        256
+      ],
+      "modeled_simultaneous_bytes": 1674998855,
+      "remaining_before_early_stop_bytes": 204049337,
+      "qualified_envelope_by_phase": {
+        "generation": null,
+        "independent_replay": null,
+        "retry": null,
+        "sealed_verification_and_readback": null,
+        "stop_and_teardown": null
+      },
+      "maximum_attempts": null,
+      "independent_whole_process_bounds": null,
+      "production_verified_rows": 0,
+      "decision": "held"
+    }
+  },
+  "first_candidate_after_qualification": "p05a_probe_timing_v1",
+  "full_campaign_projection": null,
+  "campaign_projection_blockers": {
+    "calibration": {
+      "matching_resource_keys": 150,
+      "qualified_receipt": null
+    },
+    "deterministic": {
+      "matching_resource_keys": 102,
+      "qualified_receipt": null
+    }
+  },
+  "scientific_status": "incomplete_execution",
+  "fine_numerical_gate": "not_run"
+}

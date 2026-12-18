@@ -241,3 +241,22 @@ checksum-verified packet. Tested the reviewed P05A.4 source at
 clone of the PR branch. The external checker reproduced 15 named
 failures and eight positive neighbors. The preserved receipts are
 under `launch_05/reproducer/`. No registered output was opened.
+
+### P05A.5 committed software checkpoint
+
+Source candidate `29f10ec8102c0ea2a813caebe0fba934b506b3dc` passed the
+23 unchanged cases, 42 archive and recovery checks and four isolated
+rehearsal scenarios on their original limits. Clean and interrupted
+publication reproduced the original reduced science digest. The copy
+of the original review package preserves all downloaded checks. The
+receipt retains superseded failures, the authenticated compact manifest
+summary and the inherited archive replay. The full software regression
+and final project-gate reconciliation are tracked in the review packet.
+
+The Mac's processor and storage identity passed with host counter access.
+The worksheet returned independent deployment bounds unavailable for both
+fine shapes. The first remaining software dependency is a source-owned
+admitted worker with separate replay and durable whole-lifecycle accounting.
+Calibration, deterministic and derived-review adapters are still pending.
+All five registrations remain reserved. The fine numerical gate is `not_run`
+and the scientific status is `incomplete_execution`. Owner review is pending.
