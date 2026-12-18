@@ -465,6 +465,8 @@ def _fixture_receipt(
     if len(records) != 1:
         return None
     (record,) = records
+    if not isinstance(record, dict):
+        return None
     attempts = record.get("attempts")
     readback = record.get("readback")
     published_by = record.get("published_by")
@@ -515,7 +517,7 @@ def _fixture_receipt(
         record, case.get("observed_pids"), expected.interrupted
     ):
         return None
-    return dict(record)
+    return record
 
 
 def _git(repo: Path, *args: str) -> str:
