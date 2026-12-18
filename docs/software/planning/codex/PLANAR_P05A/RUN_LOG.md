@@ -308,3 +308,9 @@ and conditional fine worksheet preserve the difference between observed and boun
 resources. Both fine shapes lack qualified whole-process envelopes. All five
 scientific registrations remain reserved. Exact-source software gates are running.
 See [the admitted execution review](admitted_execution/REVIEW.md).
+
+### Admitted execution software gate
+
+All 23 unchanged review cases, 42 inherited review cases, P01–P05 readbacks and timing parity passed. Strict mypy identified a profiler constant imported through a module that did not declare the re-export. The direct-import correction at `799d1341` passed strict mypy, Ruff and all 10 selected profiler and readiness tests. The worker and reader source paths were unchanged by that correction. The historical timing and spatial checks returned their expected censors. The full suite recorded 2,947 live passes, 4 failures and 0 skips. Reconciled coverage is 2,951 of 2,951 cases, including 563 focused cases. The live inherited V4.7 case lacked `launch.json` and passed using six hash-verified archival inputs. Three lint test cases initially lacked Ruff or mypy in the worker environment and passed in the established project environment on the same source. The public command also refused both reserved probes before a reservation or archive was created. [CLI check](verification/cli-reserved.json) [Software receipts](verification/software_gate.json)
+
+The worksheet still requires independent memory and teardown qualification before either fine probe. All five runs remain reserved.
