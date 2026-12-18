@@ -401,12 +401,90 @@ def _producer_counters(details: Mapping[str, Any], mode: str) -> dict[str, int]:
     return work
 
 
+def _check_completed_work(
+    row: Mapping[str, Any],
+    counters: Sequence[Mapping[str, int]],
+    *,
+    edges: int,
+    hops: int,
+    cache_bytes: int,
+) -> None:
+    """Check necessary work of each completed producer branch."""
+    scans = "edge_scans_cumulative"
+    durations = "duration_scans_cumulative"
+    requested = "duration_cells_requested_cumulative"
+    evaluated = "duration_cells_evaluated_cumulative"
+    hits = "duration_cache_hits_cumulative"
+    peak = "cache_peak_bytes"
+    moves_compared = "traceback_moves_compared_cumulative"
+    waits_compared = "traceback_waits_compared_cumulative"
+    relaxations = "attempted_relaxations_cumulative"
+    holds = "hold_relaxations_cumulative"
+    certified, reconstruction = counters[:2]
+    optimistic = counters[2] if len(counters) == 4 else None
+    steps = row["steps"]
+    moves = sum(step["edge_index"] is not None for step in steps)
+    waits = len(steps) - moves
+    state_scans = edges * row["ticks"]
+    max_duration_scans = state_scans * (row["ticks"] + 1) // 2
+
+    if (
+        any(
+            work[peak] > cache_bytes or (work[hits] > 0 and not work[peak])
+            for work in counters
+        )
+        or (certified[requested] and not certified[evaluated])
+        or certified[scans] != state_scans
+        or not certified[requested] <= certified[durations] <= max_duration_scans
+        or certified[moves_compared]
+        or certified[waits_compared]
+        or certified[holds] < waits
+        or certified[relaxations] - certified[holds] < moves
+    ):
+        raise ValueError("P05A impossible producer certified pass counters")
+
+    if (
+        reconstruction[scans] != certified[scans]
+        or reconstruction[durations] != certified[durations]
+        or reconstruction[requested] - certified[requested]
+        != reconstruction[moves_compared]
+        or reconstruction[moves_compared] < moves
+        or reconstruction[waits_compared] != len(steps)
+        or (not steps and reconstruction[moves_compared])
+    ):
+        raise ValueError("P05A impossible producer traceback counters")
+
+    if optimistic is not None:
+        if (
+            optimistic[scans] - reconstruction[scans] != state_scans
+            or not optimistic[requested] - reconstruction[requested]
+            <= optimistic[durations] - reconstruction[durations]
+            <= max_duration_scans
+            or optimistic[moves_compared] != reconstruction[moves_compared]
+            or optimistic[waits_compared] != reconstruction[waits_compared]
+            or (
+                row["optimistic_loss"] is not None
+                and optimistic[relaxations]
+                - reconstruction[relaxations]
+                - (optimistic[holds] - reconstruction[holds])
+                < hops
+            )
+        ):
+            raise ValueError("P05A impossible producer optimistic pass counters")
+    elif (
+        row["optimistic_loss"] is not None
+        and certified[relaxations] - certified[holds] < hops
+    ):
+        raise ValueError("P05A producer work cannot reach its finite optimum")
+
+
 def _check_producer_slot(
     row: Mapping[str, Any],
     stream: Sequence[Mapping[str, Any]],
     *,
     nodes: int,
     edges: int,
+    cache_bytes: int,
 ) -> None:
     reach = row["reachability"]
     structural = reach["reason"] in _STRUCTURAL
@@ -496,6 +574,11 @@ def _check_producer_slot(
             or _count(reconstruction, "steps") != len(row["steps"])
         ):
             raise ValueError("P05A producer terminal counters differ from pass work")
+        if hops is None:
+            raise ValueError("P05A completed search lacks a structural hop count")
+        _check_completed_work(
+            row, counters, edges=edges, hops=hops, cache_bytes=cache_bytes
+        )
     replay = stream[-1]
     waits = sum(step["edge_index"] is None for step in row["steps"])
     moves = len(row["steps"]) - waits
@@ -572,6 +655,7 @@ def _check_events(
         _check_producer_slot(
             row,
             streams.pop((row["arm_id"], row["domain"], row["policy"]), ()),
+            cache_bytes=w.producer.cache_bytes,
             nodes=dimensions.nodes,
             edges=(
                 historical_edges

@@ -41,6 +41,8 @@ from inequality_mechanisms.experiments.v4.span_common_physical_bank import (
 from inequality_mechanisms.experiments.v4.span_controlled_atlas import arms_for_realized
 from inequality_mechanisms.metrics.edge_force_bounds import EdgeEffortBounds
 
+P05A_SAMPLED_INTERPOLATION = "mounted_q_output_linear"
+
 
 def _canonical_bytes(value: Any) -> bytes:
     return json.dumps(
@@ -257,6 +259,13 @@ class ExpectedGraph:
                 return
             if not isinstance(path, Mapping):
                 raise ValueError("P05A primary graph witness is malformed")
+            if (
+                key.objective in {"travel", "load"}
+                and path.get("interpolation") != P05A_SAMPLED_INTERPOLATION
+            ):
+                raise ValueError(
+                    "P05A sampled witness has the wrong physical interpolation"
+                )
             points = _sequence(path.get("q_vertices"), "vertices")
             required, alias = (
                 ("path", "nodes") if key.objective == "loss" else ("nodes", "path")

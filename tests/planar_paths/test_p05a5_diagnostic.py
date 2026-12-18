@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 
 import pytest
 from p05a4_rehearsal_fixture import REPO, reduced_protocol
 
 from inequality_mechanisms.experiments.planar_paths.p05a_diagnostic import (
+    _check_producer_slot,
     rehearsal_contract,
     run_diagnostic,
     verify_diagnostic,
 )
+from inequality_mechanisms.experiments.planar_paths.p05a_operands import canonical_bytes
 
 
 @pytest.fixture(scope="module")
@@ -85,3 +88,80 @@ def test_ordered_typed_work_receipts(rehearsal, change, error):
         verify_diagnostic(
             REPO, protocol, work, shards, events=events, emit=lambda _: None
         )
+
+
+@pytest.mark.parametrize("objective", ["travel", "load"])
+@pytest.mark.parametrize("label", [None, "actuator_input_linear"])
+def test_sampled_interpolation_is_bound(rehearsal, objective, label):
+    protocol, work, saved, events = rehearsal
+    shards = dict(saved)
+    primary = json.loads(saved["generation/primary"])
+    path = next(
+        row["route_witness"]
+        for row in primary["rows"]
+        if (row["arm_id"], row["domain"], row["objective"])
+        == ("fourbar", "historical_b", objective)
+    )
+    assert path["interpolation"] == "mounted_q_output_linear"
+    if label is None:
+        del path["interpolation"]
+    else:
+        path["interpolation"] = label
+    shards["generation/primary"] = canonical_bytes(primary)
+    with pytest.raises(ValueError, match="physical interpolation"):
+        verify_diagnostic(
+            REPO, protocol, work, shards, events=events, emit=lambda _: None
+        )
+
+
+@pytest.mark.parametrize(
+    "mutation", ["relaxations", "edge_scans", "cache_evaluations", "peak", "traceback"]
+)
+def test_impossible_work_remains_rejected_when_pass_and_row_totals_agree(
+    rehearsal, mutation
+):
+    _, work, shards, events = rehearsal
+    rows = json.loads(shards["generation/timed"])["rows"]
+    row = next(
+        deepcopy(row)
+        for row in rows
+        if row["optimistic_loss"] is not None
+        and row["policy"] == "with_waits"
+        and (row["status"] == "success") == (mutation == "traceback")
+    )
+    stream = [
+        deepcopy(event)
+        for event in events
+        if all(
+            event.get(field) == row[field] for field in ("arm_id", "domain", "policy")
+        )
+    ]
+    topology = stream[0]["details"]
+    shape = {
+        "nodes": topology["node_count"],
+        "edges": topology["directed_edges"],
+        "cache_bytes": work.producer.cache_bytes,
+    }
+    _check_producer_slot(row, stream, **shape)
+    for event in stream:
+        record = event.get("details", {})
+        if "attempted_relaxations_cumulative" not in record:
+            continue
+        if mutation == "relaxations":
+            row["attempted_relaxations"] = 0
+            record["attempted_relaxations_cumulative"] = 0
+            record["hold_relaxations_cumulative"] = 0
+        elif mutation == "edge_scans":
+            record["edge_scans_cumulative"] = 0
+        elif mutation == "cache_evaluations":
+            record["duration_cache_hits_cumulative"] += record[
+                "duration_cells_evaluated_cumulative"
+            ]
+            record["duration_cells_evaluated_cumulative"] = 0
+        elif mutation == "peak":
+            record["cache_peak_bytes"] = work.producer.cache_bytes + 1
+        else:
+            record["traceback_moves_compared_cumulative"] = 0
+            record["traceback_waits_compared_cumulative"] = 0
+    with pytest.raises(ValueError, match="impossible producer"):
+        _check_producer_slot(row, stream, **shape)

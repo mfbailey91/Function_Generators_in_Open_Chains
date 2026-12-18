@@ -17,6 +17,7 @@ from inequality_mechanisms.audits.planar_paths import (
 )
 from inequality_mechanisms.audits.v4_production_guard import (
     P05A_MISSION_REL,
+    MissionRegistryError,
     ProductionPathError,
     ProductionSourceError,
     _assert_no_symlink_components,
@@ -26,6 +27,7 @@ from inequality_mechanisms.audits.v4_production_guard import (
 from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
     load_p05a_protocol,
 )
+from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocolError
 from inequality_mechanisms.experiments.v4.population_execution_identity import (
     capture_population_environment,
     execution_identity_issues,
@@ -63,10 +65,20 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
         add("source_branch", "The candidate is outside its registered branch.")
     if dirty:
         add("source_cleanliness", "The worktree has uncommitted changes.")
-    protocol = load_p05a_protocol(repo)
-    locks = verify_mission_locks(
-        repo, load_mission_registry(repo, mission_path=P05A_MISSION_REL)
-    )
+    protocol_digest = None
+    try:
+        protocol_digest = load_p05a_protocol(repo).digest
+    except (OSError, PlanarProtocolError, ProductionSourceError) as exc:
+        add("frozen_protocol", str(exc))
+    lock_count = 0
+    try:
+        lock_count = len(
+            verify_mission_locks(
+                repo, load_mission_registry(repo, mission_path=P05A_MISSION_REL)
+            )
+        )
+    except (OSError, MissionRegistryError, ProductionSourceError) as exc:
+        add("predecessor_locks", str(exc))
     root = repo / run.registered_root
     shape = DIAGNOSTIC_SHAPES.get(run_id)
     try:
@@ -81,7 +93,7 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
         environment,
         source_revision=revision,
         design_digest=digest(
-            {"run_id": run_id, "protocol": protocol.digest, "shape": shape}
+            {"run_id": run_id, "protocol": protocol_digest, "shape": shape}
         ),
         workers=1,
         cache_regime="read_only_launch_inspection",
@@ -120,7 +132,7 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
         "registry_status": run.status,
         "registered_root": run.registered_root,
         "source_revision": revision,
-        "verified_predecessor_locks": len(locks),
+        "verified_predecessor_locks": lock_count,
         "processor": environment.get("processor"),
         "shape": shape,
         "decision": "held",

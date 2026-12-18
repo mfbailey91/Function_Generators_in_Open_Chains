@@ -36,6 +36,7 @@ from inequality_mechanisms.experiments.planar_paths.loss_study import (
     nominal_loss_model,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_graph import (
+    P05A_SAMPLED_INTERPOLATION,
     GraphGeometry,
     realize_graph_geometry,
 )
@@ -416,7 +417,7 @@ def _sampled_path_operands(
             "nodes": nodes,
             "q_vertices": arrays["q"][nodes].tolist(),
             "edge_indices": edge_ids,
-            "interpolation": "mounted_q_output_linear",
+            "interpolation": P05A_SAMPLED_INTERPOLATION,
         },
         "endpoint_limit": {
             "sampled_endpoint_demand": raw_endpoint,

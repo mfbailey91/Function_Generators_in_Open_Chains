@@ -18,6 +18,7 @@ from inequality_mechanisms.experiments.planar_paths.acceptance import (
     RefinementSetting,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_graph import (
+    P05A_SAMPLED_INTERPOLATION,
     ExpectedGraph,
     graph_identity,
     realize_graph_geometry,
@@ -110,7 +111,12 @@ def synthetic_record(
     key, setting = attempt.key, attempt.setting
     task = frozen_task_operands(protocol, key)
     start, goal = task["q_start"], task["q_goal"]
-    path = {"nodes": [0, 1], "q_vertices": [start, goal], "edge_indices": [0]}
+    path = {
+        "nodes": [0, 1],
+        "q_vertices": [start, goal],
+        "edge_indices": [0],
+        "interpolation": P05A_SAMPLED_INTERPOLATION,
+    }
     graph = graphs(key, setting)
     common = {
         "arm_id": key.arm_id,

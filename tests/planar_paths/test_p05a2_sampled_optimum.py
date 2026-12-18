@@ -86,6 +86,7 @@ def test_coherent_nonoptimal_directed_detour_is_rejected(
     changed = deepcopy(witness)
     changed.update(measurements)
     changed["route_witness"] = {
+        "interpolation": route["interpolation"],
         "nodes": detour_nodes,
         "edge_indices": detour_edges,
         "q_vertices": arrays["q"][detour_nodes].tolist(),
