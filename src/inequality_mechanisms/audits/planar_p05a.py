@@ -99,11 +99,12 @@ _RUNS = {*_PILOTS, "p05a_calibration_v1", "p05a_deterministic_v1", "p05a_review_
 P05A_SOFTWARE_QUALIFICATION_ID = "p05a_software_qualification_v1"
 P05A_SOFTWARE_QUALIFICATION_SCOPE = "software_qualification"
 P05A_SOFTWARE_QUALIFICATION_SHAPE = (5, 4, 16)
-P05A_SOFTWARE_QUALIFICATION_SHARDS = {
+P05A_DIAGNOSTIC_SHARDS = {
     f"{phase}/{kind}": f"batches/{phase}/{kind}.json"
     for phase in PHASES
     for kind in ("primary", "timed")
 }
+P05A_SOFTWARE_QUALIFICATION_SHARDS = P05A_DIAGNOSTIC_SHARDS
 _SOFTWARE_AUTHORIZATION = "explicit_registered_software_qualification"
 _DIAGNOSTIC_TASK = ("span_j1_175_j2_175", "application", "application_000")
 
@@ -196,10 +197,10 @@ def inspect_p05a_run(repo_root: Path, run_id: str) -> PlanarRunAdmission:
         raise RunAdmissionError("P05A requires committed config, bank and task inputs")
     shards = _candidate_shards(admission["expected_shards"])
     if (
-        run_id == P05A_SOFTWARE_QUALIFICATION_ID
-        and dict(shards) != P05A_SOFTWARE_QUALIFICATION_SHARDS
+        run_id in {*_PILOTS, P05A_SOFTWARE_QUALIFICATION_ID}
+        and dict(shards) != P05A_DIAGNOSTIC_SHARDS
     ):
-        raise RunAdmissionError("P05A software qualification requires paired shards")
+        raise RunAdmissionError("P05A diagnostic requires all four registered shards")
     return PlanarRunAdmission(
         run_id,
         roots[run_id],
@@ -276,10 +277,10 @@ def verify_p05a_admitted_inputs(
     ):
         raise ProductionSourceError("P05A admitted config identity differs")
     admission = config.get("allowance")
+    diagnostic = run.run_id in {*_PILOTS, P05A_SOFTWARE_QUALIFICATION_ID}
     fields = (
         "generation_cpu_seconds",
         "replay_cpu_seconds",
-        "retry_cpu_seconds",
         "retained_bytes",
         "peak_combined_bytes",
         "peak_rss_bytes",
@@ -290,6 +291,8 @@ def verify_p05a_admitted_inputs(
             type(admission.get(name)) is not int or admission[name] <= 0
             for name in fields
         )
+        or type(admission.get("retry_cpu_seconds")) is not int
+        or admission["retry_cpu_seconds"] < (0 if diagnostic else 1)
         or admission["retained_bytes"] > admission["peak_combined_bytes"]
         or admission["peak_rss_bytes"] > 2 * 1024**3
         or type(admission.get("workers")) is not int
@@ -344,6 +347,8 @@ def verify_p05a_admitted_inputs(
         raise RunAdmissionError(
             "P05A recovery budgets exceed or lack a registered allowance"
         )
+    if diagnostic:
+        _verify_diagnostic_capacity(config, admission, limits, recovery)
     if run.run_id == P05A_SOFTWARE_QUALIFICATION_ID:
         _verify_software_qualification(repo, run, config)
         return identity
@@ -353,11 +358,14 @@ def verify_p05a_admitted_inputs(
         )
     if run.run_id in _PILOTS and (
         config.get("settings") != _PILOTS[run.run_id]
+        or any(type(value) is not int for value in config["settings"])
         or (config.get("case_id"), config.get("bank_id"), config.get("task_id"))
         != _DIAGNOSTIC_TASK
     ):
         raise ProductionSourceError("P05A pilot shape differs from its declared work")
     if run.run_id in _PILOTS:
+        if run.run_id == "p05a_probe_timing_v1":
+            _verify_timing_clock_adoption(repo, config)
         _verify_memory_budget(repo, config, limits.peak_rss_bytes)
     if run.run_id not in _PILOTS and not read_only:
         raise RunAdmissionError(
@@ -366,11 +374,38 @@ def verify_p05a_admitted_inputs(
     return identity
 
 
-def _verify_software_qualification(
-    repo: Path, run: PlanarRunAdmission, config: Mapping[str, Any]
+def _verify_diagnostic_capacity(
+    config: Mapping[str, Any],
+    allowance: Mapping[str, Any],
+    limits: PhaseBBudget,
+    recovery: Mapping[str, Any],
 ) -> None:
-    settings = config.get("settings")
-    work = config.get("timing_work")
+    """Fund both initial reservations and, when declared, one shared retry."""
+    phase_seconds = [
+        allowance["generation_cpu_seconds"],
+        allowance["replay_cpu_seconds"],
+    ]
+    retry = allowance["retry_cpu_seconds"]
+    if retry:
+        phase_seconds.append(retry)
+    if (
+        limits.aggregate_cpu_seconds > min(phase_seconds)
+        or recovery["cpu_microseconds"] != sum(phase_seconds) * 1_000_000
+        or recovery["max_attempts"] != len(phase_seconds)
+    ):
+        raise RunAdmissionError(
+            "P05A recovery cannot fund both phase reservations and the declared retry"
+        )
+    if (
+        recovery["retained_bytes"] > limits.retained_bytes
+        or recovery["temporary_bytes"] > limits.temporary_bytes
+        or recovery["combined_bytes"] > limits.combined_bytes
+        or recovery["rss_bytes"] > limits.peak_rss_bytes
+        or max(recovery["retained_bytes"], recovery["temporary_bytes"])
+        > recovery["combined_bytes"]
+    ):
+        raise RunAdmissionError("P05A recovery exceeds runtime storage or RSS limits")
+
     wall = config.get("worker_wall_seconds")
     verification = config.get("sealed_verification")
     if (
@@ -383,8 +418,59 @@ def _verify_software_qualification(
         or verification["max_attempts"] != 1
     ):
         raise RunAdmissionError(
-            "P05A software qualification requires explicit work and verification limits"
+            "P05A diagnostic needs finite launch and independent readback limits"
         )
+    work = config.get("timing_work")
+    if (
+        not isinstance(work, Mapping)
+        or set(work) != set(PHASES)
+        or any(
+            not isinstance(row, Mapping)
+            or type(row.get("max_attempts")) is not int
+            or not 1 + bool(retry) <= row["max_attempts"] <= len(phase_seconds)
+            for row in work.values()
+        )
+    ):
+        raise RunAdmissionError(
+            "P05A timing work cannot fund the declared attempt policy"
+        )
+
+
+def _verify_timing_clock_adoption(repo: Path, config: Mapping[str, Any]) -> None:
+    pointer = _input_lock(
+        config.get("clock_adoption"), label="P05A timing clock adoption"
+    )
+    expected_path = (
+        P05A_MISSION_REL.parent / "admissions" / "p05a_probe_timing_v1_clock.json"
+    )
+    if pointer.path != expected_path.as_posix():
+        raise RunAdmissionError(
+            "P05A timing clock adoption requires the exact record path"
+        )
+    adoption = _duplicate_safe_json(_verified_input_file(repo, pointer))
+    if digest(adoption) != digest(
+        {
+            "schema_version": "planar.paths.p05a.timing_clock.v1",
+            "status": "adopted",
+            "run_id": "p05a_probe_timing_v1",
+            "protocol_sha256": P05A_PROTOCOL_SHA256,
+            "ticks_ladder": [128, 256, 512],
+            "reference_ticks": 256,
+            "selected_ticks": 512,
+            "straight_joint_speed": 0.10,
+            "deadline_factor": 1.5,
+        }
+    ):
+        raise RunAdmissionError(
+            "P05A timing clock adoption differs from the frozen proposal"
+        )
+
+
+def _verify_software_qualification(
+    repo: Path, run: PlanarRunAdmission, config: Mapping[str, Any]
+) -> None:
+    settings = config.get("settings")
+    work = config["timing_work"]
     if (
         config.get("scope") != P05A_SOFTWARE_QUALIFICATION_SCOPE
         or (config.get("case_id"), config.get("bank_id"), config.get("task_id"))
@@ -392,9 +478,6 @@ def _verify_software_qualification(
         or not isinstance(settings, list)
         or any(type(value) is not int for value in settings)
         or tuple(settings) != P05A_SOFTWARE_QUALIFICATION_SHAPE
-        or not isinstance(work, Mapping)
-        or set(work) != set(PHASES)
-        or dict(run.expected_shards) != P05A_SOFTWARE_QUALIFICATION_SHARDS
     ):
         raise ProductionSourceError("P05A software qualification task or scope differs")
 
@@ -517,21 +600,7 @@ def _memory_design(
             or contract.max_attempts > config["recovery_limits"]["max_attempts"]
         ):
             raise ValueError("P05A execution proof and diagnostic contract differ")
-    # Exclude the future receipt and the derived machine key from its
-    # own identity. The full work records are checked after this calculation.
-    operands = {
-        "config": {
-            k: v
-            for k, v in config.items()
-            if k not in ("memory_preflight", "timing_work")
-        },
-        "expected_shards": run.expected_shards,
-        "work": {
-            name: {k: v for k, v in row.items() if k != "execution_sha256"}
-            for name, row in work.items()
-        },
-    }
-    workload = digest(operands)
+    workload = diagnostic_workload_digest(config, run.expected_shards)
     environment = capture_population_environment(
         archive_root=repo / P05A_RESULT_PARENT / run_id
     )
@@ -567,6 +636,27 @@ def _memory_design(
             replay.verifier.block_cells,
             replay.verifier.cache_bytes,
         ),
+    )
+
+
+def diagnostic_workload_digest(
+    config: Mapping[str, Any], expected_shards: tuple[tuple[str, str], ...]
+) -> str:
+    """Bind the ordered roster and work without hashing future proof or runtime keys."""
+    work = config["timing_work"]
+    return digest(
+        {
+            "config": {
+                k: v
+                for k, v in config.items()
+                if k not in ("memory_preflight", "timing_work")
+            },
+            "expected_shards": expected_shards,
+            "work": {
+                name: {k: v for k, v in row.items() if k != "execution_sha256"}
+                for name, row in work.items()
+            },
+        }
     )
 
 

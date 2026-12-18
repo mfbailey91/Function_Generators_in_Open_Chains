@@ -30,6 +30,10 @@ def test_admitted_worker_resumes_interrupted_publication(request, tmp_path):
     run_supervisor_case(request, tmp_path, "p05a_admitted_worker_cases.py")
 
 
+def test_paid_replay_recovery_and_cli_receipt(request, tmp_path):
+    run_supervisor_case(request, tmp_path, "p05a_admitted_worker_cases.py")
+
+
 @pytest.mark.parametrize("run_id", RESERVED)
 def test_registered_science_stays_reserved(run_id, tmp_path):
     authority = DurableSupervisor.provision(tmp_path / "custody.json", b"x" * 32)

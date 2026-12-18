@@ -39,6 +39,7 @@ from typing import Any, BinaryIO, Literal
 
 from inequality_mechanisms.audits.v4_production_guard import (
     MissionRegistryError,
+    ProductionIdentity,
     _duplicate_safe_json,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
@@ -348,23 +349,75 @@ class DurableSupervisor:
             return False
         return True
 
-    def reserve_readback(self, key: str, limits: Mapping[str, int]) -> None:
+    def remember_diagnostic_identity(
+        self, key: SupervisorKey, identity: ProductionIdentity
+    ) -> None:
+        """Preserve the first admitted identity independently of archive and stdout."""
+        row = {"key": asdict(key), "identity": asdict(identity)}
+        with self._transaction(write=True) as state:
+            _slot(state, key)
+            previous = state.setdefault("diagnostics", {}).setdefault(
+                identity.campaign_id, row
+            )
+            _check(previous == row)
+
+    def diagnostic_identity(
+        self, campaign_id: str
+    ) -> tuple[SupervisorKey, ProductionIdentity] | None:
+        with self._transaction() as state:
+            row = state.get("diagnostics", {}).get(campaign_id)
+            if row is None:
+                return None
+            key = SupervisorKey(**row["key"])
+            _slot(state, key)
+            return key, ProductionIdentity(**row["identity"])
+
+    def reserve_readback(
+        self,
+        key: str,
+        limits: Mapping[str, int],
+        *,
+        custody: SupervisorKey,
+        finalization: SupervisorEvent,
+    ) -> None:
         """Debit the independent one-use verification outside sealed custody."""
         with self._transaction(write=True) as state:
+            slot = _slot(state, custody)
+            _check(
+                finalization.kind == "finalize"
+                and slot is not None
+                and bool(slot["history"])
+                and _entries(slot)[-1] == finalization
+            )
             reads = state.setdefault("sealed_reads", {})
             _check(key not in reads and limits["max_attempts"] == 1)
-            reads[key] = {"limits": dict(limits), "receipt": None}
+            reads[key] = {
+                "limits": dict(limits),
+                "receipt": None,
+                "custody": asdict(custody),
+                "manifest_sha256": json.loads(finalization.record)["manifest_sha256"],
+            }
 
     def settle_readback(self, key: str, receipt: Mapping[str, Any]) -> None:
         with self._transaction(write=True) as state:
             read = state["sealed_reads"][key]
-            _check(read["receipt"] is None)
+            _check(
+                read["receipt"] is None
+                and (
+                    "manifest_sha256" not in read
+                    or receipt.get("manifest_sha256") == read["manifest_sha256"]
+                )
+            )
             read["receipt"] = json.loads(_bytes(dict(receipt)))
 
     def readback_receipt(self, key: str) -> Mapping[str, Any] | None:
+        read = self.readback_reservation(key)
+        return None if read is None else read["receipt"]
+
+    def readback_reservation(self, key: str) -> Mapping[str, Any] | None:
         with self._transaction() as state:
-            read = state.get("sealed_reads", {}).get(key)
-            return None if read is None else read["receipt"]
+            value: dict[str, Any] | None = state.get("sealed_reads", {}).get(key)
+            return value
 
     def _result(self, request: AttemptRequest) -> _State:
         with self._transaction() as state:

@@ -12,6 +12,8 @@ from inequality_mechanisms.audits.v4_production_guard import ProductionIdentity
 from inequality_mechanisms.experiments.planar_paths.p05a_execution import (
     execute_diagnostic_phase,
     readback_diagnostic_seal,
+    recover_diagnostic_receipt,
+    saved_diagnostic_identity,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_meter import DurableSupervisor
 
@@ -34,12 +36,18 @@ def _secret(path: Path) -> bytes:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "operation", choices=("generation", "independent_replay", "verify")
+        "operation", choices=("generation", "independent_replay", "verify", "recover")
     )
     parser.add_argument("run_id")
     parser.add_argument("--authority", type=Path, required=True)
     parser.add_argument("--key-file", type=Path, required=True)
     parser.add_argument("--identity-receipt", type=Path)
+    parser.add_argument(
+        "--receipt-for",
+        choices=("identity", "generation", "independent_replay", "verify"),
+        default="identity",
+        help="External record to retrieve with recover",
+    )
     args = parser.parse_args()
     repo = Path.cwd().resolve(strict=True)
     if args.key_file.resolve().is_relative_to(repo):
@@ -49,8 +57,17 @@ def main() -> None:
     if args.identity_receipt is not None:
         raw = json.loads(args.identity_receipt.read_bytes())
         identity = ProductionIdentity(**raw["identity"])
+    elif args.operation != "recover":
+        identity = saved_diagnostic_identity(repo, args.run_id, authority)
     exit_code = 0
-    if args.operation == "verify":
+    if args.operation == "recover":
+        body = dict(
+            recover_diagnostic_receipt(repo, args.run_id, authority, args.receipt_for)
+        )
+        receipt = body.get("measurement", body.get("meter"))
+        if receipt is not None:
+            exit_code = 0 if receipt["status"] == "completed" else 1
+    elif args.operation == "verify":
         if identity is None:
             parser.error(
                 "Sealed verification requires the exact generation identity receipt"
@@ -58,6 +75,7 @@ def main() -> None:
         result = readback_diagnostic_seal(repo, args.run_id, authority, identity)
         body = {
             "identity": asdict(result.package.identity),
+            "accounting_key": result.accounting_key,
             "manifest_sha256": result.package.manifest_sha256,
             "science_sha256": result.science_sha256,
             "measurement": dict(result.measurement),

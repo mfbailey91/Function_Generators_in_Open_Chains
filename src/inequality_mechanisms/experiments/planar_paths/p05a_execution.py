@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import os
 import re
@@ -16,11 +17,12 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, Literal, cast
 
 from inequality_mechanisms.audits.p05a_qualification import digest
 from inequality_mechanisms.audits.planar_p05a import (
     _campaign_inputs,
+    inspect_p05a_run,
     load_p05a_diagnostic_admission,
 )
 from inequality_mechanisms.audits.v4_production_guard import (
@@ -36,14 +38,22 @@ from inequality_mechanisms.experiments.planar_paths.p05a_meter import (
     numerical_worker_environment,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
+    _MANIFEST,
     AttemptRequest,
     MeterReceipt,
     Phase,
     RecoveryWriter,
     SealedPackage,
     _bytes,
+    _decode_receipt,
+    _verified_phase_attempt,
+    eligible_p05a_readback,
+    finish_interrupted_p05a_seal,
     open_p05a_writer,
     verify_sealed_p05a,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_supervisor import (
+    SupervisorKey,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_worker import (
     CONTINUE,
@@ -65,6 +75,7 @@ from inequality_mechanisms.experiments.v4.population_phase_b_limits import (
 
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 _PHASE_RECEIPT = "p05a_diagnostic_phase_receipt"
+_SEAL_REASON = "generation and independent replay agree"
 
 
 class DiagnosticPublicationInterrupted(RuntimeError):
@@ -82,7 +93,7 @@ class DiagnosticPhaseReceipt:
 
 
 def _phase_record(
-    authority: DurableSupervisor, request: AttemptRequest
+    authority: DurableSupervisor, request: AttemptRequest, work_digest: str
 ) -> tuple[str, list[Mapping[str, Any]]]:
     events = list(authority.events_for(request))
     receipts = [event for event in events if event.get("event") == _PHASE_RECEIPT]
@@ -92,6 +103,7 @@ def _phase_record(
         or not _DIGEST.fullmatch(science)
         or receipts[0].get("phase") != request.phase
         or receipts[0].get("attempt_sha256") != request.binding_sha256
+        or receipts[0].get("work_contract_sha256") != work_digest
     ):
         raise ProductionResumeError(
             "P05A phase lacks its exact metered science receipt"
@@ -293,7 +305,7 @@ def _metered_phase(
             raise failure
     complete = failure is None and code == 0 and receipt.status == "completed"
     if complete and request.phase == "independent_replay":
-        writer.seal("completed", "generation and independent replay agree")
+        writer.seal("completed", _SEAL_REASON)
     return DiagnosticPhaseReceipt(
         writer.identity,
         request,
@@ -301,25 +313,6 @@ def _metered_phase(
         science if complete else None,
         complete and request.phase == "independent_replay",
     )
-
-
-def _execution_limits(config: Mapping[str, Any]) -> None:
-    wall, readback = (
-        config.get("worker_wall_seconds"),
-        config.get("sealed_verification"),
-    )
-    if (
-        not isinstance(wall, Mapping)
-        or set(wall) != set(PHASES)
-        or any(type(value) is not int or value <= 0 for value in wall.values())
-        or not isinstance(readback, Mapping)
-        or set(readback) != {"cpu_seconds", "wall_seconds", "max_attempts"}
-        or any(type(value) is not int or value <= 0 for value in readback.values())
-        or readback["max_attempts"] != 1
-    ):
-        raise ProductionResumeError(
-            "P05A diagnostic needs finite launch and independent readback limits"
-        )
 
 
 def execute_diagnostic_phase(
@@ -337,11 +330,6 @@ def execute_diagnostic_phase(
     lifecycle = LifecycleMeter()
     repo = repo.resolve(strict=True)
     run, config = load_p05a_diagnostic_admission(repo, run_id)
-    _execution_limits(config)
-    if set(dict(run.expected_shards)) != set().union(
-        *(chunk_ids(name) for name in PHASES)
-    ):
-        raise ProductionResumeError("P05A diagnostic shard roster differs")
     if authority.path.is_relative_to(repo):
         raise ProductionResumeError(
             "P05A authority must be outside the admitted checkout"
@@ -350,6 +338,33 @@ def execute_diagnostic_phase(
     worker_source_revision(
         repo, expected_identity.source_revision if expected_identity else None
     )
+    if (
+        expected_identity is not None
+        and phase == "independent_replay"
+        and os.path.lexists(root / _MANIFEST)
+    ):
+        recovered: list[DiagnosticPhaseReceipt] = []
+
+        def confirm_paid_replay(package: SealedPackage) -> None:
+            if package.status != "completed":
+                raise ProductionResumeError("P05A cannot finish a censored replay")
+            records = _sealed_phase_records(package, authority, config)
+            generation = records["generation"][1]
+            replay = records["independent_replay"][1]
+            request, meter = _package_phase_attempt(package, "independent_replay")
+            recovered.append(
+                _paid_replay(package.identity, request, meter, generation, replay)
+            )
+
+        finish_interrupted_p05a_seal(
+            repo,
+            run_id,
+            expected_identity=expected_identity,
+            read_meter=authority.read_meter,
+            supervisor=authority,
+            before_finalize=confirm_paid_replay,
+        )
+        return replace(recovered[0], observed_lifecycle=lifecycle.summary(()))
     with open_p05a_writer(
         repo,
         run_id,
@@ -359,18 +374,25 @@ def execute_diagnostic_phase(
     ) as writer:
         predecessor = None
         if phase == "independent_replay":
-            completed = writer.completed_phase_attempts("generation")
-            if not completed or chunk_ids("generation") & (
-                set(writer.missing_shards) | writer.unverified_shards
-            ):
-                raise ProductionResumeError(
-                    "P05A replay requires a completed verified generation"
-                )
-            predecessor, _ = _phase_record(authority, completed[-1])
+            completed, _ = writer.verified_phase_attempt(
+                "generation", chunk_ids("generation")
+            )
+            predecessor, _ = _phase_record(
+                authority, completed, digest(config["timing_work"]["generation"])
+            )
         if not chunk_ids(phase) & (
             set(writer.missing_shards) | writer.unverified_shards
         ):
-            raise ProductionResumeError("P05A phase is already complete")
+            if phase != "independent_replay" or predecessor is None:
+                raise ProductionResumeError("P05A phase is already complete")
+            request, meter = writer.verified_phase_attempt(phase, chunk_ids(phase))
+            science, _ = _phase_record(
+                authority, request, digest(config["timing_work"][phase])
+            )
+            paid = _paid_replay(writer.identity, request, meter, predecessor, science)
+            writer.seal("completed", _SEAL_REASON)
+            return replace(paid, observed_lifecycle=lifecycle.summary(()))
+        authority.remember_diagnostic_identity(writer.supervisor_key, writer.identity)
         retry = bool(writer.phase_attempts(phase))
         allowance = {
             "generation": "generation_cpu_seconds",
@@ -397,6 +419,20 @@ def execute_diagnostic_phase(
     return replace(result, observed_lifecycle=lifecycle.summary((result.meter,)))
 
 
+def _paid_replay(
+    identity: ProductionIdentity,
+    request: AttemptRequest,
+    meter: MeterReceipt,
+    generation: str,
+    replay: str,
+) -> DiagnosticPhaseReceipt:
+    if generation != replay:
+        raise ProductionResumeError(
+            "P05A independent replay science differs from generation"
+        )
+    return DiagnosticPhaseReceipt(identity, request, meter, replay, True)
+
+
 @dataclass(frozen=True, slots=True)
 class DiagnosticReadback:
     package: SealedPackage
@@ -405,41 +441,151 @@ class DiagnosticReadback:
     measurement: Mapping[str, Any]
 
 
+def _readback_key(run_id: str, identity: ProductionIdentity) -> str:
+    return hashlib.sha256(
+        _bytes({"run_id": run_id, "identity": asdict(identity)})
+    ).hexdigest()
+
+
+def _saved_diagnostic(
+    repo: Path, run_id: str, authority: DurableSupervisor
+) -> tuple[SupervisorKey, ProductionIdentity] | None:
+    if authority.path.is_relative_to(repo.resolve(strict=True)):
+        raise ProductionResumeError("P05A receipt authority must be external")
+    inputs = _campaign_inputs(inspect_p05a_run(repo, run_id))
+    saved = authority.diagnostic_identity(inputs.campaign_id)
+    if saved is not None:
+        _, identity = saved
+        if (
+            inputs.campaign_id != identity.campaign_id
+            or inputs.config_digest != identity.config_digest
+            or inputs.bank_digest != identity.bank_digest
+            or inputs.task_digest != identity.task_digest
+        ):
+            raise ProductionResumeError("P05A authority records a different admission")
+    return saved
+
+
+def saved_diagnostic_identity(
+    repo: Path, run_id: str, authority: DurableSupervisor
+) -> ProductionIdentity | None:
+    """Return the original admitted identity even after loss of CLI output."""
+    saved = _saved_diagnostic(repo, run_id, authority)
+    return None if saved is None else saved[1]
+
+
+def recover_diagnostic_receipt(
+    repo: Path,
+    run_id: str,
+    authority: DurableSupervisor,
+    receipt_for: Literal["identity", "generation", "independent_replay", "verify"],
+) -> Mapping[str, Any]:
+    """Retrieve authenticated external records without starting numerical work."""
+    saved = _saved_diagnostic(repo, run_id, authority)
+    if saved is None:
+        raise ProductionResumeError("P05A has no authenticated diagnostic identity")
+    key, identity = saved
+    if receipt_for == "identity":
+        return {"identity": asdict(identity)}
+    if receipt_for == "verify":
+        accounting_key = _readback_key(run_id, identity)
+        read = authority.readback_reservation(accounting_key)
+        if read is None:
+            raise ProductionResumeError("P05A has no sealed verification reservation")
+        measurement = read["receipt"]
+        if measurement is None:
+            raise ProductionResumeError("P05A sealed verification spending is unknown")
+        manifest_digest = read.get("manifest_sha256")
+        if read.get("custody") != asdict(key) or manifest_digest != measurement.get(
+            "manifest_sha256"
+        ):
+            raise ProductionResumeError("P05A readback receipt differs from its seal")
+        return {
+            "identity": asdict(identity),
+            "accounting_key": accounting_key,
+            "manifest_sha256": manifest_digest,
+            "science_sha256": measurement.get("science_sha256"),
+            "measurement": measurement,
+        }
+    history = authority.history(key)
+    if not history:
+        raise ProductionResumeError("P05A has no authenticated phase history")
+    requests = [
+        AttemptRequest(**row)
+        for event in history
+        if event.kind == "reserve"
+        and (row := json.loads(event.record))["phase"] == receipt_for
+    ]
+    if not requests:
+        raise ProductionResumeError("P05A phase has no authenticated reservation")
+    request = requests[-1]
+    receipts = [
+        _decode_receipt(row)
+        for event in history
+        if event.kind == "settle"
+        and (row := json.loads(event.record))["attempt_id"] == request.attempt_id
+    ]
+    if len(receipts) != 1:
+        raise ProductionResumeError("P05A phase spending is unknown")
+    meter = receipts[0]
+    science = None
+    if meter.status == "completed":
+        _, config = load_p05a_diagnostic_admission(repo, run_id, read_only=True)
+        science, _ = _phase_record(
+            authority, request, digest(config["timing_work"][receipt_for])
+        )
+    return asdict(
+        DiagnosticPhaseReceipt(
+            identity,
+            request,
+            meter,
+            science,
+            receipt_for == "independent_replay" and history[-1].kind == "finalize",
+        )
+    )
+
+
+def _package_phase_attempt(
+    package: SealedPackage, phase: Phase
+) -> tuple[AttemptRequest, MeterReceipt]:
+    return _verified_phase_attempt(
+        phase,
+        chunk_ids(phase),
+        package.attempt_requests,
+        package.metered_attempts,
+        dict(package.published_by),
+        package.retained_verifications,
+    )
+
+
+def _sealed_phase_records(
+    package: SealedPackage, authority: DurableSupervisor, config: Mapping[str, Any]
+) -> dict[Phase, tuple[list[Mapping[str, Any]], str]]:
+    records: dict[Phase, tuple[list[Mapping[str, Any]], str]] = {}
+    for name in PHASES:
+        phase = cast(Phase, name)
+        request, _ = _package_phase_attempt(package, phase)
+        science, events = _phase_record(
+            authority, request, digest(config["timing_work"][phase])
+        )
+        records[phase] = (events, science)
+    return records
+
+
 def _sealed_input(
-    package: SealedPackage, authority: DurableSupervisor
+    package: SealedPackage, authority: DurableSupervisor, config: Mapping[str, Any]
 ) -> tuple[dict[str, Any], dict[str, str]]:
-    published = dict(package.published_by)
-    completed = {
-        receipt.attempt_id
-        for receipt in package.metered_attempts
-        if receipt.status == "completed"
-    }
-    requests = {request.attempt_id: request for request in package.attempt_requests}
     input_rows: dict[str, Any] = {}
     digests: dict[str, str] = {}
-    for phase in PHASES:
-        eligible = completed.copy()
-        names = chunk_ids(phase)
-        for name in names:
-            revalidators = {
-                item.retry_attempt_id
-                for item in package.retained_verifications
-                if item.shard_id == name and item.phase == phase
-            }
-            eligible.intersection_update({published[name]} | revalidators)
-        if len(eligible) != 1:
-            raise ProductionResumeError(
-                "P05A phase custody lacks one complete verifying attempt"
-            )
-        request = requests[eligible.pop()]
-        if request.phase != phase:
-            raise ProductionResumeError("P05A sealed phase has a foreign receipt")
-        science, events = _phase_record(authority, request)
+    for phase, (events, science) in _sealed_phase_records(
+        package, authority, config
+    ).items():
         digests[phase] = science
         input_rows[phase] = {
             "events": events,
             "shards": {
-                name: package.read_shard(name).decode("utf-8") for name in names
+                name: package.read_shard(name).decode("utf-8")
+                for name in chunk_ids(phase)
             },
         }
     return input_rows, digests
@@ -503,7 +649,7 @@ def _readback_process(
     deadline: float,
     verifier_revision: str,
 ) -> tuple[str, dict[str, Any]]:
-    inputs, digests = _sealed_input(package, authority)
+    inputs, digests = _sealed_input(package, authority, config)
     if len(set(digests.values())) != 1:
         raise ProductionResumeError("P05A sealed generation and replay disagree")
     body = _bytes(inputs)
@@ -581,7 +727,6 @@ def readback_diagnostic_seal(
     if authority.path.is_relative_to(repo):
         raise ProductionResumeError("P05A verification authority must be external")
     run, config = load_p05a_diagnostic_admission(repo, run_id, read_only=True)
-    _execution_limits(config)
     if _campaign_inputs(run).campaign_id != expected_identity.campaign_id:
         raise ProductionResumeError("P05A readback campaign identity differs")
     assert run.config and run.bank and run.task
@@ -595,13 +740,21 @@ def readback_diagnostic_seal(
         )
     limits = config["sealed_verification"]
     verifier_revision = worker_source_revision(repo)
-    key = hashlib.sha256(
-        _bytes({"run_id": run_id, "identity": asdict(expected_identity)})
-    ).hexdigest()
+    key = _readback_key(run_id, expected_identity)
     start = time.monotonic()
     cpu_start = time.process_time() + _cpu(resource.getrusage(resource.RUSAGE_CHILDREN))
-    authority.reserve_readback(key, limits)
-    data: dict[str, Any] = {"status": "failed"}
+    with eligible_p05a_readback(
+        repo, run_id, expected_identity=expected_identity, supervisor=authority
+    ) as (custody, finalization):
+        authority.reserve_readback(
+            key, limits, custody=custody, finalization=finalization
+        )
+    manifest_digest = json.loads(finalization.record)["manifest_sha256"]
+    data: dict[str, Any] = {
+        "status": "failed",
+        "manifest_sha256": manifest_digest,
+        "verifier_revision": verifier_revision,
+    }
     try:
         package = verify_sealed_p05a(
             repo,
@@ -613,6 +766,10 @@ def readback_diagnostic_seal(
         if package.status != "completed":
             raise ProductionResumeError(
                 "P05A cannot replay a censored sealed diagnostic"
+            )
+        if package.manifest_sha256 != manifest_digest:
+            raise ProductionResumeError(
+                "P05A finalized manifest differs from the readback reservation"
             )
         science, metrics = _readback_process(
             repo,

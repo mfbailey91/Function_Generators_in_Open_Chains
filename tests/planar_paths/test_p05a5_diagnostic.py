@@ -115,7 +115,16 @@ def test_sampled_interpolation_is_bound(rehearsal, objective, label):
 
 
 @pytest.mark.parametrize(
-    "mutation", ["relaxations", "edge_scans", "cache_evaluations", "peak", "traceback"]
+    "mutation",
+    [
+        "relaxations",
+        "optimistic_increment",
+        "edge_scans",
+        "cache_evaluations",
+        "cache_one_cold",
+        "peak",
+        "traceback",
+    ],
 )
 def test_impossible_work_remains_rejected_when_pass_and_row_totals_agree(
     rehearsal, mutation
@@ -128,6 +137,10 @@ def test_impossible_work_remains_rejected_when_pass_and_row_totals_agree(
         if row["optimistic_loss"] is not None
         and row["policy"] == "with_waits"
         and (row["status"] == "success") == (mutation == "traceback")
+        and (
+            mutation not in {"optimistic_increment", "cache_one_cold"}
+            or (row["arm_id"], row["domain"]) == ("fourbar", "historical_b")
+        )
     )
     stream = [
         deepcopy(event)
@@ -151,13 +164,31 @@ def test_impossible_work_remains_rejected_when_pass_and_row_totals_agree(
             row["attempted_relaxations"] = 0
             record["attempted_relaxations_cumulative"] = 0
             record["hold_relaxations_cumulative"] = 0
+        elif mutation == "optimistic_increment":
+            certified = stream[2]["details"]
+            if (
+                event.get("phase") == "timing_terminal"
+                or record.get("phase") == "optimistic"
+            ):
+                increment = topology["minimum_hops"]
+                assert stream[-3]["details"]["reachable_states"] > increment + 1
+                row["attempted_relaxations"] = (
+                    certified["attempted_relaxations_cumulative"] + increment
+                )
+                record["attempted_relaxations_cumulative"] = row[
+                    "attempted_relaxations"
+                ]
+                record["hold_relaxations_cumulative"] = certified[
+                    "hold_relaxations_cumulative"
+                ]
         elif mutation == "edge_scans":
             record["edge_scans_cumulative"] = 0
-        elif mutation == "cache_evaluations":
-            record["duration_cache_hits_cumulative"] += record[
-                "duration_cells_evaluated_cumulative"
-            ]
-            record["duration_cells_evaluated_cumulative"] = 0
+        elif mutation in {"cache_evaluations", "cache_one_cold"}:
+            evaluated = int(mutation == "cache_one_cold")
+            record["duration_cells_evaluated_cumulative"] = evaluated
+            record["duration_cache_hits_cumulative"] = (
+                record["duration_cells_requested_cumulative"] - evaluated
+            )
         elif mutation == "peak":
             record["cache_peak_bytes"] = work.producer.cache_bytes + 1
         else:

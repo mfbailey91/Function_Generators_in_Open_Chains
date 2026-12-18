@@ -61,6 +61,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_work import TimingWorkC
 from inequality_mechanisms.experiments.planar_paths.protocol import PlanarProtocol
 from inequality_mechanisms.experiments.planar_paths.study_run import Emit
 from inequality_mechanisms.search.timed_paths import timed_work_cardinality
+from inequality_mechanisms.search.timed_paths_streaming import attainable_cache_bytes
 
 _SCHEMA = "planar.paths.p05a.single_task.v1"
 _REHEARSAL = "p05a_rehearsal_v1"
@@ -323,26 +324,7 @@ def _validate(
 ) -> None:
     if observation["measured_graph"]["sha256"] != w.graph_sha256:
         raise ValueError("P05A diagnostic graph identity mismatch")
-    matrix = protocol.config["matrix"]
-    for family, options in _FAMILIES.items():
-        primary = family == "primary"
-        expected = {
-            (a, d, o)
-            for a in matrix["arm_ids"]
-            for d in matrix["domain_ids"]
-            for o in options
-        }
-        rows = observation["route_results" if primary else "timed_results"]
-        actual = [
-            (r["arm_id"], r["domain"], r["objective" if primary else "policy"])
-            for r in rows
-        ]
-        if (
-            len(actual) != (18 if primary else 12)
-            or len(set(actual)) != len(actual)
-            or set(actual) != expected
-        ):
-            raise ValueError(f"P05A {family} diagnostic roster differs")
+    _check_roster(protocol, observation)
     timing = w.new_verifier(
         on_proof=lambda g, k, h, p: report(timing_proof_event(g, k, h, p))
     )
@@ -381,6 +363,29 @@ def _validate(
         raise
     if seen != 30:
         raise ValueError("P05A diagnostic is incomplete")
+
+
+def _check_roster(protocol: PlanarProtocol, observation: Mapping[str, Any]) -> None:
+    matrix = protocol.config["matrix"]
+    for family, options in _FAMILIES.items():
+        primary = family == "primary"
+        expected = {
+            (a, d, o)
+            for a in matrix["arm_ids"]
+            for d in matrix["domain_ids"]
+            for o in options
+        }
+        rows = observation["route_results" if primary else "timed_results"]
+        actual = [
+            (r["arm_id"], r["domain"], r["objective" if primary else "policy"])
+            for r in rows
+        ]
+        if (
+            len(actual) != (18 if primary else 12)
+            or len(set(actual)) != len(actual)
+            or set(actual) != expected
+        ):
+            raise ValueError(f"P05A {family} diagnostic roster differs")
 
 
 def _header(work: TimingWorkContract, family: str) -> dict[str, Any]:
@@ -547,7 +552,8 @@ def _check_completed_work(
 
     if (
         any(
-            work[peak] > cache_bytes or (work[hits] > 0 and not work[peak])
+            work[peak] > attainable_cache_bytes(cache_bytes, work[evaluated])
+            or (work[hits] > 0 and not work[peak])
             for work in counters
         )
         or (certified[requested] and not certified[evaluated])
@@ -691,6 +697,20 @@ def _check_producer_slot(
             or _count(reconstruction, "steps") != len(row["steps"])
         ):
             raise ValueError("P05A producer terminal counters differ from pass work")
+        relaxations = "attempted_relaxations_cumulative"
+        passes = [(certified, counters[0][relaxations])]
+        if len(counters) == 4:
+            passes.append((last, counters[2][relaxations] - counters[1][relaxations]))
+        # Each pass begins with only the start label. A move or wait can
+        # make at most one additional (vertex, tick) state reachable.
+        state_capacity = nodes * (row["ticks"] + 1)
+        if any(
+            not 1
+            <= _count(receipt, "reachable_states")
+            <= min(state_capacity, 1 + work)
+            for receipt, work in passes
+        ):
+            raise ValueError("P05A impossible producer reachable-state counters")
         if hops is None:
             raise ValueError("P05A completed search lacks a structural hop count")
         _check_completed_work(

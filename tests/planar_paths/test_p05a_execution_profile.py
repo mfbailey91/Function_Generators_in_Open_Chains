@@ -1,6 +1,7 @@
 """The disposable probe reports what the host can actually establish."""
 
 import errno
+import json
 import os
 import shutil
 from pathlib import Path
@@ -106,32 +107,46 @@ def test_table_failure_prevents_workflow_launch(tmp_path, monkeypatch):
         profile.profile_cases(tmp_path, ["fresh_replay_and_readback"])
 
 
-def test_profile_rejects_successful_report_for_wrong_registered_lifecycle():
-    record = {
-        "schema": profile._FIXTURE_SCHEMA,
-        "run_id": "p05a_software_qualification_v1",
-        "shape": [5, 4, 16],
-        "source_revision": "a" * 40,
-        "manifest_sha256": "b" * 64,
-        "science_sha256": "c" * 64,
-        "verified_shards": 4,
-        "published_by": dict.fromkeys(profile.P05A_SOFTWARE_QUALIFICATION_SHARDS, "x"),
-        "protected_locks": 36,
-        "interrupted": False,
-        "readback": {"status": "completed", "worker_pid": 9},
-        "attempts": [
-            {
-                "attempt": {"phase": phase, "kind": "initial"},
-                "meter": {"status": "completed"},
-            }
-            for phase in profile.PHASES
-        ],
-    }
-    case = {"capture": {"stdout": {"fixture_receipts": [record]}}}
-    expected = profile._CASES["fresh_replay_and_readback"]
-    assert profile._fixture_receipt(case, expected) == record
-    assert (
-        profile._fixture_receipt(case, profile._CASES["forced_stop_and_retry"]) is None
+@pytest.mark.parametrize(
+    ("case_name", "change", "accepted"),
+    [
+        ("fresh_replay_and_readback", "unchanged", True),
+        ("forced_stop_and_retry", "unchanged", True),
+        ("fresh_replay_and_readback", "shape", False),
+        ("forced_stop_and_retry", "publisher", False),
+        ("fresh_replay_and_readback", "manifest_sha256", False),
+        ("fresh_replay_and_readback", "science_sha256", False),
+        ("fresh_replay_and_readback", "verifier_revision", False),
+        ("fresh_replay_and_readback", "negative_spending", False),
+        ("fresh_replay_and_readback", "unobserved_worker", False),
+        ("fresh_replay_and_readback", "shared_pid", False),
+        ("fresh_replay_and_readback", "nonfinite_time", False),
+    ],
+)
+def test_profile_reconciles_disposable_native_receipt(case_name, change, accepted):
+    recorded = (
+        Path(__file__).resolve().parents[2]
+        / "docs/software/planning/codex/PLANAR_P05A/admitted_execution/verification"
+        / "execution-49b26481.json"
     )
-    record["shape"] = [65, 32, 512]
-    assert profile._fixture_receipt(case, expected) is None
+    case = json.loads(recorded.read_bytes())["cases"][case_name]
+    (record,) = case["capture"]["stdout"]["fixture_receipts"]
+    reader = record["readback"]
+    attempt = record["attempts"][0]
+    if change == "shape":
+        record["shape"] = [65, 32, 512]
+    elif change == "publisher":
+        record["published_by"]["generation/primary"] = "attempt_0002"
+    elif change in {"manifest_sha256", "science_sha256", "verifier_revision"}:
+        reader[change] = "0" * len(reader[change])
+    elif change == "negative_spending":
+        attempt["meter"]["cpu_microseconds"] = -1
+    elif change == "unobserved_worker":
+        case["observed_pids"].remove(attempt["child"]["pid"])
+    elif change == "shared_pid":
+        reader["worker_pid"] = attempt["child"]["pid"]
+    elif change == "nonfinite_time":
+        reader["wall_seconds"] = float("inf")
+    assert (
+        profile._fixture_receipt(case, profile._CASES[case_name]) is record
+    ) is accepted

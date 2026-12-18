@@ -284,6 +284,13 @@ def test_terminal_accounting_includes_reconstruction(cache_bytes, cap) -> None:
     terminal = journal[-1]
     assert terminal["event"] == "timing_terminal"
     assert terminal["duration_cells_evaluated_cumulative"] == len(visits)
+    peak = terminal["cache_peak_bytes"]
+    if cache_bytes:
+        # Each evaluated cell can charge at most an int64 index, float64
+        # cost, bool flag and one block's accounting overhead.
+        assert 0 < peak <= min(cache_bytes, 785 * len(visits))
+    else:
+        assert peak == terminal["duration_cache_hits_cumulative"] == 0
     assert terminal["duration_cells_requested_cumulative"] == (
         terminal["duration_cells_evaluated_cumulative"]
         + terminal["duration_cache_hits_cumulative"]
@@ -317,7 +324,11 @@ def test_terminal_accounting_covers_topological_early_exits(
     terminal = journal[-1]
     assert terminal["event"] == "timing_terminal"
     assert terminal["reason"] == reason
-    assert terminal["duration_cells_evaluated_cumulative"] == 0
+    assert (
+        terminal["duration_cells_evaluated_cumulative"]
+        == terminal["cache_peak_bytes"]
+        == 0
+    )
     assert terminal["attempted_relaxations_cumulative"] == 0
 
 

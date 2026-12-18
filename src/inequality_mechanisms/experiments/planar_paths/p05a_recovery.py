@@ -671,6 +671,43 @@ def _retained_verifications(
     return tuple(verified)
 
 
+def _verified_phase_attempt(
+    phase: Phase,
+    shard_ids: frozenset[str],
+    requests: tuple[AttemptRequest, ...],
+    receipts: tuple[MeterReceipt, ...],
+    publishers: Mapping[str, str],
+    revalidations: tuple[RetainedVerification, ...],
+) -> tuple[AttemptRequest, MeterReceipt]:
+    """Require one completed attempt to account for every shard in a phase."""
+    eligible = {
+        receipt.attempt_id: receipt
+        for receipt in receipts
+        if receipt.status == "completed"
+    }
+    candidates = {
+        request.attempt_id: request
+        for request in requests
+        if request.phase == phase and request.attempt_id in eligible
+    }
+    for name in shard_ids:
+        covering = {publishers.get(name)}
+        covering.update(
+            item.retry_attempt_id
+            for item in revalidations
+            if item.shard_id == name and item.phase == phase
+        )
+        candidates = {
+            key: value for key, value in candidates.items() if key in covering
+        }
+    _require(
+        len(candidates) == 1,
+        "P05A phase custody lacks one complete verifying attempt",
+    )
+    request = next(iter(candidates.values()))
+    return request, eligible[request.attempt_id]
+
+
 def _missing_verifications(payload: Mapping[str, Any]) -> set[str]:
     state = payload["p05a"]
     receipts = _settled_receipts(state)
@@ -1007,8 +1044,10 @@ class RecoveryWriter:
         supervisor: RunSupervisor,
         supervisor_key: SupervisorKey,
         work_attempt_caps: Mapping[str, int],
+        shared_retry_policy: bool,
     ) -> None:
         self._work_attempt_caps = work_attempt_caps
+        self._shared_retry_policy = shared_retry_policy
         self._supervisor_key = supervisor_key
         self._run_binding = supervisor_key.contract_sha256
         self._root, self._fd, self._payload = root, fd, payload
@@ -1046,6 +1085,24 @@ class RecoveryWriter:
             for request in self.phase_attempts(phase)
             if request.attempt_id in settled
             and settled[request.attempt_id].status == "completed"
+        )
+
+    @property
+    def supervisor_key(self) -> SupervisorKey:
+        return self._supervisor_key
+
+    def verified_phase_attempt(
+        self, phase: Phase, shard_ids: frozenset[str]
+    ) -> tuple[AttemptRequest, MeterReceipt]:
+        """Read phase custody from the authenticated state under the writer lock."""
+        self._assert_locked_root()
+        return _verified_phase_attempt(
+            phase,
+            shard_ids,
+            self.phase_attempts(phase),
+            tuple(_settled_receipts(self._state).values()),
+            self._state["shard_attempts"],
+            _retained_verifications(self._state),
         )
 
     @property
@@ -1347,6 +1404,18 @@ class RecoveryWriter:
             "P05A phase CPU reservation exceeds the registered partition",
         )
         if kind == "retry":
+            if self._shared_retry_policy:
+                reserved_phases = {entry["request"]["phase"] for entry in attempts}
+                unfunded = {"generation", "independent_replay"} - reserved_phases
+                mandatory = sum(self._state["phase_caps"][name] for name in unfunded)
+                _require(
+                    not any(entry["request"]["kind"] == "retry" for entry in attempts)
+                    and journal.reservations + 1 + len(unfunded)
+                    <= self._limits.max_attempts
+                    and self.spent_cpu_microseconds + cpu_cap_microseconds + mandatory
+                    <= self._limits.cpu_microseconds,
+                    "P05A shared retry would consume another mandatory reservation",
+                )
             self._reserve_storage_tail(request)
         record = asdict(request)
         _append_supervisor(
@@ -1756,7 +1825,7 @@ def _local_seal_event(
 
 def _admitted_recovery_limits(
     repo: Path, config: RunInput
-) -> tuple[RecoveryLimits, dict[str, int], dict[str, int]]:
+) -> tuple[RecoveryLimits, dict[str, int], dict[str, int], bool]:
     config_path = repo / config.path
     _assert_no_symlink_components(repo, config_path, label="P05A recovery limits")
     with config_path.open("rb") as stream:
@@ -1780,7 +1849,10 @@ def _admitted_recovery_limits(
             for phase, key in _PHASE_FIELDS.items()
         }
         _require(
-            all(type(value) is int and value > 0 for value in seconds.values()),
+            all(
+                type(value) is int and value >= (phase != "retry")
+                for phase, value in seconds.items()
+            ),
             "P05A generation, replay and retry CPU budgets were not registered",
         )
         phase_caps = {phase: value * 1_000_000 for phase, value in seconds.items()}
@@ -1813,7 +1885,11 @@ def _admitted_recovery_limits(
                     "P05A cumulative timing work allowance is invalid",
                 )
                 work_caps[phase] = attempts
-        return limits, phase_caps, work_caps
+        shared_retry = (
+            bool(work_caps)
+            and {"worker_wall_seconds", "sealed_verification"} <= configuration.keys()
+        )
+        return limits, phase_caps, work_caps, shared_retry
     except (TypeError, KeyError, ValueError) as exc:
         raise ProductionResumeError("P05A recovery limits were not registered") from exc
 
@@ -1887,7 +1963,10 @@ def _check_accounting(
         and state.get("custody_protocol", _CUSTODY_PROTOCOL) == _CUSTODY_PROTOCOL
         and isinstance(state["phase_caps"], dict)
         and set(state["phase_caps"]) == set(_PHASE_FIELDS)
-        and all(type(cap) is int and cap > 0 for cap in state["phase_caps"].values())
+        and all(
+            type(cap) is int and cap >= (phase != "retry")
+            for phase, cap in state["phase_caps"].items()
+        )
         and isinstance(state["shard_events"], list)
         and type(state["seal_requested"]) is bool
         and (not state["seal_requested"] or state["terminal"] is not None)
@@ -2216,7 +2295,9 @@ def open_p05a_writer(
         # The common preflight provides the exact reservation disposition.
         preflight_p05a_fresh(repo, run_id)
         raise ProductionResumeError("P05A run is reserved")
-    limits, phase_caps, work_caps = _admitted_recovery_limits(repo, admission.config)
+    limits, phase_caps, work_caps, shared_retry = _admitted_recovery_limits(
+        repo, admission.config
+    )
     expected = dict(admission.expected_shards)
     registry = load_mission_registry(repo, mission_path=P05A_MISSION_REL)
     _assert_mission_branch(repo, registry)
@@ -2254,6 +2335,7 @@ def open_p05a_writer(
                 supervisor,
                 supervisor_key,
                 work_caps,
+                shared_retry,
             )
             writer._budget_growth(
                 retained=len(_bytes(_journal_header(payload, run_binding)))
@@ -2358,7 +2440,15 @@ def open_p05a_writer(
             assert allowed_tail is not None
             _check_manifest_draft(root, allowed_tail, staged_inode)
         writer = RecoveryWriter(
-            root, fd, payload, limits, read_meter, supervisor, supervisor_key, work_caps
+            root,
+            fd,
+            payload,
+            limits,
+            read_meter,
+            supervisor,
+            supervisor_key,
+            work_caps,
+            shared_retry,
         )
         with _coordinated_storage(fd):
             if recovery_custody:
@@ -2524,7 +2614,7 @@ def _verify_seal(
         repo, registry, registered_root=admission.registered_root, destination=None
     )
     assert admission.config is not None
-    config, phase_caps, _ = _admitted_recovery_limits(repo, admission.config)
+    config, phase_caps, _, _ = _admitted_recovery_limits(repo, admission.config)
     expected = dict(admission.expected_shards)
     genesis = _new_payload(
         admission.registered_root,
@@ -2695,6 +2785,57 @@ def verify_sealed_p05a(
     ).package
 
 
+@contextmanager
+def eligible_p05a_readback(
+    repo: Path,
+    run_id: str,
+    *,
+    expected_identity: ProductionIdentity,
+    supervisor: RunSupervisor,
+) -> Iterator[tuple[SupervisorKey, SupervisorEvent]]:
+    """Coordinate reservation against the authenticated finalization under lock."""
+    registry = load_mission_registry(repo, mission_path=P05A_MISSION_REL)
+    _assert_mission_branch(repo, registry)
+    admission = inspect_p05a_run(repo, run_id)
+    assert admission.config is not None
+    root = _resolve_registered_destination(
+        repo, registry, registered_root=admission.registered_root, destination=None
+    )
+    limits, caps, _, _ = _admitted_recovery_limits(repo, admission.config)
+    genesis = _new_payload(
+        admission.registered_root,
+        registry.mission_id,
+        expected_identity,
+        dict(admission.expected_shards),
+        limits,
+        caps,
+    )
+    key = _supervisor_key(genesis)
+    _require(root.is_dir(), "P05A sealed verification requires a finalized package")
+    with _locked(root) as fd:
+        manifest = root / _MANIFEST
+        _require(
+            os.path.samestat(os.fstat(fd), root.lstat())
+            and manifest.is_file()
+            and not os.path.lexists(root / _STAGED_MANIFEST),
+            "P05A sealed verification requires a finalized package",
+        )
+        _require_single_link(manifest)
+        history = _authoritative_history(supervisor, key)
+        digest = sha256_file(manifest, max_bytes=MAX_PRODUCTION_METADATA_BYTES)
+        final = SupervisorEvent("finalize", _bytes({"manifest_sha256": digest}))
+        _require(
+            bool(history) and history[-1] == final,
+            "P05A sealed verification requires authenticated finalization",
+        )
+        payload = _duplicate_safe_json(manifest)
+        _require(
+            payload.get("package_status") == "completed",
+            "P05A cannot replay a censored sealed diagnostic",
+        )
+        yield key, final
+
+
 def finish_interrupted_p05a_seal(
     repo: Path,
     run_id: str,
@@ -2702,6 +2843,7 @@ def finish_interrupted_p05a_seal(
     expected_identity: ProductionIdentity,
     read_meter: ReadMeter,
     supervisor: RunSupervisor,
+    before_finalize: Callable[[SealedPackage], None] | None = None,
 ) -> None:
     """Finish only the authenticated final link transaction under an exclusive lock."""
     repo = repo.resolve(strict=True)
@@ -2719,6 +2861,8 @@ def finish_interrupted_p05a_seal(
             supervisor=supervisor,
             locked_cleanup_fd=fd,
         )
+        if before_finalize is not None:
+            before_finalize(verified.package)
         # Make the already verified terminal name durable before unlinking the
         # staged name, including death just after link() and before its fsync.
         os.fsync(fd)

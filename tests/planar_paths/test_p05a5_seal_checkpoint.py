@@ -134,9 +134,9 @@ def test_work_contract_caps_attempts_across_reopens(
     admitted_limits = archive._admitted_recovery_limits
 
     def limit_work_attempts(repo: Path, config):
-        limits, cpu, _ = admitted_limits(repo, config)
+        limits, cpu, _, shared_retry = admitted_limits(repo, config)
         assert limits.max_attempts >= 3
-        return limits, cpu, {"generation": 1, "independent_replay": 1}
+        return limits, cpu, {"generation": 1, "independent_replay": 1}, shared_retry
 
     monkeypatch.setattr(archive, "_admitted_recovery_limits", limit_work_attempts)
     with archive.open_p05a_writer(repo, _RUN, **args) as writer:

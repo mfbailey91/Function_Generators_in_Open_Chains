@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import platform
 import re
@@ -365,6 +366,93 @@ def _capture(path: Path) -> dict[str, Any]:
     }
 
 
+def _nonnegative_counts(record: Mapping[str, Any], fields: Sequence[str]) -> bool:
+    return all(type(record.get(key)) is int and record[key] >= 0 for key in fields)
+
+
+def _fixture_accounting_agrees(
+    record: Mapping[str, Any], observed_pids: object, interrupted: bool
+) -> bool:
+    attempts = record["attempts"]
+    reader = record["readback"]
+    if (
+        reader.get("manifest_sha256") != record["manifest_sha256"]
+        or reader.get("science_sha256") != record["science_sha256"]
+        or reader.get("verifier_revision") != record["source_revision"]
+        or not _nonnegative_counts(
+            reader,
+            (
+                "cpu_microseconds",
+                "input_bytes",
+                "capture_bytes",
+                "observed_rss_bytes",
+                "sampled_parent_and_worker_rss_bytes",
+            ),
+        )
+    ):
+        return False
+    seconds = reader.get("wall_seconds")
+    if (
+        type(seconds) not in (int, float)
+        or seconds < 0
+        or (type(seconds) is float and not math.isfinite(seconds))
+    ):
+        return False
+
+    ids = []
+    pids = [reader["worker_pid"]]
+    for row in attempts:
+        attempt, meter, child = (row.get(key) for key in ("attempt", "meter", "child"))
+        if not all(isinstance(part, dict) for part in (attempt, meter, child)):
+            return False
+        if (
+            not isinstance(attempt.get("attempt_id"), str)
+            or not attempt["attempt_id"]
+            or meter.get("attempt_id") != attempt["attempt_id"]
+            or not isinstance(attempt.get("binding_sha256"), str)
+            or meter.get("binding_sha256") != attempt["binding_sha256"]
+            or not _nonnegative_counts(attempt, ("cpu_cap_microseconds",))
+            or not _nonnegative_counts(
+                meter,
+                (
+                    "cpu_microseconds",
+                    "retained_bytes",
+                    "temporary_bytes",
+                    "combined_bytes",
+                    "rss_bytes",
+                    "custody_event_count",
+                ),
+            )
+            or not _nonnegative_counts(
+                child, ("pid", "cpu_microseconds", "rss_bytes", "wall_ns")
+            )
+            or child["pid"] == 0
+            or not (
+                child["cpu_microseconds"]
+                <= meter["cpu_microseconds"]
+                <= attempt["cpu_cap_microseconds"]
+            )
+        ):
+            return False
+        ids.append(attempt["attempt_id"])
+        pids.append(child["pid"])
+
+    if (
+        len(set(ids)) != len(ids)
+        or len(set(pids)) != len(pids)
+        or not isinstance(observed_pids, list)
+        or not all(type(pid) is int and pid > 0 for pid in observed_pids)
+        or not set(pids) <= set(observed_pids)
+    ):
+        return False
+    return record["published_by"] == {
+        "generation/primary": ids[0],
+        "generation/timed": ids[1] if interrupted else ids[0],
+        "independent_replay/primary": ids[-1],
+        "independent_replay/timed": ids[-1],
+    }
+
+
 def _fixture_receipt(
     case: Mapping[str, Any], expected: ProfileCase
 ) -> dict[str, Any] | None:
@@ -422,7 +510,11 @@ def _fixture_receipt(
         ]
     except (KeyError, TypeError):
         return None
-    return record if actual_attempts == expected_attempts else None
+    if actual_attempts != expected_attempts or not _fixture_accounting_agrees(
+        record, case.get("observed_pids"), expected.interrupted
+    ):
+        return None
+    return record
 
 
 def _git(repo: Path, *args: str) -> str:

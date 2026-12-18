@@ -169,6 +169,19 @@ class _TimingWork:
         }
 
 
+_CACHE_ENTRY_OVERHEAD = 768
+_CACHE_CELL_BYTES = (
+    np.dtype(np.int64).itemsize
+    + np.dtype(np.float64).itemsize
+    + np.dtype(np.bool_).itemsize
+)
+
+
+def attainable_cache_bytes(capacity: int, evaluated_cells: int) -> int:
+    """Bound the charge from cold work, allowing a sparse one-cell block per cell."""
+    return min(capacity, evaluated_cells * (_CACHE_CELL_BYTES + _CACHE_ENTRY_OVERHEAD))
+
+
 class _CostBlocks:
     """Evaluate only requested cells, with an optional byte-capped exact cache."""
 
@@ -212,7 +225,7 @@ class _CostBlocks:
         if loss.shape != ids.shape:
             raise ValueError("streamed move costs must match the requested edges")
         unclear = _uncertain(unclear, ids.shape, "streamed move unresolved")
-        charge = len(key[1]) + loss.nbytes + unclear.nbytes + 768
+        charge = len(key[1]) + loss.nbytes + unclear.nbytes + _CACHE_ENTRY_OVERHEAD
         if charge <= self.capacity:
             while self.bytes + charge > self.capacity:
                 _, (_, _, remove) = self.cache.popitem(last=False)
