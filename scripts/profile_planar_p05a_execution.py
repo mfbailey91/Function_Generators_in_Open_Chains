@@ -368,12 +368,17 @@ def _fixture_receipt(
     (record,) = records
     attempts = record.get("attempts")
     readback = record.get("readback")
+    published_by = record.get("published_by")
     if (
         record.get("schema") != _FIXTURE_SCHEMA
         or record.get("run_id") != P05A_SOFTWARE_QUALIFICATION_ID
         or record.get("shape") != list(P05A_SOFTWARE_QUALIFICATION_SHAPE)
         or record.get("interrupted") is not expected.interrupted
         or record.get("verified_shards") != len(P05A_SOFTWARE_QUALIFICATION_SHARDS)
+        or not isinstance(published_by, dict)
+        or published_by.keys() != P05A_SOFTWARE_QUALIFICATION_SHARDS.keys()
+        or type(record.get("protected_locks")) is not int
+        or record["protected_locks"] <= 0
         or not isinstance(attempts, list)
         or not isinstance(readback, dict)
         or readback.get("status") != "completed"
@@ -381,7 +386,8 @@ def _fixture_receipt(
         or readback["worker_pid"] <= 0
         or any(
             not isinstance(record.get(key), str)
-            or not re.fullmatch(r"[0-9a-f]{" + str(length) + "}", record[key])
+            or len(record[key]) != length
+            or not re.fullmatch(r"[0-9a-f]+", record[key])
             for key, length in (
                 ("manifest_sha256", 64),
                 ("science_sha256", 64),

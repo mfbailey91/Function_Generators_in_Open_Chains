@@ -104,3 +104,34 @@ def test_table_failure_prevents_workflow_launch(tmp_path, monkeypatch):
     )
     with pytest.raises(ValueError, match="unavailable before profiling"):
         profile.profile_cases(tmp_path, ["fresh_replay_and_readback"])
+
+
+def test_profile_rejects_successful_report_for_wrong_registered_lifecycle():
+    record = {
+        "schema": profile._FIXTURE_SCHEMA,
+        "run_id": "p05a_software_qualification_v1",
+        "shape": [5, 4, 16],
+        "source_revision": "a" * 40,
+        "manifest_sha256": "b" * 64,
+        "science_sha256": "c" * 64,
+        "verified_shards": 4,
+        "published_by": dict.fromkeys(profile.P05A_SOFTWARE_QUALIFICATION_SHARDS, "x"),
+        "protected_locks": 36,
+        "interrupted": False,
+        "readback": {"status": "completed", "worker_pid": 9},
+        "attempts": [
+            {
+                "attempt": {"phase": phase, "kind": "initial"},
+                "meter": {"status": "completed"},
+            }
+            for phase in profile.PHASES
+        ],
+    }
+    case = {"capture": {"stdout": {"fixture_receipts": [record]}}}
+    expected = profile._CASES["fresh_replay_and_readback"]
+    assert profile._fixture_receipt(case, expected) == record
+    assert (
+        profile._fixture_receipt(case, profile._CASES["forced_stop_and_retry"]) is None
+    )
+    record["shape"] = [65, 32, 512]
+    assert profile._fixture_receipt(case, expected) is None

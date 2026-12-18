@@ -49,6 +49,7 @@ def main() -> None:
     if args.identity_receipt is not None:
         raw = json.loads(args.identity_receipt.read_bytes())
         identity = ProductionIdentity(**raw["identity"])
+    exit_code = 0
     if args.operation == "verify":
         if identity is None:
             parser.error(
@@ -66,7 +67,10 @@ def main() -> None:
             repo, args.run_id, authority, args.operation, expected_identity=identity
         )
         body = asdict(result_phase)
+        exit_code = 0 if result_phase.meter.status == "completed" else 1
     print(json.dumps(body, indent=2, allow_nan=False))
+    if exit_code:
+        raise SystemExit(exit_code)
 
 
 if __name__ == "__main__":

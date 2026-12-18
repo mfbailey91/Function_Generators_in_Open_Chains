@@ -17,10 +17,10 @@ from inequality_mechanisms.audits.planar_p05a import (
     P05A_SOFTWARE_QUALIFICATION_SHAPE,
     P05A_SOFTWARE_QUALIFICATION_SHARDS,
 )
+from inequality_mechanisms.audits.planar_paths import PLANAR_MISSION_BRANCH
 from inequality_mechanisms.audits.v4_production_guard import (
     P05A_MISSION_REL,
     P05A_RESULT_PARENT,
-    PLANAR_MISSION_BRANCH,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_diagnostic import (
     _reduced_protocol,
