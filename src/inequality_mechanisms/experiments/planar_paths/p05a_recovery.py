@@ -1581,7 +1581,8 @@ def _final_payload(
     records = dict(payload)
     if version == _RECEIPT_SCHEMA:
         records["p05a"] = {
-            "spent_cpu_microseconds": payload["p05a"]["spent_cpu_microseconds"],
+            name: payload["p05a"][name]
+            for name in ("spent_cpu_microseconds", "peak_metered")
         }
     return records | {
         "schema_version": version,
