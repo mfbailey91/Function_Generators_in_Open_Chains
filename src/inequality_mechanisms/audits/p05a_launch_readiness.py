@@ -1,0 +1,128 @@
+"""Read-only P05A launch readiness, independent of a worker or output package."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from inequality_mechanisms.audits.p05a_qualification import DIAGNOSTIC_SHAPES, digest
+from inequality_mechanisms.audits.planar_p05a import (
+    inspect_p05a_run,
+    verify_p05a_admitted_inputs,
+)
+from inequality_mechanisms.audits.planar_paths import (
+    PLANAR_MISSION_BRANCH,
+    RunAdmissionError,
+)
+from inequality_mechanisms.audits.v4_production_guard import (
+    P05A_MISSION_REL,
+    ProductionPathError,
+    ProductionSourceError,
+    _assert_no_symlink_components,
+    load_mission_registry,
+    verify_mission_locks,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
+    load_p05a_protocol,
+)
+from inequality_mechanisms.experiments.v4.population_execution_identity import (
+    capture_population_environment,
+    execution_identity_issues,
+    resource_execution_identity,
+)
+
+_STAGE_REQUIREMENTS = {
+    "p05a_calibration_v1": ("verified_diagnostics", "150_exact_resource_keys"),
+    "p05a_deterministic_v1": ("accepted_calibration", "102_exact_resource_keys"),
+    "p05a_review_v1": ("verified_deterministic_results", "derived_review_admission"),
+}
+
+
+def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
+    """Inspect an exact registered candidate and collect independent blockers."""
+    repo = repo_root.resolve(strict=True)
+    run = inspect_p05a_run(repo, run_id)
+    revision = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+    ).strip()
+    dirty = bool(
+        subprocess.check_output(
+            ["git", "--no-optional-locks", "status", "--porcelain"], cwd=repo
+        ).strip()
+    )
+    blockers = []
+
+    def add(key: str, message: str) -> None:
+        blockers.append({"key": key, "detail": message})
+
+    branch = subprocess.check_output(
+        ["git", "branch", "--show-current"], cwd=repo, text=True
+    ).strip()
+    if branch != PLANAR_MISSION_BRANCH:
+        add("source_branch", "The candidate is outside its registered branch.")
+    if dirty:
+        add("source_cleanliness", "The worktree has uncommitted changes.")
+    protocol = load_p05a_protocol(repo)
+    locks = verify_mission_locks(
+        repo, load_mission_registry(repo, mission_path=P05A_MISSION_REL)
+    )
+    root = repo / run.registered_root
+    shape = DIAGNOSTIC_SHAPES.get(run_id)
+    try:
+        _assert_no_symlink_components(repo, root, label="P05A registered root")
+        if root.exists():
+            add("fresh_destination", "The exact fresh root is occupied.")
+        environment = capture_population_environment(archive_root=root)
+    except (OSError, ValueError, ProductionPathError) as exc:
+        add("registered_destination", str(exc))
+        environment = capture_population_environment()
+    identity = resource_execution_identity(
+        environment,
+        source_revision=revision,
+        design_digest=digest(
+            {"run_id": run_id, "protocol": protocol.digest, "shape": shape}
+        ),
+        workers=1,
+        cache_regime="read_only_launch_inspection",
+    )
+    for issue in execution_identity_issues(identity, workers=1, require_storage=True):
+        add(issue, "The current runtime or archive volume has not been attested.")
+    pools = environment.get("numerical_runtime", {}).get("pools", ())
+    if any(item.get("num_threads") != 1 for item in pools):
+        add("numerical_threads", "The active libraries must use one numerical thread.")
+    if run.status == "reserved":
+        add("registered_admission", run.reason)
+        add(
+            "phase_allowances",
+            "Generation, independent replay and retry limits are absent.",
+        )
+        if shape is not None:
+            add("clock_adoption", "The proposed clock has no registered adoption.")
+            add(
+                "whole_process_bounds",
+                "Both phases need independently reviewed deployment bounds.",
+            )
+        for requirement in _STAGE_REQUIREMENTS.get(run_id, ()):
+            add(requirement, "This prerequisite has no admitted verification receipt.")
+    else:
+        try:
+            verify_p05a_admitted_inputs(repo, run)
+        except (RunAdmissionError, ProductionSourceError, ProductionPathError) as exc:
+            add("admitted_inputs", str(exc))
+    add(
+        "deployed_execution",
+        "An admitted production execution adapter is still required.",
+    )
+    return {
+        "schema_version": "planar.paths.p05a.launch_readiness.v1",
+        "run_id": run_id,
+        "registry_status": run.status,
+        "registered_root": run.registered_root,
+        "source_revision": revision,
+        "verified_predecessor_locks": len(locks),
+        "processor": environment.get("processor"),
+        "shape": shape,
+        "decision": "held",
+        "blockers": blockers,
+    }
