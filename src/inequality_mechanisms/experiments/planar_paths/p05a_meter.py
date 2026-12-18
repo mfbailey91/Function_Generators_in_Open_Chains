@@ -436,6 +436,22 @@ def _capture_fds(
     return captures
 
 
+def numerical_worker_environment(
+    env: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """Use the registered single numerical thread for every worker role."""
+    environment = dict(os.environ if env is None else env)
+    environment.update(
+        OMP_NUM_THREADS="1",
+        MKL_NUM_THREADS="1",
+        BLIS_NUM_THREADS="1",
+        OPENBLAS_NUM_THREADS="1",
+        NUMEXPR_NUM_THREADS="1",
+        VECLIB_MAXIMUM_THREADS="1",
+    )
+    return environment
+
+
 class AttemptMeter:
     """Single-use trusted observer started only on a new durable reservation.
 
@@ -663,15 +679,7 @@ class AttemptMeter:
             _check(self._stop_reason() is None)
             self._running = True
             try:
-                environment = dict(os.environ if env is None else env)
-                environment.update(
-                    OMP_NUM_THREADS="1",
-                    MKL_NUM_THREADS="1",
-                    BLIS_NUM_THREADS="1",
-                    OPENBLAS_NUM_THREADS="1",
-                    NUMEXPR_NUM_THREADS="1",
-                    VECLIB_MAXIMUM_THREADS="1",
-                )
+                environment = numerical_worker_environment(env)
                 proc = subprocess.Popen(
                     list(argv),
                     cwd=cwd,
@@ -728,6 +736,7 @@ class AttemptMeter:
                 self._children.append(
                     {
                         "exit": code,
+                        "pid": proc.pid,
                         "stop": reason,
                         "rss_bytes": peak,
                         "cpu_microseconds": math.ceil(_cpu(usage) * 1e6),

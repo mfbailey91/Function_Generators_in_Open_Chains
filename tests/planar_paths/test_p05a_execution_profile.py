@@ -61,7 +61,7 @@ print("P05A_EXECUTION " + json.dumps(limits))
     assert result["capture"]["stderr"]["bytes"] == 0
     assert result["capture"]["stdout"]["fixture_receipts"] == [
         {
-            "hard_fsize": profile._CAPTURE_FILE_BYTES,
+            "hard_fsize": profile._FILE_LIMIT_BYTES,
             "hard_cpu": profile._PER_PROCESS_CPU_SECONDS,
             "capture_limit_errno": errno.EFBIG,
         }

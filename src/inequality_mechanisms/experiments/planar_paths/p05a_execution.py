@@ -7,13 +7,14 @@ import math
 import os
 import re
 import resource
+import signal
 import subprocess
 import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -26,9 +27,13 @@ from inequality_mechanisms.audits.v4_production_guard import (
     ProductionIdentity,
     ProductionResumeError,
 )
+from inequality_mechanisms.experiments.planar_paths.p05a_diagnostic import (
+    LifecycleMeter,
+)
 from inequality_mechanisms.experiments.planar_paths.p05a_meter import (
     AttemptMeter,
     DurableSupervisor,
+    numerical_worker_environment,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
     AttemptRequest,
@@ -53,6 +58,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_worker import (
 )
 from inequality_mechanisms.experiments.v4.population_phase_b_limits import (
     _cpu,
+    _rss_monitor,
     _rss_peak,
 )
 
@@ -71,6 +77,7 @@ class DiagnosticPhaseReceipt:
     meter: MeterReceipt
     science_sha256: str | None
     sealed: bool
+    observed_lifecycle: Mapping[str, int] | None = None
 
 
 def _phase_record(
@@ -321,6 +328,7 @@ def execute_diagnostic_phase(
     """Run one exact registered phase with source-owned worker and custody."""
     if phase not in PHASES or (expected_identity is None and phase != "generation"):
         raise ProductionResumeError("P05A replay requires the exact generated identity")
+    lifecycle = LifecycleMeter()
     repo = repo.resolve(strict=True)
     run, config = load_p05a_diagnostic_admission(repo, run_id)
     _execution_limits(config)
@@ -365,7 +373,7 @@ def execute_diagnostic_phase(
         request = writer.begin_attempt(
             seconds * 1_000_000, phase=phase, kind="retry" if retry else "initial"
         )
-        return _metered_phase(
+        result = _metered_phase(
             repo,
             run_id,
             config,
@@ -376,6 +384,8 @@ def execute_diagnostic_phase(
             predecessor,
             after_publication,
         )
+
+    return replace(result, observed_lifecycle=lifecycle.summary((result.meter,)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -426,6 +436,55 @@ def _sealed_input(
     return input_rows, digests
 
 
+class _ReadbackLimit(TimeoutError):
+    """A monitored readback stopped at a registered resource limit."""
+
+
+def _watch_readback(
+    repo: Path, control: BinaryIO, output: BinaryIO, deadline: float, rss_limit: int
+) -> tuple[int, int]:
+    """Supervise the dedicated reader and join it even on an interrupted caller."""
+    rss = _rss_monitor()
+    peak = 0
+    with subprocess.Popen(
+        worker_command(repo),
+        cwd=repo,
+        stdin=control,
+        stdout=output,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        env=numerical_worker_environment(),
+    ) as child:
+        try:
+            while child.poll() is None:
+                if time.monotonic() >= deadline:
+                    raise _ReadbackLimit("P05A readback wall allowance exhausted")
+                try:
+                    peak = max(peak, rss(os.getpid()) + rss(child.pid))
+                except ProcessLookupError:
+                    continue
+                if peak > rss_limit:
+                    raise _ReadbackLimit(
+                        "P05A readback observed RSS exceeded its allowance"
+                    )
+                time.sleep(0.01)
+        except BaseException:
+            if child.poll() is None:
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                except PermissionError:
+                    child.kill()
+                child.wait()
+            raise
+        if child.returncode:
+            raise ProductionResumeError(
+                f"P05A sealed verification exited ({child.returncode})"
+            )
+        return child.pid, peak
+
+
 def _readback_process(
     repo: Path,
     run_id: str,
@@ -472,20 +531,9 @@ def _readback_process(
             raise TimeoutError(
                 "P05A sealed verification wall allowance exhausted during preparation"
             )
-        child = subprocess.run(
-            worker_command(repo),
-            cwd=repo,
-            stdin=control,
-            stdout=output,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-            timeout=seconds,
-            check=False,
+        worker_pid, sampled_rss = _watch_readback(
+            repo, control, output, deadline, limits["rss_bytes"]
         )
-        if child.returncode:
-            raise ProductionResumeError(
-                f"P05A sealed verification exited ({child.returncode})"
-            )
         report = _frame_available(output, capture)
         if (
             report is None
@@ -493,10 +541,12 @@ def _readback_process(
             or report.get("role") != "readback"
             or report.get("config_sha256") != package.identity.config_digest
             or report.get("digests") != digests
+            or report.get("pid") != worker_pid
         ):
             raise ProductionResumeError("P05A sealed numerical verification differs")
         metrics = {
-            "worker_pid": report["pid"],
+            "worker_pid": worker_pid,
+            "sampled_parent_and_worker_rss_bytes": sampled_rss,
             "proof_events_by_phase": {
                 name: len(report["proof_events"][name]) for name in PHASES
             },

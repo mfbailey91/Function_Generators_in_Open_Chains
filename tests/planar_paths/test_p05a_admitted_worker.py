@@ -64,7 +64,8 @@ def _verify(repo, authority, phases, interrupted):
         stamp = [e for e in events if e.get("event") == "p05a_diagnostic_phase_receipt"]
         if stamp:
             assert len(stamp) == 1
-            pids.add(stamp[0]["worker_pid"])
+            assert stamp[0]["worker_pid"] == child["pid"]
+            pids.add(child["pid"])
         measurements.append(
             {"attempt": asdict(attempt), "meter": asdict(receipt.meter), "child": child}
         )

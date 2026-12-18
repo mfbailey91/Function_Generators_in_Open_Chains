@@ -37,8 +37,15 @@ from inequality_mechanisms.audits.planar_p05a import (
 )
 
 _SCHEMA = "planar.paths.p05a.disposable_execution_measurements.v1"
-_CAPTURE_FILE_BYTES = 8 * 1024**2
+# The admitted software fixture creates a Git index and can check out frozen
+# blobs before the measured worker begins. Receipt parsing is tighter than the
+# inherited per-file limit needed by this setup.
+_FILE_LIMIT_BYTES = 128 * 1024**2
+_RECEIPT_READ_BYTES = 8 * 1024**2
 _PER_PROCESS_CPU_SECONDS = 120
+_SETUP_WALL_SECONDS = 120
+_PHASE_WALL_SECONDS = 180
+_READBACK_WALL_SECONDS = 90
 _POLL_SECONDS = 0.05
 _EARLY_RSS_BYTES = PROCESS_TREE_CEILING - WATCHDOG_RESERVE
 _NUMERICAL_THREADS = (
@@ -70,11 +77,13 @@ class ProfileCase:
 _WORKER_TESTS = "tests/planar_paths/test_p05a_admitted_worker.py"
 _CASES = {
     "fresh_replay_and_readback": ProfileCase(
-        f"{_WORKER_TESTS}::test_admitted_worker_replays_and_reads_seal", 120, False
+        f"{_WORKER_TESTS}::test_admitted_worker_replays_and_reads_seal",
+        _SETUP_WALL_SECONDS + 2 * _PHASE_WALL_SECONDS + _READBACK_WALL_SECONDS,
+        False,
     ),
     "forced_stop_and_retry": ProfileCase(
         f"{_WORKER_TESTS}::test_admitted_worker_resumes_interrupted_publication",
-        120,
+        _SETUP_WALL_SECONDS + 3 * _PHASE_WALL_SECONDS + _READBACK_WALL_SECONDS,
         True,
     ),
 }
@@ -195,7 +204,7 @@ def _profile(
         "-S",
         "-c",
         _LIMITED_PYTHON,
-        str(_CAPTURE_FILE_BYTES),
+        str(_FILE_LIMIT_BYTES),
         str(_PER_PROCESS_CPU_SECONDS),
         *command,
     ]
@@ -325,13 +334,13 @@ def _reject_nonfinite(value: str) -> None:
 def _capture(path: Path) -> dict[str, Any]:
     size = path.stat().st_size
     with path.open("rb") as reader:
-        data = reader.read(_CAPTURE_FILE_BYTES + 1)
+        data = reader.read(_RECEIPT_READ_BYTES + 1)
     receipts = []
     errors = []
-    if len(data) != size:
+    if size > _RECEIPT_READ_BYTES or len(data) > _RECEIPT_READ_BYTES:
+        errors.append("capture exceeds the receipt parsing limit")
+    elif len(data) != size:
         errors.append("capture size changed")
-    if len(data) > _CAPTURE_FILE_BYTES:
-        errors.append("capture crossed the wrapper file bound")
     for line in data.splitlines():
         record = line.lstrip(b".")
         if record.startswith(_FIXTURE_MARKER):
@@ -347,8 +356,9 @@ def _capture(path: Path) -> dict[str, Any]:
             else:
                 errors.append("invalid fixture receipt type")
     return {
-        "bytes": len(data),
-        "sha256": hashlib.sha256(data).hexdigest(),
+        "bytes": size,
+        "retained_prefix_bytes": len(data),
+        "retained_prefix_sha256": hashlib.sha256(data).hexdigest(),
         "tail": data[-3000:].decode(errors="replace"),
         "fixture_receipts": receipts,
         "receipt_errors": errors,
@@ -527,11 +537,15 @@ def profile_cases(repo: Path, names: Sequence[str]) -> dict[str, Any]:
         "thread_environment": {name: env[name] for name in _NUMERICAL_THREADS},
         "cases": cases,
         "locally_enforced_limits": {
-            "hard_per_file_bytes": _CAPTURE_FILE_BYTES,
-            "hard_wrapper_stdout_and_stderr_bytes": 2 * _CAPTURE_FILE_BYTES,
+            "hard_per_file_bytes": _FILE_LIMIT_BYTES,
+            "hard_wrapper_stdout_and_stderr_bytes": 2 * _FILE_LIMIT_BYTES,
             "hard_per_process_cpu_seconds": _PER_PROCESS_CPU_SECONDS,
         },
         "configured_observation_limits": {
+            "receipt_read_bytes_per_capture": _RECEIPT_READ_BYTES,
+            "setup_wall_allowance_seconds": _SETUP_WALL_SECONDS,
+            "fixture_phase_wall_allowance_seconds": _PHASE_WALL_SECONDS,
+            "fixture_readback_wall_allowance_seconds": _READBACK_WALL_SECONDS,
             "poll_seconds": _POLL_SECONDS,
             "early_stop_sampled_rss_bytes": _EARLY_RSS_BYTES,
             "process_tree_target_bytes": PROCESS_TREE_CEILING,
