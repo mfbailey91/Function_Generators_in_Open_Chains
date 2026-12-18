@@ -142,11 +142,119 @@
   },
   "candidate": {
     "outcomes": {
+      "test_admission_feasibility": {
+        "cases": [
+          {
+            "id": "test_admission_feasibility::test_impossible_allocations_refused_before_writing[cpu]",
+            "seconds": 111.988,
+            "state": "passed"
+          },
+          {
+            "id": "test_admission_feasibility::test_impossible_allocations_refused_before_writing[attempts]",
+            "seconds": 102.714,
+            "state": "passed"
+          }
+        ],
+        "counts": {
+          "passed": 2
+        }
+      },
+      "test_early_verify": {
+        "cases": [
+          {
+            "id": "test_early_verify::test_premature_verify_leaves_real_readback_available",
+            "seconds": 234.744,
+            "state": "passed"
+          }
+        ],
+        "counts": {
+          "passed": 1
+        }
+      },
+      "test_minimum_work": {
+        "cases": [
+          {
+            "id": "test_minimum_work::test_count_balance[clean]",
+            "seconds": 32.402,
+            "state": "passed"
+          },
+          {
+            "id": "test_minimum_work::test_count_balance[zero_cold]",
+            "seconds": 7.739,
+            "state": "passed"
+          },
+          {
+            "id": "test_minimum_work::test_count_balance[one_cold]",
+            "seconds": 6.81,
+            "state": "passed"
+          },
+          {
+            "id": "test_minimum_work::test_count_balance[minimum_hops_only]",
+            "seconds": 7.428,
+            "state": "passed"
+          }
+        ],
+        "counts": {
+          "passed": 4
+        }
+      },
+      "test_profile_consistency": {
+        "cases": [
+          {
+            "id": "test_profile_consistency::test_profile_consistency[fresh]",
+            "seconds": 0.375,
+            "state": "passed"
+          },
+          {
+            "id": "test_profile_consistency::test_profile_consistency[retry]",
+            "seconds": 0.394,
+            "state": "passed"
+          },
+          {
+            "id": "test_profile_consistency::test_profile_consistency[shape_control]",
+            "seconds": 0.458,
+            "state": "passed"
+          },
+          {
+            "id": "test_profile_consistency::test_profile_consistency[retry_owner]",
+            "seconds": 0.369,
+            "state": "passed"
+          },
+          {
+            "id": "test_profile_consistency::test_profile_consistency[reader_manifest]",
+            "seconds": 0.379,
+            "state": "passed"
+          },
+          {
+            "id": "test_profile_consistency::test_profile_consistency[reader_science]",
+            "seconds": 0.446,
+            "state": "passed"
+          },
+          {
+            "id": "test_profile_consistency::test_profile_consistency[reader_source]",
+            "seconds": 0.416,
+            "state": "passed"
+          },
+          {
+            "id": "test_profile_consistency::test_profile_consistency[negative_spend]",
+            "seconds": 0.401,
+            "state": "passed"
+          },
+          {
+            "id": "test_profile_consistency::test_profile_consistency[reader_pid]",
+            "seconds": 0.415,
+            "state": "passed"
+          }
+        ],
+        "counts": {
+          "passed": 9
+        }
+      },
       "test_replay_completion": {
         "cases": [
           {
             "id": "test_replay_completion::test_already_paid_replay_can_finish_without_another_worker",
-            "seconds": 291.707,
+            "seconds": 315.909,
             "state": "passed"
           }
         ],
@@ -155,13 +263,13 @@
         }
       }
     },
-    "total_observed": 1
+    "total_observed": 17
   },
   "deployment-memory": {
     "cases": [
       {
         "id": "tests.planar_paths.test_p05a4_memory::test_bound_includes_concurrent_graph_cache_and_verifier[p05a_probe_timing_v1]",
-        "seconds": 0.002,
+        "seconds": 0.001,
         "state": "passed"
       },
       {
@@ -171,22 +279,22 @@
       },
       {
         "id": "tests.planar_paths.test_p05a4_memory::test_per_phase_exact_boundary_and_one_byte_over[generation]",
-        "seconds": 0.002,
+        "seconds": 0.001,
         "state": "passed"
       },
       {
         "id": "tests.planar_paths.test_p05a4_memory::test_per_phase_exact_boundary_and_one_byte_over[independent_replay]",
-        "seconds": 0.004,
+        "seconds": 0.001,
         "state": "passed"
       },
       {
         "id": "tests.planar_paths.test_p05a4_memory::test_missing_or_stale_independent_bounds_hold[phase]",
-        "seconds": 0.001,
+        "seconds": 0.0,
         "state": "passed"
       },
       {
         "id": "tests.planar_paths.test_p05a4_memory::test_missing_or_stale_independent_bounds_hold[residual]",
-        "seconds": 0.001,
+        "seconds": 0.0,
         "state": "passed"
       },
       {
@@ -236,12 +344,12 @@
       },
       {
         "id": "tests.planar_paths.test_p05a4_memory::test_qualification_bound_to_runtime_design[change6]",
-        "seconds": 0.04,
+        "seconds": 0.0,
         "state": "passed"
       },
       {
         "id": "tests.planar_paths.test_p05a4_memory::test_proposal_cannot_certify_its_own_numbers",
-        "seconds": 0.07,
+        "seconds": 0.068,
         "state": "passed"
       },
       {
@@ -336,7 +444,7 @@
       },
       {
         "id": "tests.planar_paths.test_p05a_memory::test_historical_graph_dimensions_require_original_journal_bytes[p05a_probe_spatial_v1-p05_probe_spatial_fine_v1-expected0]",
-        "seconds": 0.004,
+        "seconds": 0.013,
         "state": "passed"
       },
       {
@@ -349,28 +457,512 @@
       "passed": 37
     }
   },
+  "focused": {
+    "cases": [
+      {
+        "id": "tests.planar_paths.test_p05a5_launch_readiness::test_reserved_timing_lists_independent_launch_blockers",
+        "seconds": 17.362,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_launch_readiness::test_unknown_readiness_request_cannot_choose_an_output_path",
+        "seconds": 0.021,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_launch_readiness::test_failed_identity_checks_keep_other_blockers_visible",
+        "seconds": 0.35,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_execution_profile::test_process_sample_accounts_for_children_and_known_reparented_workers",
+        "seconds": 0.0,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_execution_profile::test_fresh_wrapper_carries_kernel_limits_and_audits_capture",
+        "seconds": 0.07,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_execution_profile::test_clean_exit_without_a_valid_execution_receipt_is_held[plain text]",
+        "seconds": 0.065,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_execution_profile::test_clean_exit_without_a_valid_execution_receipt_is_held[P05A_EXECUTION invalid]",
+        "seconds": 0.071,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_execution_profile::test_clean_exit_without_a_valid_execution_receipt_is_held[P05A_EXECUTION {\"invalid\": NaN}]",
+        "seconds": 0.103,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_execution_profile::test_table_failure_prevents_workflow_launch",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_execution_profile::test_profile_reconciles_disposable_native_receipt[fresh_replay_and_readback-unchanged-True]",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_execution_profile::test_profile_reconciles_disposable_native_receipt[forced_stop_and_retry-unchanged-True]",
+        "seconds": 0.0,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_execution_profile::test_profile_reconciles_disposable_native_receipt[fresh_replay_and_readback-shape-False]",
+        "seconds": 0.0,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_execution_profile::test_profile_reconciles_disposable_native_receipt[forced_stop_and_retry-publisher-False]",
+        "seconds": 0.0,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_execution_profile::test_profile_reconciles_disposable_native_receipt[fresh_replay_and_readback-manifest_sha256-False]",
+        "seconds": 0.0,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_execution_profile::test_profile_reconciles_disposable_native_receipt[fresh_replay_and_readback-science_sha256-False]",
+        "seconds": 0.0,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_execution_profile::test_profile_reconciles_disposable_native_receipt[fresh_replay_and_readback-verifier_revision-False]",
+        "seconds": 0.0,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_execution_profile::test_profile_reconciles_disposable_native_receipt[fresh_replay_and_readback-negative_spending-False]",
+        "seconds": 0.0,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_execution_profile::test_profile_reconciles_disposable_native_receipt[fresh_replay_and_readback-unobserved_worker-False]",
+        "seconds": 0.0,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_execution_profile::test_profile_reconciles_disposable_native_receipt[fresh_replay_and_readback-shared_pid-False]",
+        "seconds": 0.0,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_execution_profile::test_profile_reconciles_disposable_native_receipt[fresh_replay_and_readback-nonfinite_time-False]",
+        "seconds": 0.0,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_admitted_diagnostic::test_reserved_diagnostics_cannot_load_worker_or_reader_scope[p05a_probe_spatial_v1]",
+        "seconds": 0.038,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_admitted_diagnostic::test_reserved_diagnostics_cannot_load_worker_or_reader_scope[p05a_probe_timing_v1]",
+        "seconds": 0.048,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_admitted_diagnostic::test_admitted_phases_prove_same_science_once_and_read_back",
+        "seconds": 200.353,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_software_admission::test_software_admission_checks_real_locks_and_preserves_reserved_runs",
+        "seconds": 137.184,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_diagnostic_admission::test_both_mandatory_attempts_and_optional_shared_retry_are_funded[0]",
+        "seconds": 0.0,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_diagnostic_admission::test_both_mandatory_attempts_and_optional_shared_retry_are_funded[1]",
+        "seconds": 0.0,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_diagnostic_admission::test_aggregate_must_cover_every_exact_reservation[cpu_microseconds-1]",
+        "seconds": 0.0,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_diagnostic_admission::test_aggregate_must_cover_every_exact_reservation[max_attempts-1]",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_diagnostic_admission::test_aggregate_must_cover_every_exact_reservation[max_attempts-4]",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_diagnostic_admission::test_each_funded_attempt_covers_the_runtime_partitions[replay_cpu_seconds]",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_diagnostic_admission::test_each_funded_attempt_covers_the_runtime_partitions[retry_cpu_seconds]",
+        "seconds": 0.0,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_diagnostic_admission::test_staging_cannot_exceed_recovery_combined_or_runtime_peak",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_diagnostic_admission::test_funded_reservation_cannot_exceed_declared_aggregate_ceiling",
+        "seconds": 0.0,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_diagnostic_admission::test_each_phase_can_use_the_single_shared_retry[generation]",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_diagnostic_admission::test_each_phase_can_use_the_single_shared_retry[independent_replay]",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_diagnostic_admission::test_wall_and_reader_limits_apply_to_the_common_admission",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_diagnostic_admission::test_workload_digest_omits_future_proof_and_machine_key_but_binds_ordered_work",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_timing_evidence::test_same_count_with_a_swapped_timing_key_is_not_a_complete_roster",
+        "seconds": 5.169,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_timing_evidence::test_twelve_distinct_authenticated_timing_proof_keys_are_required",
+        "seconds": 5.513,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_timing_evidence::test_readback_receipt_rejects_truncation_fewer_proofs_and_wrong_seal",
+        "seconds": 0.002,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_timing_evidence::test_measured_censorship_keeps_actual_spending_above_limit",
+        "seconds": 0.0,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_diagnostic::test_regenerating_work_cannot_rebind_freeze[direction]",
+        "seconds": 42.708,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_diagnostic::test_regenerating_work_cannot_rebind_freeze[magnitude]",
+        "seconds": 11.202,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_diagnostic::test_ordered_typed_work_receipts[pass_order-producer pass]",
+        "seconds": 9.302,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_diagnostic::test_ordered_typed_work_receipts[hold_type-invalid measured work]",
+        "seconds": 12.37,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_diagnostic::test_ordered_typed_work_receipts[negative_cells-invalid measured work]",
+        "seconds": 12.418,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_diagnostic::test_ordered_typed_work_receipts[witness_counts-witness replay work]",
+        "seconds": 12.86,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_diagnostic::test_sampled_interpolation_is_bound[None-travel]",
+        "seconds": 9.473,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_diagnostic::test_sampled_interpolation_is_bound[None-load]",
+        "seconds": 7.976,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_diagnostic::test_sampled_interpolation_is_bound[actuator_input_linear-travel]",
+        "seconds": 8.411,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_diagnostic::test_sampled_interpolation_is_bound[actuator_input_linear-load]",
+        "seconds": 7.487,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_diagnostic::test_impossible_work_remains_rejected_when_pass_and_row_totals_agree[relaxations]",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_diagnostic::test_impossible_work_remains_rejected_when_pass_and_row_totals_agree[optimistic_increment]",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_diagnostic::test_impossible_work_remains_rejected_when_pass_and_row_totals_agree[edge_scans]",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_diagnostic::test_impossible_work_remains_rejected_when_pass_and_row_totals_agree[cache_evaluations]",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_diagnostic::test_impossible_work_remains_rejected_when_pass_and_row_totals_agree[cache_one_cold]",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_diagnostic::test_impossible_work_remains_rejected_when_pass_and_row_totals_agree[peak]",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_diagnostic::test_impossible_work_remains_rejected_when_pass_and_row_totals_agree[traceback]",
+        "seconds": 0.002,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_timed_paths_streaming::test_streamed_solving_matches_dense_and_exhaustive_walks[False]",
+        "seconds": 0.055,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_timed_paths_streaming::test_streamed_solving_matches_dense_and_exhaustive_walks[True]",
+        "seconds": 0.074,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_timed_paths_streaming::test_directional_hop_shortage_exact_equality_and_disconnection",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_timed_paths_streaming::test_unknown_suffix_witness_and_budget_censor_keep_incumbent",
+        "seconds": 0.002,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_timed_paths_streaming::test_memory_preflight_refuses_before_callback_or_allocation",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_timed_paths_streaming::test_duration_budget_charges_nonfinite_candidates_before_evaluation",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_timed_paths_streaming::test_candidate_reason_distinguishes_structural_and_constraint_failures",
+        "seconds": 0.0,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_timed_paths_streaming::test_terminal_accounting_includes_reconstruction[None-0]",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_timed_paths_streaming::test_terminal_accounting_includes_reconstruction[None-16777216]",
+        "seconds": 0.0,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_timed_paths_streaming::test_terminal_accounting_includes_reconstruction[4-0]",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_timed_paths_streaming::test_terminal_accounting_includes_reconstruction[4-16777216]",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_timed_paths_streaming::test_terminal_accounting_covers_topological_early_exits[edges0-1-2-structural_tick_shortage]",
+        "seconds": 0.0,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_timed_paths_streaming::test_terminal_accounting_covers_topological_early_exits[edges1-2-2-structurally_disconnected]",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_timed_paths_streaming::test_terminal_accounting_covers_topological_early_exits[edges2-0-0-zero_horizon]",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_timed_paths_streaming::test_terminal_accounting_retains_inflight_callback_failure",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_timed_paths_streaming::test_terminal_distinguishes_censored_optimistic_pass_and_keeps_witness",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_timed_paths_streaming::test_memory_ceiling_rejection_and_exact_boundary_report_terminal_work",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_seal_checkpoint::test_seal_digest_authenticates_intended_final_checkpoint[none]",
+        "seconds": 0.689,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_seal_checkpoint::test_seal_digest_authenticates_intended_final_checkpoint[status]",
+        "seconds": 0.418,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_seal_checkpoint::test_seal_digest_authenticates_intended_final_checkpoint[spend]",
+        "seconds": 0.421,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_seal_checkpoint::test_seal_digest_authenticates_intended_final_checkpoint[shard]",
+        "seconds": 0.419,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_seal_checkpoint::test_retry_reserves_repairs_settlement_and_seal_before_reservation[4200]",
+        "seconds": 0.803,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_seal_checkpoint::test_retry_reserves_repairs_settlement_and_seal_before_reservation[5000]",
+        "seconds": 0.815,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_seal_checkpoint::test_retry_reserves_repairs_settlement_and_seal_before_reservation[9000]",
+        "seconds": 0.892,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_seal_checkpoint::test_work_contract_caps_attempts_across_reopens",
+        "seconds": 0.839,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a5_seal_checkpoint::test_capture_growth_during_staging_cannot_create_custody",
+        "seconds": 0.631,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_readback_failure_receipt::test_paid_readback_preserves_error_and_receipt[ProductionResumeError-failed]",
+        "seconds": 0.789,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_readback_failure_receipt::test_paid_readback_preserves_error_and_receipt[TimeoutError-censored]",
+        "seconds": 0.758,
+        "state": "passed"
+      }
+    ],
+    "counts": {
+      "passed": 86
+    }
+  },
+  "lifecycle": {
+    "cases": [
+      {
+        "id": "tests.planar_paths.test_p05a_admitted_worker::test_admitted_worker_replays_and_reads_seal",
+        "seconds": 316.389,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_admitted_worker::test_admitted_worker_resumes_interrupted_publication",
+        "seconds": 279.784,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_admitted_worker::test_paid_replay_recovery_and_cli_receipt",
+        "seconds": 320.521,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_admitted_worker::test_registered_science_stays_reserved[p05a_probe_timing_v1]",
+        "seconds": 0.014,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_admitted_worker::test_registered_science_stays_reserved[p05a_probe_spatial_v1]",
+        "seconds": 0.014,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_admitted_worker::test_registered_science_stays_reserved[p05a_calibration_v1]",
+        "seconds": 0.002,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_admitted_worker::test_registered_science_stays_reserved[p05a_deterministic_v1]",
+        "seconds": 0.001,
+        "state": "passed"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_admitted_worker::test_registered_science_stays_reserved[p05a_review_v1]",
+        "seconds": 0.001,
+        "state": "passed"
+      }
+    ],
+    "counts": {
+      "passed": 8
+    }
+  },
   "prior": {
     "outcomes": {
       "meter_overlap": {
         "cases": [
           {
             "id": "test_meter_overlap::test_whole_temporary_peak[120000]",
-            "seconds": 1.135,
+            "seconds": 1.013,
             "state": "passed"
           },
           {
             "id": "test_meter_overlap::test_whole_temporary_peak[600000]",
-            "seconds": 0.655,
+            "seconds": 0.651,
             "state": "passed"
           },
           {
             "id": "test_meter_overlap::test_contiguous_capture[False]",
-            "seconds": 0.75,
+            "seconds": 0.681,
             "state": "passed"
           },
           {
             "id": "test_meter_overlap::test_contiguous_capture[True]",
-            "seconds": 0.812,
+            "seconds": 0.652,
             "state": "passed"
           }
         ],
@@ -382,12 +974,12 @@
         "cases": [
           {
             "id": "test_meter_reap::test_reaped_rss_prevents_second_child[8]",
-            "seconds": 0.607,
+            "seconds": 0.63,
             "state": "passed"
           },
           {
             "id": "test_meter_reap::test_reaped_rss_prevents_second_child[260]",
-            "seconds": 0.628,
+            "seconds": 0.583,
             "state": "passed"
           }
         ],
@@ -399,22 +991,22 @@
         "cases": [
           {
             "id": "test_review_path_law::test_interpolation[control]",
-            "seconds": 57.893,
+            "seconds": 56.358,
             "state": "passed"
           },
           {
             "id": "test_review_path_law::test_interpolation[vertex_control]",
-            "seconds": 10.523,
+            "seconds": 12.317,
             "state": "passed"
           },
           {
             "id": "test_review_path_law::test_interpolation[travel]",
-            "seconds": 9.392,
+            "seconds": 11.918,
             "state": "passed"
           },
           {
             "id": "test_review_path_law::test_interpolation[load]",
-            "seconds": 9.306,
+            "seconds": 12.315,
             "state": "passed"
           }
         ],
@@ -426,37 +1018,37 @@
         "cases": [
           {
             "id": "test_review_producer_balance::test_clean_reduced",
-            "seconds": 36.056,
+            "seconds": 46.827,
             "state": "passed"
           },
           {
             "id": "test_review_producer_balance::test_producer_work[terminal_only_control]",
-            "seconds": 9.961,
+            "seconds": 15.07,
             "state": "passed"
           },
           {
             "id": "test_review_producer_balance::test_producer_work[no_cold_evaluations]",
-            "seconds": 9.382,
+            "seconds": 15.509,
             "state": "passed"
           },
           {
             "id": "test_review_producer_balance::test_producer_work[zero_edge_scans]",
-            "seconds": 9.859,
+            "seconds": 12.278,
             "state": "passed"
           },
           {
             "id": "test_review_producer_balance::test_producer_work[cache_over_cap]",
-            "seconds": 10.195,
+            "seconds": 12.334,
             "state": "passed"
           },
           {
             "id": "test_review_producer_balance::test_producer_work[zero_work_with_optimistic_witness]",
-            "seconds": 11.073,
+            "seconds": 12.16,
             "state": "passed"
           },
           {
             "id": "test_review_producer_balance::test_producer_work[zero_traceback]",
-            "seconds": 10.235,
+            "seconds": 12.953,
             "state": "passed"
           }
         ],
@@ -468,17 +1060,17 @@
         "cases": [
           {
             "id": "test_review_retry_storage::test_retry_reserves_storage_through_seal[4200]",
-            "seconds": 0.719,
+            "seconds": 0.795,
             "state": "passed"
           },
           {
             "id": "test_review_retry_storage::test_retry_reserves_storage_through_seal[5000]",
-            "seconds": 0.709,
+            "seconds": 0.707,
             "state": "passed"
           },
           {
             "id": "test_review_retry_storage::test_retry_reserves_storage_through_seal[9000]",
-            "seconds": 1.078,
+            "seconds": 0.985,
             "state": "passed"
           }
         ],
@@ -490,27 +1082,27 @@
         "cases": [
           {
             "id": "test_review_seal_commit::test_terminal_checkpoint_matches_validated_state[clean]",
-            "seconds": 0.885,
+            "seconds": 0.971,
             "state": "passed"
           },
           {
             "id": "test_review_seal_commit::test_terminal_checkpoint_matches_validated_state[before]",
-            "seconds": 0.485,
+            "seconds": 0.447,
             "state": "passed"
           },
           {
             "id": "test_review_seal_commit::test_terminal_checkpoint_matches_validated_state[checkpoint_status]",
-            "seconds": 0.502,
+            "seconds": 0.462,
             "state": "passed"
           },
           {
             "id": "test_review_seal_commit::test_terminal_checkpoint_matches_validated_state[checkpoint_charge]",
-            "seconds": 0.491,
+            "seconds": 0.468,
             "state": "passed"
           },
           {
             "id": "test_review_seal_commit::test_terminal_checkpoint_matches_validated_state[checkpoint_roster]",
-            "seconds": 0.503,
+            "seconds": 0.6,
             "state": "passed"
           }
         ],
@@ -522,6 +1114,7 @@
     "total_observed": 25
   },
   "project": {
+    "all_cases_reconciled": true,
     "archived_inherited_replay": [
       "tests/v4/test_v4_7_phase_c_resume_launch.py: OK",
       "docs/software/planning/codex/V4_8_PHASE_B/phase_c_mixed_retry_manifest.json: OK",
@@ -530,16 +1123,42 @@
       "results/v4_review/v4_7_fine_mixed_qualification_resume/launch.json: OK",
       "results/v4_review/v4_7_fine_mixed_qualification_resume/settlement.json: OK",
       ".                                                                        [100%]",
-      "1 passed in 2.68s",
-      "real 3.20",
-      "user 1.00",
-      "sys 0.15"
+      "1 passed in 1.90s",
+      "real 2.51",
+      "user 1.01",
+      "sys 0.16"
     ],
-    "collected": 2980,
+    "collected": 2983,
     "full_direct_counts": {
-      "passed": 521
+      "failure": 4,
+      "passed": 2979
     },
-    "full_direct_exceptions": [],
+    "full_direct_exceptions": [
+      {
+        "cause": "subprocess.CalledProcessError: Command '['/Users/owner/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python', '-B', '-m', 'pytest', '-q', '-s', '--tb=short', '-p', 'no:cacheprovider', '--basetemp=/private/tmp/p05a-timing-execution/charge-checked/project/all-01-tmp/test_admitted_worker_replays_a0/child', '--junitxml=/private/tmp/p0",
+        "id": "tests.planar_paths.test_p05a_admitted_worker::test_admitted_worker_replays_and_reads_seal",
+        "seconds": 105.897,
+        "state": "failure"
+      },
+      {
+        "cause": "subprocess.CalledProcessError: Command '['/Users/owner/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python', '-B', '-m', 'pytest', '-q', '-s', '--tb=short', '-p', 'no:cacheprovider', '--basetemp=/private/tmp/p05a-timing-execution/charge-checked/project/all-01-tmp/test_admitted_worker_resumes_i0/child', '--junitxml=/private/tmp/p0",
+        "id": "tests.planar_paths.test_p05a_admitted_worker::test_admitted_worker_resumes_interrupted_publication",
+        "seconds": 94.093,
+        "state": "failure"
+      },
+      {
+        "cause": "subprocess.CalledProcessError: Command '['/Users/owner/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python', '-B', '-m', 'pytest', '-q', '-s', '--tb=short', '-p', 'no:cacheprovider', '--basetemp=/private/tmp/p05a-timing-execution/charge-checked/project/all-01-tmp/test_paid_replay_recovery_and_0/child', '--junitxml=/private/tmp/p0",
+        "id": "tests.planar_paths.test_p05a_admitted_worker::test_paid_replay_recovery_and_cli_receipt",
+        "seconds": 92.064,
+        "state": "failure"
+      },
+      {
+        "cause": "inequality_mechanisms.experiments.v4.population_campaign_runtime.PopulationCampaignError: missing or aliased campaign member launch.json",
+        "id": "tests.v4.test_v4_7_phase_c_resume_launch::test_retry_locks_censored_generation_and_reconciles_incremental_cost",
+        "seconds": 0.006,
+        "state": "failure"
+      }
+    ],
     "gates": {
       "candidate": {
         "command": [
@@ -548,7 +1167,7 @@
           "scripts/check_planar_p05a_candidate.py"
         ],
         "exit": 0,
-        "wall_seconds": 23.853
+        "wall_seconds": 18.822
       },
       "clock": {
         "command": [
@@ -557,7 +1176,7 @@
           "scripts/check_planar_p05a_clock.py"
         ],
         "exit": 0,
-        "wall_seconds": 20.583
+        "wall_seconds": 16.29
       },
       "collect": {
         "command": [
@@ -571,7 +1190,7 @@
           "no:cacheprovider"
         ],
         "exit": 0,
-        "wall_seconds": 33.206
+        "wall_seconds": 29.917
       },
       "mypy": {
         "command": [
@@ -580,7 +1199,7 @@
           "mypy",
           "--strict",
           "--cache-dir",
-          "/private/tmp/p05a-timing-execution/verified/project/mypy-cache",
+          "/private/tmp/p05a-timing-execution/charge-checked/project/mypy-cache",
           "scripts/check_planar_p05a_timing_evidence.py",
           "scripts/profile_planar_p05a_execution.py",
           "scripts/run_planar_p05a_diagnostic.py",
@@ -592,7 +1211,7 @@
           "src/inequality_mechanisms/search/timed_paths_streaming.py"
         ],
         "exit": 0,
-        "wall_seconds": 6.487
+        "wall_seconds": 4.938
       },
       "p01": {
         "command": [
@@ -601,7 +1220,7 @@
           "scripts/check_planar_p01.py"
         ],
         "exit": 0,
-        "wall_seconds": 25.034
+        "wall_seconds": 24.246
       },
       "p03": {
         "command": [
@@ -610,7 +1229,7 @@
           "scripts/check_planar_p03.py"
         ],
         "exit": 0,
-        "wall_seconds": 165.951
+        "wall_seconds": 208.712
       },
       "p05": {
         "command": [
@@ -619,7 +1238,7 @@
           "scripts/check_planar_p05_review.py"
         ],
         "exit": 0,
-        "wall_seconds": 42.219
+        "wall_seconds": 34.273
       },
       "p05_probe_spatial_fine_v1": {
         "command": [
@@ -629,7 +1248,7 @@
           "p05_probe_spatial_fine_v1"
         ],
         "exit": 1,
-        "wall_seconds": 7.854
+        "wall_seconds": 6.24
       },
       "p05_probe_timing_fine_v1": {
         "command": [
@@ -639,7 +1258,7 @@
           "p05_probe_timing_fine_v1"
         ],
         "exit": 1,
-        "wall_seconds": 7.904
+        "wall_seconds": 6.901
       },
       "protocol": {
         "command": [
@@ -648,7 +1267,7 @@
           "scripts/check_planar_paths_protocol.py"
         ],
         "exit": 0,
-        "wall_seconds": 22.153
+        "wall_seconds": 19.123
       },
       "ruff": {
         "command": [
@@ -672,11 +1291,12 @@
           "tests/planar_paths/test_p05a_admitted_worker.py",
           "tests/planar_paths/test_p05a_diagnostic_admission.py",
           "tests/planar_paths/test_p05a_execution_profile.py",
+          "tests/planar_paths/test_p05a_readback_failure_receipt.py",
           "tests/planar_paths/test_p05a_timing_evidence.py",
           "tests/planar_paths/test_timed_paths_streaming.py"
         ],
         "exit": 0,
-        "wall_seconds": 0.095
+        "wall_seconds": 0.08
       },
       "ruff_format": {
         "command": [
@@ -701,11 +1321,12 @@
           "tests/planar_paths/test_p05a_admitted_worker.py",
           "tests/planar_paths/test_p05a_diagnostic_admission.py",
           "tests/planar_paths/test_p05a_execution_profile.py",
+          "tests/planar_paths/test_p05a_readback_failure_receipt.py",
           "tests/planar_paths/test_p05a_timing_evidence.py",
           "tests/planar_paths/test_timed_paths_streaming.py"
         ],
         "exit": 0,
-        "wall_seconds": 0.088
+        "wall_seconds": 0.095
       },
       "science": {
         "command": [
@@ -714,7 +1335,7 @@
           "scripts/check_planar_p05a_science.py"
         ],
         "exit": 0,
-        "wall_seconds": 66.768
+        "wall_seconds": 59.047
       },
       "v42b_format": {
         "command": [
@@ -758,7 +1379,7 @@
           "tests/v4/test_v4_2b_span_controlled_corrective_audit.py"
         ],
         "exit": 0,
-        "wall_seconds": 0.044
+        "wall_seconds": 0.087
       },
       "v42b_mypy": {
         "command": [
@@ -767,7 +1388,7 @@
           "mypy",
           "--follow-imports=silent",
           "--cache-dir",
-          "/private/tmp/p05a-timing-execution/verified/project/v42-mypy",
+          "/private/tmp/p05a-timing-execution/charge-checked/project/v42-mypy",
           "src/inequality_mechanisms/adapters/finite_search_edges.py",
           "src/inequality_mechanisms/adapters/paired_lattice_search.py",
           "src/inequality_mechanisms/audits/v4_2b_artifact.py",
@@ -785,7 +1406,7 @@
           "src/inequality_mechanisms/visualization/v4/span_controlled_corrective_audit.py"
         ],
         "exit": 0,
-        "wall_seconds": 7.711
+        "wall_seconds": 5.845
       },
       "v42b_ruff": {
         "command": [
@@ -828,7 +1449,7 @@
           "tests/v4/test_v4_2b_span_controlled_corrective_audit.py"
         ],
         "exit": 0,
-        "wall_seconds": 0.107
+        "wall_seconds": 0.075
       },
       "v43a_quality": {
         "command": [
@@ -836,7 +1457,7 @@
           "scripts/check_v4_3a_quality.py"
         ],
         "exit": 0,
-        "wall_seconds": 6.9
+        "wall_seconds": 5.472
       },
       "v44_quality": {
         "command": [
@@ -844,48 +1465,164 @@
           "scripts/check_v4_4_quality.py"
         ],
         "exit": 0,
-        "wall_seconds": 8.056
+        "wall_seconds": 6.612
       }
     },
-    "observed_distinct_cases": 521,
+    "isolated_original_limits": {
+      "cases": [
+        "tests.planar_paths.test_p05a4_rehearsal::test_metered_rehearsal_survives_clone[clean]"
+      ],
+      "count": 1,
+      "result": "1 passed in 97.30s (0:01:37)"
+    },
+    "observed_distinct_cases": 2983,
     "partitions": {
+      "all-01": {
+        "counts": {
+          "failure": 3,
+          "passed": 115
+        },
+        "seconds": 1430.196
+      },
+      "all-02": {
+        "counts": {
+          "passed": 169
+        },
+        "seconds": 454.989
+      },
       "all-03": {
         "counts": {
           "passed": 308
         },
-        "seconds": 340.787
+        "seconds": 423.662
       },
       "all-04": {
         "counts": {
           "passed": 213
         },
-        "seconds": 357.796
+        "seconds": 451.449
+      },
+      "all-05": {
+        "counts": {
+          "passed": 197
+        },
+        "seconds": 474.253
+      },
+      "all-06": {
+        "counts": {
+          "passed": 296
+        },
+        "seconds": 331.14
+      },
+      "all-07": {
+        "counts": {
+          "passed": 262
+        },
+        "seconds": 333.469
+      },
+      "all-08": {
+        "counts": {
+          "passed": 241
+        },
+        "seconds": 319.35
+      },
+      "all-09": {
+        "counts": {
+          "passed": 254
+        },
+        "seconds": 315.131
+      },
+      "all-10": {
+        "counts": {
+          "passed": 246
+        },
+        "seconds": 393.775
+      },
+      "all-11": {
+        "counts": {
+          "passed": 249
+        },
+        "seconds": 362.802
+      },
+      "all-12": {
+        "counts": {
+          "failure": 1,
+          "passed": 205
+        },
+        "seconds": 341.941
+      },
+      "all-13": {
+        "counts": {
+          "passed": 224
+        },
+        "seconds": 297.014
       }
-    }
+    },
+    "reconciled_case_count": 2983,
+    "separate_reconciliations": [
+      {
+        "id": "tests.planar_paths.test_p05a_admitted_worker::test_admitted_worker_replays_and_reads_seal",
+        "receipt": "lifecycle",
+        "resolution": "passed on the exact source in the isolated OpenBLAS runtime"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_admitted_worker::test_admitted_worker_resumes_interrupted_publication",
+        "receipt": "lifecycle",
+        "resolution": "passed on the exact source in the isolated OpenBLAS runtime"
+      },
+      {
+        "id": "tests.planar_paths.test_p05a_admitted_worker::test_paid_replay_recovery_and_cli_receipt",
+        "receipt": "lifecycle",
+        "resolution": "passed on the exact source in the isolated OpenBLAS runtime"
+      },
+      {
+        "id": "tests.v4.test_v4_7_phase_c_resume_launch::test_retry_locks_censored_generation_and_reconciles_incremental_cost",
+        "receipt": "archived_inherited_replay",
+        "resolution": "passed using the six SHA-256-verified historical files in a separate checkout"
+      }
+    ],
+    "unresolved_direct_exceptions": []
   },
   "reduced_native_observations": "disposable-lifecycles.json",
-  "source_revision": "c49b79e635e8b60c7e950cd48e2905b356a31dc9",
+  "source_revision": "9fc14b4dc1ab2abab15e204f3c94c09fb90a3a37",
   "status_by_command": {
+    "candidate": 0,
     "candidate_readback": 0,
     "clock": 0,
+    "disposable-process-tree": 0,
+    "focused": 0,
     "geometry": 0,
     "isolated-host": 0,
     "kernel-and-frame-sample": 0,
     "launch": 0,
     "launch-exact-host": 0,
+    "lifecycle": 0,
     "prior": 0,
     "science": 0,
     "timing_evidence": 0,
     "timing_parity": 0,
+    "timing_verified_required": 1,
     "worksheet": 0
   },
   "superseded_attempts": {
     "S": {
+      "explicit_exits": {
+        "candidate": 0,
+        "focused": 0,
+        "lifecycle": 0,
+        "prior": 0,
+        "timing_parity": 0
+      },
       "focused": {
         "counts": {
           "passed": 82
         },
         "exceptions": []
+      },
+      "full_operator_stop": {
+        "owned_processes": 7,
+        "signal": "SIGTERM",
+        "status": "operator_stopped_superseded_full_run"
       },
       "full_partition_receipts": [
         {
@@ -942,9 +1679,17 @@
           "passed": 8
         },
         "exceptions": []
-      }
+      },
+      "revision": "4388e56b719f2c22754136be3d5758e082995550"
     },
     "final": {
+      "explicit_exits": {
+        "candidate": 0,
+        "focused": 1,
+        "lifecycle": 0,
+        "prior": 0,
+        "timing_parity": 0
+      },
       "focused": {
         "counts": {
           "failure": 2,
@@ -965,6 +1710,11 @@
           }
         ]
       },
+      "full_operator_stop": {
+        "owned_processes": 8,
+        "signal": "SIGTERM",
+        "status": "operator_stopped_superseded_full_run"
+      },
       "full_partition_receipts": [
         {
           "exit": 0,
@@ -984,7 +1734,117 @@
           "source": "7e506fc00f8548c57e7d9ecaffc05eea34e53253",
           "wall_seconds": 548.184
         }
-      ]
+      ],
+      "lifecycle": {
+        "counts": {
+          "passed": 8
+        },
+        "exceptions": []
+      },
+      "revision": "7e506fc00f8548c57e7d9ecaffc05eea34e53253"
+    },
+    "verified": {
+      "explicit_exits": {
+        "candidate": 0,
+        "disposable-process-tree": 0,
+        "focused": 0,
+        "lifecycle": 0,
+        "prior": 0,
+        "timing_parity": 0
+      },
+      "focused": {
+        "counts": {
+          "passed": 83
+        },
+        "exceptions": []
+      },
+      "full_partition_receipts": [
+        {
+          "exit": 1,
+          "name": "all-01",
+          "source": "c49b79e635e8b60c7e950cd48e2905b356a31dc9",
+          "wall_seconds": 1517.909
+        },
+        {
+          "exit": 0,
+          "name": "all-02",
+          "source": "c49b79e635e8b60c7e950cd48e2905b356a31dc9",
+          "wall_seconds": 365.985
+        },
+        {
+          "exit": 0,
+          "name": "all-03",
+          "source": "c49b79e635e8b60c7e950cd48e2905b356a31dc9",
+          "wall_seconds": 340.787
+        },
+        {
+          "exit": 0,
+          "name": "all-04",
+          "source": "c49b79e635e8b60c7e950cd48e2905b356a31dc9",
+          "wall_seconds": 357.796
+        },
+        {
+          "exit": 0,
+          "name": "all-05",
+          "source": "c49b79e635e8b60c7e950cd48e2905b356a31dc9",
+          "wall_seconds": 388.428
+        },
+        {
+          "exit": 0,
+          "name": "all-06",
+          "source": "c49b79e635e8b60c7e950cd48e2905b356a31dc9",
+          "wall_seconds": 307.282
+        },
+        {
+          "exit": 0,
+          "name": "all-07",
+          "source": "c49b79e635e8b60c7e950cd48e2905b356a31dc9",
+          "wall_seconds": 288.839
+        },
+        {
+          "exit": 0,
+          "name": "all-08",
+          "source": "c49b79e635e8b60c7e950cd48e2905b356a31dc9",
+          "wall_seconds": 279.463
+        },
+        {
+          "exit": 0,
+          "name": "all-09",
+          "source": "c49b79e635e8b60c7e950cd48e2905b356a31dc9",
+          "wall_seconds": 280.503
+        },
+        {
+          "exit": 1,
+          "name": "all-10",
+          "source": "c49b79e635e8b60c7e950cd48e2905b356a31dc9",
+          "wall_seconds": 509.471
+        },
+        {
+          "exit": 0,
+          "name": "all-11",
+          "source": "c49b79e635e8b60c7e950cd48e2905b356a31dc9",
+          "wall_seconds": 534.954
+        },
+        {
+          "exit": 1,
+          "name": "all-12",
+          "source": "c49b79e635e8b60c7e950cd48e2905b356a31dc9",
+          "wall_seconds": 517.561
+        },
+        {
+          "exit": 0,
+          "name": "all-13",
+          "source": "c49b79e635e8b60c7e950cd48e2905b356a31dc9",
+          "wall_seconds": 436.402
+        }
+      ],
+      "lifecycle": {
+        "counts": {
+          "passed": 8
+        },
+        "exceptions": []
+      },
+      "revision": "c49b79e635e8b60c7e950cd48e2905b356a31dc9"
     }
   }
 }

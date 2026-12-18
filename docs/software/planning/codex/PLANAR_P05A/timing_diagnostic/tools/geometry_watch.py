@@ -9,7 +9,10 @@ import sys
 import time
 
 base = Path(__file__).resolve().parent
-tag, checkout = sys.argv[1:]
+tag, checkout, wall_limit_arg = sys.argv[1:]
+wall_seconds = int(wall_limit_arg)
+if wall_seconds <= 0 or Path(tag).name != tag:
+    raise ValueError("Use a positive wall limit and an ordinary receipt name")
 python = os.environ["P05A_TIMING_PYTHON"]
 env = {**os.environ, **dict.fromkeys((
     "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS",
@@ -33,7 +36,7 @@ with (base / f"{tag}.json").open("x") as out, (base / f"{tag}.stderr").open("x")
             ]
             max_observed = max(max_observed, sum(values))
             samples += 1
-            if time.monotonic()-started >= 210 or max_observed > 512 * 1024**2:
+            if time.monotonic()-started >= wall_seconds or max_observed > 512 * 1024**2:
                 reason = "wall_or_sampled_rss"
                 break
             time.sleep(0.05)
@@ -44,7 +47,7 @@ with (base / f"{tag}.json").open("x") as out, (base / f"{tag}.stderr").open("x")
 (base / f"{tag}-watch.json").write_text(json.dumps({
     "status": status, "early_stop": reason, "max_observed_group_rss_bytes": max_observed,
     "samples": samples, "wall_seconds": time.monotonic()-started,
-    "cpu_rlimit_soft_and_hard_seconds": [180, 181], "wall_limit_seconds": 210,
+    "cpu_rlimit_soft_and_hard_seconds": [180, 181], "wall_limit_seconds": wall_seconds,
     "sampled_rss_stop_bytes": 512 * 1024**2,
 }, indent=2) + "\n")
 raise SystemExit(0 if status == 0 else 1)
