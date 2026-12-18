@@ -30,11 +30,11 @@ from inequality_mechanisms.audits.p05a_qualification import (
     SUPPLEMENTS,
 )
 from inequality_mechanisms.audits.planar_p05a import (
-    P05A_RESULT_PARENT,
     P05A_SOFTWARE_QUALIFICATION_ID,
     P05A_SOFTWARE_QUALIFICATION_SHAPE,
     P05A_SOFTWARE_QUALIFICATION_SHARDS,
 )
+from inequality_mechanisms.audits.v4_production_guard import P05A_RESULT_PARENT
 
 _SCHEMA = "planar.paths.p05a.disposable_execution_measurements.v1"
 # The admitted software fixture creates a Git index and can check out frozen
