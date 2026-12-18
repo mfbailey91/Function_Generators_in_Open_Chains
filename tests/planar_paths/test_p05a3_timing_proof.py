@@ -294,15 +294,24 @@ def test_exhaustion_is_incomplete_instead_of_infeasible(graphs, limit_name, reas
     reported = next(
         row for row in raw["timed_results"] if row["policy"] == "with_waits"
     )
-    limit = 1 if limit_name == "max_working_bytes" else 0
-    one = TimingVerifier(TimingVerificationLimits(**{limit_name: limit})).prove(
-        graph, key, horizon=16, tick_duration=reported["tick_duration"], model=model
-    )
-    assert not one.complete and one.reason == reason
-    assert one.certified is None and one.optimistic is None
-    assert one.structural_reason is None and one.minimum_hops == 3
-    if limit_name == "max_transition_cells":
-        assert one.counters.attempted_cells > 0 and one.counters.evaluated_cells == 0
+    limits = (1, 1 << 20) if limit_name == "max_working_bytes" else (0,)
+    for limit in limits:
+        one = TimingVerifier(TimingVerificationLimits(**{limit_name: limit})).prove(
+            graph, key, horizon=16, tick_duration=reported["tick_duration"], model=model
+        )
+        assert not one.complete and one.reason == reason
+        assert one.certified is None and one.optimistic is None
+        assert one.structural_reason is None
+        if limit == 1:
+            # The topology preflight refuses before hop bounds exist.
+            assert one.minimum_hops is None and one.eligible_edges == 0
+            assert one.counters.label_bytes == one.counters.prepared_move_edges == 0
+        else:
+            # A later stop still preserves the topology proof.
+            assert one.minimum_hops == 3
+        if limit_name == "max_transition_cells":
+            assert one.counters.attempted_cells > 0
+            assert one.counters.evaluated_cells == 0
 
 
 def test_structural_disconnection_can_be_finished_without_costs(graphs):
