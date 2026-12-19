@@ -10,6 +10,7 @@ from pathlib import Path
 from inequality_mechanisms.audits.p05a_calibration import (
     calibration_shards,
 )
+from inequality_mechanisms.audits.p05a_memory_monitored import MONITORED_MEMORY_SCHEMA
 from inequality_mechanisms.audits.p05a_monitored_admission import (
     MEMORY,
     MODE,
@@ -76,6 +77,8 @@ def verify_candidate(repo: Path) -> dict[str, object]:
     protocol = load_p05a_protocol(repo)
     mission = load_mission_registry(repo, mission_path=P05A_MISSION_REL)
     locks = verify_mission_locks(repo, mission)
+    if len(locks) != 36:
+        raise ValueError("P05A requires all 36 predecessor locks")
     registry = _duplicate_safe_json(_committed_file(repo, P05A_MISSION_REL.as_posix()))
     monitored = monitored_registry(registry)
     if not monitored and registry.get("launch_authorization") != "software_only":
@@ -90,16 +93,19 @@ def verify_candidate(repo: Path) -> dict[str, object]:
             pin = _input_lock(config["memory_preflight"], label="monitored record")
             if pin.path != MEMORY.as_posix():
                 raise ValueError("P05A monitored memory record has the wrong path")
-            memory = _duplicate_safe_json(_verified_input_file(repo, pin))
+            record = _duplicate_safe_json(_verified_input_file(repo, pin))
             if (
-                memory.get("resource_mode") != MODE
-                or memory.get("static_v3_qualified") is not False
-                or memory.get("run_id") != TIMING_ID
-                or memory["design"]["source_revision"]
+                record.get("schema_version") != MONITORED_MEMORY_SCHEMA
+                or record.get("resource_mode") != MODE
+                or record.get("static_v3_qualified") is not False
+                or record.get("run_id") != TIMING_ID
+                or record.get("protocol_sha256") != protocol.digest
+                or record["design"]["settings"] != config["settings"]
+                or record["design"]["source_revision"]
                 != config["timing_work"]["generation"]["source_revision"]
-                or memory["design"]["execution_sha256"]
+                or record["design"]["execution_sha256"]
                 != config["timing_work"]["generation"]["execution_sha256"]
-                or memory["design"]["workload_sha256"]
+                or record["design"]["workload_sha256"]
                 != diagnostic_workload_digest(config, run.expected_shards)
             ):
                 raise ValueError("P05A monitored record differs from the admission")
