@@ -476,3 +476,15 @@ remains unknown. A separate freeze stopped the patched worker with exit 75
 and retained stage and counters. The disposable 5/4/16 software run verified
 30 rows through generation, independent replay and sealed readback. It gives
 zero credit for the 65/32/512 diagnostic. V3 awaits its own admission.
+
+### Single v3 start
+
+The local coordinator started at 2026-12-19T09:54:21.897212+00:00 under PID 45530.
+Source `016b7244234e4c526e59a84ba19c6e9e8a5df198` and admission `b1d50e123b5c1274f2988fa803aa2d6be65f16a6` have identical executable
+trees. The qualified interpreter reported 36 intact predecessor locks,
+observed a separate child and found zero blockers. The launch checks include
+191 focused cases and the 30-row 5/4/16 disposable run. Broader software
+regressions ran independently. No timing row was credited at launch.
+Follow the [launch record](timing_v3/verification/launch.json) and the
+[check results](timing_v3/verification/launch-checks.json). The one start
+is spent. Never restart this ID, including after a terminal failure.
