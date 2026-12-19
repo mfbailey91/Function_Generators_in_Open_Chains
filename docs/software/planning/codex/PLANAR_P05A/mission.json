@@ -127,6 +127,25 @@
         "sha256": "d58dd2c1aeb08be8e38b9563cc0307dd6b1b538acba9e91fb7c00ade1501bb17"
       },
       "resource_mode": "monitored_timing_once_v1"
+    },
+    "p05a_probe_timing_v3": {
+      "authorization": {
+        "path": "docs/software/planning/codex/PLANAR_P05A/admissions/p05a_probe_timing_v3_authorization.json",
+        "sha256": "f9c5629086734c2711bd820f87deca03098f055562a63157981c263b94318b24"
+      },
+      "bounded_attempt": {
+        "path": "docs/software/planning/codex/PLANAR_P05A/bounded_attempt.json",
+        "sha256": "4a628b3e74c5d072b922b2c959b2e08f91b59b5d547c0a6fa75a56fcf5d77596"
+      },
+      "memory_preflight": {
+        "path": "docs/software/planning/codex/PLANAR_P05A/admissions/p05a_probe_timing_v3_memory.json",
+        "sha256": "ad00bacc39745e9055acc9ab06aa070b8918eeec7c3e7023924b93c73f3f4745"
+      },
+      "predecessor": {
+        "path": "docs/software/planning/codex/PLANAR_P05A/admissions/p05a_probe_timing_v3_predecessor.json",
+        "sha256": "1d13ae60f1642bdf3692d10a9e63753da09fcc5ffb14c97408f3974129974158"
+      },
+      "resource_mode": "monitored_timing_once_v1"
     }
   },
   "owner_review": "pending",
@@ -256,8 +275,28 @@
       "status": "admitted"
     },
     "p05a_probe_timing_v3": {
-      "reason": "One new timing attempt requires both authenticated predecessor receipts, a fresh monitored admission and the fixed 65/32/512 workload.",
-      "status": "reserved"
+      "expected_shards": {
+        "generation/primary": "batches/generation/primary.json",
+        "generation/timed": "batches/generation/timed.json",
+        "independent_replay/primary": "batches/independent_replay/primary.json",
+        "independent_replay/timed": "batches/independent_replay/timed.json"
+      },
+      "inputs": {
+        "bank": {
+          "path": "results/v3_review/v3_6d_span_corpus/registry.json",
+          "sha256": "f9441830305ffb02e5e233d25f8f3c1bd73cf3960bcb5b4c1737c2bcef85f59e"
+        },
+        "config": {
+          "path": "configs/planar_paths_p05a/p05a_probe_timing_v3.json",
+          "sha256": "76245157316c3bba115fdb5dda83b443e5eb888021235e69a5d775fd80180c84"
+        },
+        "task": {
+          "path": "configs/v4/integrated_task_bank_v1.json",
+          "sha256": "fe52833119900220ac2ca45b2ff23149fe9f5307bf34659799cb11d2071de432"
+        }
+      },
+      "reason": "One 65/32/512 timing attempt after v2 with zero retries.",
+      "status": "admitted"
     },
     "p05a_review_v1": {
       "reason": "Corrected derived evidence requires a positive admission. Software review uses isolated fixtures.",
