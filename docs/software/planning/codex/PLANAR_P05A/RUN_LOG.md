@@ -496,3 +496,12 @@ construction. The signed charge was 165.218479 CPU seconds for generation,
 included in 188.097511 total CPU seconds over 216.238282 elapsed seconds.
 Two offline inspections agree on zero of 30 verified rows. The one start
 is spent. See the [run review and receipts](timing_v3/REVIEW.md).
+
+### Post-run observer repair
+
+The independent driver now enforces the original heartbeat deadline during
+generation, replay and readback. The repaired commit passed 234 focused
+checks, a disposable double-delay test, a true observer-loss test and a
+30-row reduced readback. All 3,122 tests on the launched source are
+accounted for in the [validation record](timing_v3/verification/validation-final.json).
+The live v3 checkout remains pinned to its failed attempt. No retry occurred.

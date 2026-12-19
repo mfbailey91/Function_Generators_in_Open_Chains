@@ -1,5 +1,11 @@
 # P05A planar 2R timing diagnostic
 
+The [third timing attempt](timing_v3/REVIEW.md) stopped in generation
+with **0/30 verified rows**. All three timing starts are spent. The
+driver monitor repair has passed disposable checks only. It does not
+reopen a registered result root or authorize another start.
+
+
 Implementation follows the owner’s P05A request on the existing draft
 review branch. The predecessor is `2779579936c7fda384468a4cbb0ee282b91a5ead`.
 The v1 result tree is `1eff6f8f10f18c8e2692cc33848dd98d48464b96`.

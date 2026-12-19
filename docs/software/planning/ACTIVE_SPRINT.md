@@ -29,7 +29,9 @@ under the monitored one-attempt contract. Its allowance covers generation,
 independent replay and one sealed readback with zero numerical retries.
 The v2 worker stopped at its observer check with zero verified rows.
 On 2026-12-19 the owner approved one fresh v3 run under the same limits
-after the observer repair. Both previous timing attempts remain spent.
+after the observer repair. The [third run](codex/PLANAR_P05A/timing_v3/REVIEW.md)
+also stopped in generation. All three starts are spent. The follow-up
+driver repair has been exercised only in software controls.
 Spatial, calibration, deterministic and review IDs retain their dependency
 and resource gates.
 
