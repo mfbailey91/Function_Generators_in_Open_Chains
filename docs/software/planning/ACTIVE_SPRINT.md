@@ -34,8 +34,10 @@ also stopped in generation. All three starts are spent. The follow-up
 driver repair passed the software controls. The owner then authorized one
 fresh 65/32/512 v4 attempt under the same observed-memory, CPU and wall caps,
 with zero numerical retries. Its separate registry, archive and authority
-must authenticate the three settled predecessors. Spatial, calibration,
-deterministic and review IDs retain their dependency and resource gates.
+authenticated the three settled predecessors. The [v4 run](codex/PLANAR_P05A/timing_v4/REVIEW.md)
+reached the generation worker CPU cap before publication and verified
+zero rows. Spatial, calibration, deterministic and review IDs retain
+their dependency and resource gates.
 
 ## Separate V4.8 mission
 

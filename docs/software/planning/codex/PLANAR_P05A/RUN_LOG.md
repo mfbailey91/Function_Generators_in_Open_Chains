@@ -553,3 +553,14 @@ All other scientific campaigns remain reserved.
 [Launch](timing_v4/verification/launch.json) ·
 [Checks](timing_v4/verification/launch-checks.json) ·
 [Readiness](timing_v4/verification/preflight-A.json)
+
+### V4 terminal settlement
+
+The one bounded 65/32/512 attempt settled as `censored` with
+0 of 30 verified rows. The coordinator used
+18,156.796251 aggregate CPU seconds and
+18,019.947010 elapsed seconds. The offline required
+check returned 1. No new numerical
+starts were authorized. The independent outcome, phase charges, archive
+hashes and last worker progress are recorded in the
+[terminal review](timing_v4/REVIEW.md).
