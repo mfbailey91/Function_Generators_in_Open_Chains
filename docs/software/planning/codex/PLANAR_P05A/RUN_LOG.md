@@ -410,3 +410,28 @@ a fresh root, an unused host claim, 36 predecessor locks, and an
 independently tested live observer.
 [Authorization](admissions/p05a_probe_timing_v2_authorization.json) ·
 [Original settlement](admissions/p05a_probe_timing_v2_predecessor.json)
+
+### Successor launch
+
+The exact source S passed 154 focused and 56 external review cases.
+The disposable 5/4/16 coordinator verified 30 rows through generation,
+independent replay and sealed readback. The project regression collected
+3,066 cases. The direct run passed 3,065. The inherited V4.7 case that
+needed `launch.json` passed separately against six SHA-256-verified
+archive inputs. Ruff and strict typing passed. Project gates and historical
+timing parity passed. The exact admission verified all 36 predecessor
+locks, the fresh destination, the local runtime and the live observer.
+
+The owner-authorized successor started on 2026-12-19 at 05:28:16 UTC
+from A `b22c871d881a84d0e2797224bbbd804cecf603d6`. The detached coordinator
+PID is 775. Its local status is
+`/private/tmp/planar-501-p05a_probe_timing_v2/status.json`. Generation is
+under way. There are zero verified scientific rows at this checkpoint.
+The successor uses an observed RSS stop and a two-second maximum sample
+gap. Independent replay and the single sealed reader remain within the
+original authorized cap. All other scientific registrations remain
+reserved.
+
+[Software gates](timing_successor/verification/software-gates.json)
+[Exact readiness](timing_successor/verification/preflight-A.json)
+[Launch receipt](timing_successor/verification/launch.json)
