@@ -108,6 +108,25 @@
         "sha256": "b8c71f5395ee19916b75ef6c0fa907e3e1cfc3dbba7fe7fbbc7796219a5c1d5f"
       },
       "resource_mode": "monitored_timing_once_v1"
+    },
+    "p05a_probe_timing_v2": {
+      "authorization": {
+        "path": "docs/software/planning/codex/PLANAR_P05A/admissions/p05a_probe_timing_v2_authorization.json",
+        "sha256": "842af30c862cafda9fe51921784cb0302a9252e1466480cb53ab965f806ed61b"
+      },
+      "bounded_attempt": {
+        "path": "docs/software/planning/codex/PLANAR_P05A/bounded_attempt.json",
+        "sha256": "4a628b3e74c5d072b922b2c959b2e08f91b59b5d547c0a6fa75a56fcf5d77596"
+      },
+      "memory_preflight": {
+        "path": "docs/software/planning/codex/PLANAR_P05A/admissions/p05a_probe_timing_v2_memory.json",
+        "sha256": "362ff917a908105158fadaf9a7ff4d6623ef6e3e06d6611cf48ca75ef896ff71"
+      },
+      "predecessor": {
+        "path": "docs/software/planning/codex/PLANAR_P05A/admissions/p05a_probe_timing_v2_predecessor.json",
+        "sha256": "d58dd2c1aeb08be8e38b9563cc0307dd6b1b538acba9e91fb7c00ade1501bb17"
+      },
+      "resource_mode": "monitored_timing_once_v1"
     }
   },
   "owner_review": "pending",
@@ -213,8 +232,28 @@
       "status": "admitted"
     },
     "p05a_probe_timing_v2": {
-      "reason": "Owner-authorized successor pending source, custody, and deployment registration checks.",
-      "status": "reserved"
+      "expected_shards": {
+        "generation/primary": "batches/generation/primary.json",
+        "generation/timed": "batches/generation/timed.json",
+        "independent_replay/primary": "batches/independent_replay/primary.json",
+        "independent_replay/timed": "batches/independent_replay/timed.json"
+      },
+      "inputs": {
+        "bank": {
+          "path": "results/v3_review/v3_6d_span_corpus/registry.json",
+          "sha256": "f9441830305ffb02e5e233d25f8f3c1bd73cf3960bcb5b4c1737c2bcef85f59e"
+        },
+        "config": {
+          "path": "configs/planar_paths_p05a/p05a_probe_timing_v2.json",
+          "sha256": "6499baccdef886a35c08a6435bec455088be1162f5ff2c97d4808f97892a90ab"
+        },
+        "task": {
+          "path": "configs/v4/integrated_task_bank_v1.json",
+          "sha256": "fe52833119900220ac2ca45b2ff23149fe9f5307bf34659799cb11d2071de432"
+        }
+      },
+      "reason": "One authorized successor timing attempt with no numerical retries.",
+      "status": "admitted"
     },
     "p05a_review_v1": {
       "reason": "Corrected derived evidence requires a positive admission. Software review uses isolated fixtures.",

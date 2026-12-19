@@ -391,3 +391,22 @@ replay, and one sealed numerical readback. The combined ceiling is
 The owner accepted the limitations of sampled memory monitoring. Source
 preparation reserves the sibling ID until its clean-source admission is
 verified and committed.
+
+### Successor registration
+
+S `7b260f9c272a7e450bbbe0b1ad09a9c1ddf51a0b` passed integrated Ruff and
+strict typing, and all 80 focused monitored admission, memory and
+readiness tests on the qualified interpreter. The successor registration
+records were derived in external scratch from clean S using local
+deployment attestation. Work, frame, archive, CPU, wall, and sampled RSS
+limits match the original bounded contract. Exact-source project and
+disposable coordinator checks run in a separate clean checkout.
+
+The seven registration records bind the successor's task, bank, ordered
+shards, clock adoption, deployment, owner's bounded authorization and the
+authenticated original interruption. This registration carries zero
+verified rows. Numerical launch requires the exact committed admission,
+a fresh root, an unused host claim, 36 predecessor locks, and an
+independently tested live observer.
+[Authorization](admissions/p05a_probe_timing_v2_authorization.json) ·
+[Original settlement](admissions/p05a_probe_timing_v2_predecessor.json)
