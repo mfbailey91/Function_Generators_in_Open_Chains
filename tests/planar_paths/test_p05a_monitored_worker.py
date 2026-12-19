@@ -149,10 +149,10 @@ def test_progress_reports_ticks_without_changing_solution():
     assert snapshots[-1]["stage"] == "reconstruction"
 
 
-def test_heartbeat_loss_stops_disposable_worker_and_preserves_counters(tmp_path):
+def test_observer_death_stops_disposable_worker_and_preserves_counters(tmp_path):
     # The helper only exercises worker lifetime. It cannot open a run.
     code = """
-import os, sys, time, pathlib
+import os, sys, time, pathlib, subprocess
 sys.path.insert(0, sys.argv[1])
 from inequality_mechanisms.experiments.planar_paths import (
     p05a_bounded_timing as monitor, p05a_worker,
@@ -160,17 +160,23 @@ from inequality_mechanisms.experiments.planar_paths import (
 folder = pathlib.Path(sys.argv[2])
 monitor.job_path = lambda _run_id: folder
 path = folder / "worker_progress.json"
-status = dict(driver_pid=os.getppid(), pid=os.getppid(), state="running",
-              run_id=monitor.TIMING_ID,
-              monotonic=time.monotonic(), role="verify", source_revision="dummy")
-monitor._write(folder / "status.json", status)
-ticket = dict(run_id=monitor.TIMING_ID, resource_mode=monitor.MODE, role="readback",
-              source_revision="dummy", progress_path=str(path))
-with p05a_worker._supervised_lifetime(ticket):
-    monitor.bind_progress(path)
-    monitor.progress(tick=8, evaluated_cells=12)
-    monitor._write(folder / "status.json", dict(status, monotonic=time.monotonic()-3))
-    time.sleep(4)
+with subprocess.Popen(
+    [sys.executable, "-I", "-B", "-c", "import sys;sys.stdin.buffer.read()"],
+    stdin=subprocess.PIPE,
+) as publisher:
+    status = dict(driver_pid=os.getppid(), pid=publisher.pid, state="running",
+                  run_id=monitor.TIMING_ID, monotonic=time.monotonic(),
+                  role="verify", source_revision="dummy")
+    monitor._write(folder / "status.json", status)
+    ticket = dict(run_id=monitor.TIMING_ID, resource_mode=monitor.MODE,
+                  role="readback", source_revision="dummy", progress_path=str(path),
+                  parent_pid=os.getppid())
+    with p05a_worker._supervised_lifetime(ticket):
+        monitor.bind_progress(path)
+        monitor.progress(tick=8, evaluated_cells=12)
+        publisher.communicate(timeout=5)
+        assert publisher.returncode == 0
+        time.sleep(4)
 """
     child = subprocess.run(
         [
@@ -188,5 +194,7 @@ with p05a_worker._supervised_lifetime(ticket):
     assert child.returncode == 75, child.stderr
     latest = json.loads((tmp_path / "worker_progress.json").read_text())
     assert (latest["tick"], latest["evaluated_cells"]) == (8, 12)
-    assert latest["error"] == "RunAdmissionError"
+    assert latest["error"] == "ProcessLookupError"
+    heartbeat = json.loads((tmp_path / "status.json").read_text())
+    assert latest["monotonic"] - heartbeat["monotonic"] < 2.0
     assert latest["pid"] != os.getpid() and latest["monotonic"] <= time.monotonic()

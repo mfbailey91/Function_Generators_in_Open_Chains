@@ -295,7 +295,12 @@ def _supervised_lifetime(ticket: Mapping[str, Any]) -> Iterator[None]:
     def check_parent() -> None:
         while not done.wait(0.25):
             try:
-                require_worker_monitor(path, run_id, expected=status)
+                # Never time a file read in this background thread. The
+                # numerical thread may hold the GIL across both snapshots.
+                # The independent phase driver enforces heartbeat freshness.
+                if os.getppid() != status["driver_pid"]:
+                    raise ValueError("P05A worker lost its phase driver")
+                os.kill(status["pid"], 0)
             except Exception as exc:
                 try:
                     _report_failure(path, exc)

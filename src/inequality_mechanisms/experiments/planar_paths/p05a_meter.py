@@ -91,6 +91,10 @@ class MeterUnavailable(RuntimeError):
     """Missing authority, unsupported data or an uncertain attempt."""
 
 
+class ObserverLost(MeterUnavailable):
+    """Monitoring stopped after a reservation that still needs settlement."""
+
+
 def _check(condition: object) -> None:
     if not condition:
         raise MeterUnavailable("Unverified P05A authority or attempted operation")
@@ -669,6 +673,7 @@ class AttemptMeter:
         ) as exc:
             raise MeterUnavailable("Meter requires the exact reserved archive") from exc
         self._status: _Status = "completed"
+        self._observer_stop: str | None = None
         self._done = self._running = False
         self._events: list[_State] = []
         self._event_bytes = 0
@@ -738,6 +743,20 @@ class AttemptMeter:
             self._peak_rss,
             _rss_peak(resource.getrusage(resource.RUSAGE_SELF)) + self._worker_rss,
         )
+
+    def _check_observer(self, *, force: bool = False) -> str | None:
+        from .p05a_bounded_timing import driver_observer_failure
+
+        reason = driver_observer_failure(force=force)
+        if reason is not None and self._observer_stop is None:
+            self._observer_stop = reason[:512]
+        return self._observer_stop
+
+    def require_observer(self) -> None:
+        """Check the live observer before spawning or publishing a worker frame."""
+        reason = self._check_observer(force=True)
+        if reason is not None:
+            raise ObserverLost(reason)
 
     def _stop_reason(self) -> str | None:
         limits = self._limits
@@ -847,9 +866,12 @@ class AttemptMeter:
         with self._storage.capturing(streams):
             self._sample()
             _check(self._stop_reason() is None)
+            environment = numerical_worker_environment(env)
+            # No worker exists yet. An observer stop here can still be settled
+            # with the actual parent charge and no synthetic child return code.
+            self.require_observer()
             self._running = True
             try:
-                environment = numerical_worker_environment(env)
                 proc = subprocess.Popen(
                     list(argv),
                     cwd=cwd,
@@ -868,7 +890,7 @@ class AttemptMeter:
                             break
                         self._sample(proc.pid)
                         elapsed = time.monotonic_ns() - start
-                        reason = reason or self._stop_reason()
+                        reason = reason or self._check_observer() or self._stop_reason()
                         if reason is None:
                             if elapsed > wall_seconds * 1e9:
                                 reason = "wall"
@@ -897,6 +919,8 @@ class AttemptMeter:
                     raise
                 code = os.waitstatus_to_exitcode(status)
                 proc.returncode = code
+                observer_stop = self._check_observer(force=True)
+                reason = reason or observer_stop
                 peak = _rss_peak(usage)
                 self._worker_rss = max(self._worker_rss, peak)
                 self._sample()
@@ -948,8 +972,11 @@ class AttemptMeter:
             custody = _custody(slot, request)
             self._sample()
             rss = self._observed_rss()
-            if self._stop_reason() is not None or rss > effective_rss_stop(
-                self._limits.rss_bytes
+            observer_stop = self._check_observer(force=True)
+            if (
+                observer_stop is not None
+                or self._stop_reason() is not None
+                or rss > effective_rss_stop(self._limits.rss_bytes)
             ):
                 self._status = "censored"
             if interrupted and self._status == "completed":
@@ -994,6 +1021,8 @@ class AttemptMeter:
                 "temporary_bytes": self._temporary,
                 "combined_bytes": self._combined,
             }
+            if observer_stop is not None:
+                measurements["observer_stop"] = observer_stop
             receipt = MeterReceipt(
                 request.attempt_id,
                 request.binding_sha256,

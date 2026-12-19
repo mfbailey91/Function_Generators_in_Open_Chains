@@ -19,6 +19,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -120,7 +121,18 @@ _OBSERVER_KEYS = (
 def require_worker_monitor(
     path: Path, run_id: str | None = None, *, expected: Mapping[str, Any] | None = None
 ) -> Json:
-    """Reopen once only when a valid heartbeat aged during this check."""
+    """Check startup and synchronous worker reports against the live driver."""
+    return _read_observer(path, run_id, expected=expected, in_driver=False)
+
+
+def _read_observer(
+    path: Path,
+    run_id: str | None,
+    *,
+    expected: Mapping[str, Any] | None,
+    in_driver: bool,
+) -> Json:
+    """Enforce the original two-second deadline and the process relationship."""
     _check(path.name == "worker_progress.json", "P05A progress filename differs")
     if run_id is not None:
         _check(
@@ -148,8 +160,11 @@ def require_worker_monitor(
             reject("wrong run")
         if row.get("state") != "running":
             reject("not running")
-        if type(row.get("driver_pid")) is not int or row["driver_pid"] != parent:
+        driver = os.getpid() if in_driver else parent
+        if type(row.get("driver_pid")) is not int or row["driver_pid"] != driver:
             reject("wrong parent")
+        if in_driver and pid != parent:
+            reject("wrong coordinator parent")
         if type(pid) is not int or not 0 < pid < 2**31:
             reject("invalid pid")
         if (
@@ -174,9 +189,57 @@ def require_worker_monitor(
         if now - stamp <= 2:
             return row
         # Never wait for a heartbeat or give a missing publisher extra time.
-        if first_stamp is not None or started - stamp > 2:
+        if in_driver or first_stamp is not None or started - stamp > 2:
             reject("expired heartbeat")
         first_stamp, expected = stamp, row
+
+
+class _DriverObserver:
+    """Check the coordinator outside the numerical interpreter and latch loss."""
+
+    def __init__(self, path: Path, expected: Mapping[str, Any]) -> None:
+        self.path = path
+        self.expected = {k: expected[k] for k in _OBSERVER_KEYS}
+        self._last_check: float | None = None
+        self._failure: str | None = None
+        self._lock = threading.Lock()
+
+    def failure(self, *, force: bool = False) -> str | None:
+        # The wait thread and the publication thread share one terminal result.
+        with self._lock:
+            if self._failure is not None:
+                return self._failure
+            now = time.monotonic()
+            if (
+                not force
+                and self._last_check is not None
+                and now - self._last_check < 0.2
+            ):
+                return None
+            try:
+                _read_observer(
+                    self.path,
+                    self.expected["run_id"],
+                    expected=self.expected,
+                    in_driver=True,
+                )
+            except Exception as exc:
+                # Report through the existing kill, reap and charge path.
+                self._failure = f"observer_lost {type(exc).__name__} {exc}"[:512]
+            self._last_check = now
+            return self._failure
+
+
+_DRIVER_OBSERVER: _DriverObserver | None = None
+
+
+def driver_observer_failure(*, force: bool = False) -> str | None:
+    """Only a monitored phase driver has an outer observer to check."""
+    if _DRIVER_OBSERVER is not None:
+        return _DRIVER_OBSERVER.failure(force=force)
+    if _CURRENT is not None and _CURRENT[2] in TIMING_IDS:
+        return "observer_lost missing driver binding"
+    return None
 
 
 def bind_progress(path: Path, run_id: str | None = None) -> None:
@@ -209,6 +272,9 @@ def require_active_supervisor(
             and claim["state"] == "running",
             "P05A supervisor claim differs",
         )
+    failure = driver_observer_failure(force=True)
+    if failure:
+        raise RunAdmissionError(failure)
 
 
 def _provision(folder: Path) -> DurableSupervisor:
@@ -242,7 +308,7 @@ def _read_secret(folder: Path) -> bytes:
 
 def drive_phase() -> None:
     """One private, live-parent dispatch. No worker receives the authority."""
-    global _CURRENT
+    global _CURRENT, _DRIVER_OBSERVER
     from .p05a_execution import (
         execute_diagnostic_phase,
         readback_diagnostic_seal,
@@ -268,6 +334,8 @@ def drive_phase() -> None:
             and (run not in TIMING_IDS or folder == job_path(run)),
             "Invalid phase dispatch",
         )
+    if run in TIMING_IDS:
+        _DRIVER_OBSERVER = _DriverObserver(folder / "worker_progress.json", job)
     _CURRENT = (authority, role, run)
     require_active_supervisor(authority, role, run)
     worker_source_revision(repo, job["source_revision"])
@@ -294,6 +362,9 @@ def drive_phase() -> None:
         )
         _check(result.meter.status == "completed", f"Meter {result.meter.status}")
         _check(role != "independent_replay" or result.sealed, "Seal incomplete")
+    failure = driver_observer_failure(force=True)
+    if failure:
+        raise RunAdmissionError(failure)
     receipt = recover_diagnostic_receipt(repo, run, authority, role)
     _write(folder / (role + ".json"), receipt)
 

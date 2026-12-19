@@ -36,6 +36,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_diagnostic import (
 from inequality_mechanisms.experiments.planar_paths.p05a_meter import (
     AttemptMeter,
     DurableSupervisor,
+    ObserverLost,
     effective_rss_stop,
     numerical_worker_environment,
 )
@@ -223,6 +224,14 @@ def _phase_result(
     )
 
 
+def _require_driver_observer() -> None:
+    from .p05a_bounded_timing import driver_observer_failure
+
+    reason = driver_observer_failure(force=True)
+    if reason is not None:
+        raise ObserverLost(reason)
+
+
 def _metered_phase(
     repo: Path,
     run_id: str,
@@ -281,6 +290,7 @@ def _metered_phase(
                     "P05A independent replay science differs from generation"
                 )
             for name, data in sorted(shards.items()):
+                meter.require_observer()
                 if name in writer.missing_shards:
                     writer.publish(name, data)
                     if after_publication is not None:
@@ -291,12 +301,19 @@ def _metered_phase(
                     raise ProductionResumeError(
                         "P05A phase would replace a verified shard"
                     )
+            meter.require_observer()
             sender.write(CONTINUE)
         except Exception as exc:
             failure = exc
         finally:
             sender.close()
-        code = child.result()
+        try:
+            code: int | None = child.result()
+        except ObserverLost as exc:
+            # The observer failed after debit but before Popen. The meter
+            # remains usable and must settle the parent charge exactly once.
+            code = None
+            failure = exc
         for item in events:
             meter.observe(item)
         if failure is None and code == 0:
@@ -319,6 +336,7 @@ def _metered_phase(
             raise failure
     complete = failure is None and code == 0 and receipt.status == "completed"
     if complete and request.phase == "independent_replay":
+        _require_driver_observer()
         writer.seal("completed", _SEAL_REASON)
     return DiagnosticPhaseReceipt(
         writer.identity,
@@ -364,6 +382,7 @@ def execute_diagnostic_phase(
         recovered: list[DiagnosticPhaseReceipt] = []
 
         def confirm_paid_replay(package: SealedPackage) -> None:
+            _require_driver_observer()
             if package.status != "completed":
                 raise ProductionResumeError("P05A cannot finish a censored replay")
             records = _sealed_phase_records(package, authority, config)
@@ -383,6 +402,7 @@ def execute_diagnostic_phase(
             before_finalize=confirm_paid_replay,
         )
         return replace(recovered[0], observed_lifecycle=lifecycle.summary(()))
+    _require_driver_observer()
     with open_p05a_writer(
         repo,
         run_id,
@@ -408,6 +428,7 @@ def execute_diagnostic_phase(
                 authority, request, digest(config["timing_work"][phase])
             )
             paid = _paid_replay(writer.identity, request, meter, predecessor, science)
+            _require_driver_observer()
             writer.seal("completed", _SEAL_REASON)
             return replace(paid, observed_lifecycle=lifecycle.summary(()))
         retry = bool(writer.phase_attempts(phase))
@@ -418,6 +439,7 @@ def execute_diagnostic_phase(
         seconds = config["allowance"][
             "retry_cpu_seconds" if retry else allowance[phase]
         ]
+        _require_driver_observer()
         request = writer.begin_attempt(
             seconds * 1_000_000, phase=phase, kind="retry" if retry else "initial"
         )
@@ -616,6 +638,14 @@ class _ReadbackLimit(TimeoutError):
         self.sampled_rss = peak
 
 
+def _check_readback_observer(peak: int, *, force: bool = False) -> None:
+    from .p05a_bounded_timing import driver_observer_failure
+
+    reason = driver_observer_failure(force=force)
+    if reason is not None:
+        raise _ReadbackLimit(reason, peak)
+
+
 def _watch_readback(
     repo: Path, control: BinaryIO, output: BinaryIO, deadline: float, rss_limit: int
 ) -> tuple[int, int]:
@@ -623,6 +653,7 @@ def _watch_readback(
     rss = _rss_monitor()
     rss_limit = effective_rss_stop(rss_limit)
     peak = 0
+    _check_readback_observer(peak, force=True)
     with subprocess.Popen(
         worker_command(repo),
         cwd=repo,
@@ -634,6 +665,7 @@ def _watch_readback(
     ) as child:
         try:
             while child.poll() is None:
+                _check_readback_observer(peak)
                 if time.monotonic() >= deadline:
                     raise _ReadbackLimit("P05A readback wall allowance exhausted", peak)
                 try:
@@ -654,7 +686,9 @@ def _watch_readback(
                 except PermissionError:
                     child.kill()
                 child.wait()
+            _check_readback_observer(peak, force=True)
             raise
+        _check_readback_observer(peak, force=True)
         if child.returncode:
             raise ProductionResumeError(
                 f"P05A sealed verification exited ({child.returncode})"
@@ -833,6 +867,7 @@ def readback_diagnostic_seal(
             raise _ReadbackLimit(
                 "P05A sealed verification allowance exhausted before reservation"
             )
+        _check_readback_observer(rss, force=True)
         authority.reserve_readback(
             key, limits, custody=custody, finalization=finalization
         )
@@ -853,10 +888,14 @@ def readback_diagnostic_seal(
             prepared,
         )
         worker_source_revision(repo, verifier_revision)
+        _check_readback_observer(
+            metrics["sampled_parent_and_worker_rss_bytes"], force=True
+        )
         data.update(metrics, science_sha256=science, status="completed")
     except (TimeoutError, subprocess.TimeoutExpired) as exc:
         if isinstance(exc, _ReadbackLimit):
             data["sampled_parent_and_worker_rss_bytes"] = exc.sampled_rss
+            data["stop"] = str(exc)[:512]
         data["status"] = "censored"
         raise
     finally:
