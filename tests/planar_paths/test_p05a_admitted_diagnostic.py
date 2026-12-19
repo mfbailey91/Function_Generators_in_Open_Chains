@@ -6,6 +6,7 @@ import json
 
 import pytest
 from p05a4_rehearsal_fixture import REPO
+from p05a_software_qualification_fixture import reserved_test_repo
 
 from inequality_mechanisms.audits.planar_paths import RunAdmissionError
 from inequality_mechanisms.experiments.planar_paths.p05a_diagnostic import (
@@ -16,10 +17,13 @@ from inequality_mechanisms.experiments.planar_paths.p05a_diagnostic import (
 
 
 @pytest.mark.parametrize("run_id", ["p05a_probe_spatial_v1", "p05a_probe_timing_v1"])
-def test_reserved_diagnostics_cannot_load_worker_or_reader_scope(run_id) -> None:
+def test_reserved_diagnostics_cannot_load_worker_or_reader_scope(
+    run_id, tmp_path
+) -> None:
+    repo = reserved_test_repo(REPO, tmp_path, run_id)
     for read_only in (False, True):
-        with pytest.raises(RunAdmissionError):
-            load_admitted_diagnostic_scope(REPO, run_id, read_only=read_only)
+        with pytest.raises(RunAdmissionError, match="reserved"):
+            load_admitted_diagnostic_scope(repo, run_id, read_only=read_only)
 
 
 def test_admitted_phases_prove_same_science_once_and_read_back(tmp_path):

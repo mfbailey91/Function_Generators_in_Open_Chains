@@ -304,7 +304,7 @@ def verify_memory_envelope(
 
 
 # Keep MEMORY_SCHEMA and verify_memory_envelope available for archived v2
-# readback. Only the v3 contract in p05a_qualification can support new pilots.
+# readback. The monitored timing exception has a separate schema and selector.
 DIAGNOSTIC_MEMORY_SCHEMA = "planar.paths.p05a.memory_preflight.v3"
 
 

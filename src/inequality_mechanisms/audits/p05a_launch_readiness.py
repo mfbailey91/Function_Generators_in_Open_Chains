@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
+from inequality_mechanisms.audits.p05a_monitored_admission import (
+    MODE,
+    TIMING_ID,
+    monitored_registry,
+)
 from inequality_mechanisms.audits.p05a_qualification import DIAGNOSTIC_SHAPES, digest
 from inequality_mechanisms.audits.planar_p05a import (
     P05A_SOFTWARE_QUALIFICATION_ID,
@@ -15,7 +21,6 @@ from inequality_mechanisms.audits.planar_p05a import (
 )
 from inequality_mechanisms.audits.planar_paths import (
     PLANAR_MISSION_BRANCH,
-    RunAdmissionError,
 )
 from inequality_mechanisms.audits.v4_production_guard import (
     P05A_MISSION_REL,
@@ -23,6 +28,7 @@ from inequality_mechanisms.audits.v4_production_guard import (
     ProductionPathError,
     ProductionSourceError,
     _assert_no_symlink_components,
+    _duplicate_safe_json,
     load_mission_registry,
     verify_mission_locks,
 )
@@ -87,13 +93,28 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
         if run_id == P05A_SOFTWARE_QUALIFICATION_ID
         else DIAGNOSTIC_SHAPES.get(run_id)
     )
+    monitored = run_id == TIMING_ID and monitored_registry(
+        _duplicate_safe_json(repo / P05A_MISSION_REL)
+    )
     try:
         _assert_no_symlink_components(repo, root, label="P05A registered root")
         if root.exists():
             add("fresh_destination", "The exact fresh root is occupied.")
-        environment = capture_population_environment(archive_root=root)
+        if monitored:
+            from inequality_mechanisms.audits.p05a_memory_monitored import (
+                capture_monitored_environment,
+            )
+            from inequality_mechanisms.experiments.planar_paths import (
+                p05a_bounded_timing,
+            )
+
+            if os.path.lexists(p05a_bounded_timing.job_path()):
+                add("existing_authority", "The one-shot external job already exists.")
+            environment = capture_monitored_environment(repo)
+        else:
+            environment = capture_population_environment(archive_root=root)
     except (OSError, ValueError, ProductionPathError) as exc:
-        add("registered_destination", str(exc))
+        add("runtime_or_destination", str(exc))
         environment = capture_population_environment()
     identity = resource_execution_identity(
         environment,
@@ -126,7 +147,12 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
     else:
         try:
             verify_p05a_admitted_inputs(repo, run)
-        except (RunAdmissionError, ProductionSourceError, ProductionPathError) as exc:
+        except (
+            OSError,
+            MissionRegistryError,
+            ProductionSourceError,
+            ProductionPathError,
+        ) as exc:
             add("admitted_inputs", str(exc))
     if shape is None:
         add("deployed_execution", "This stage requires a campaign or review adapter.")
@@ -138,6 +164,7 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
         "source_revision": revision,
         "verified_predecessor_locks": lock_count,
         "processor": environment.get("processor"),
+        **({"resource_mode": MODE, "static_v3_qualified": False} if monitored else {}),
         "shape": shape,
         "execution_adapter": "diagnostic" if shape is not None else None,
         "decision": "held" if blockers else "ready",

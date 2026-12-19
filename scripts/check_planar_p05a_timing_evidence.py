@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from inequality_mechanisms.audits.p05a_launch_readiness import launch_readiness
+from inequality_mechanisms.audits.p05a_monitored_admission import is_monitored
 from inequality_mechanisms.audits.p05a_qualification import PHASES
 from inequality_mechanisms.audits.planar_p05a import (
     P05A_SOFTWARE_QUALIFICATION_ID,
@@ -33,6 +34,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_execution import (
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_meter import (
     DurableSupervisor,
+    effective_rss_stop,
     readback_measurement_valid,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_operands import digest_operands
@@ -42,6 +44,11 @@ from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
 from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
     SealedPackage,
     verify_sealed_p05a,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_worker import (
+    HEADER,
+    MAX_CONTROL_BYTES,
+    MAX_FRAME_BYTES,
 )
 
 TIMING_RUN = "p05a_probe_timing_v1"
@@ -97,7 +104,10 @@ def _check_readback(
             measurement["observed_rss_bytes"],
             measurement["sampled_parent_and_worker_rss_bytes"],
         )
-        > recovery["rss_bytes"]
+        > effective_rss_stop(recovery["rss_bytes"])
+        or measurement["input_bytes"]
+        > MAX_CONTROL_BYTES + HEADER.size + MAX_FRAME_BYTES
+        or measurement["capture_bytes"] > MAX_FRAME_BYTES
         or measurement["input_bytes"] + measurement["capture_bytes"] > staging
     ):
         raise ValueError("P05A reader receipt differs from the sealed timing evidence")
@@ -120,6 +130,15 @@ def inspect_timing_evidence(
         "expected_unique_rows": 30,
         "verified_unique_rows": 0,
     }
+    if run.status == "admitted":
+        _, config = load_p05a_diagnostic_admission(repo, run_id, read_only=True)
+        if is_monitored(config):
+            report.update(
+                resource_mode=config["resource_mode"],
+                memory_assurance="observed_only",
+                static_v3_qualified=False,
+                memory_limitations="Sampled process-tree RSS can miss transient peaks.",
+            )
     if not occupied:
         return report | {
             "state": run.status,
@@ -170,7 +189,6 @@ def inspect_timing_evidence(
             "detail": "The charged numerical readback did not establish completion.",
         }
 
-    _, config = load_p05a_diagnostic_admission(repo, run_id, read_only=True)
     if (
         readback.get("limits") != config["sealed_verification"]
         or readback.get("manifest_sha256") != package.manifest_sha256
@@ -203,6 +221,27 @@ def inspect_timing_evidence(
         observations[phase] = observation
         digests[phase] = science
     _check_readback(receipts, package, digests, config)
+    if is_monitored(config):
+        from inequality_mechanisms.experiments.planar_paths.p05a_bounded_timing import (
+            verified_monitor_report,
+        )
+
+        if (
+            len(package.metered_attempts) != len(PHASES)
+            or len(package.attempt_requests) != len(PHASES)
+            or any(
+                a.kind != "initial" or a.phase != phase
+                for a, phase in zip(package.attempt_requests, PHASES, strict=True)
+            )
+            or any(
+                meter.status != "completed"
+                or meter.rss_bytes
+                > effective_rss_stop(config["recovery_limits"]["rss_bytes"])
+                for meter in package.metered_attempts
+            )
+        ):
+            raise ValueError("P05A monitored timing phase charges differ")
+        report["monitor"] = verified_monitor_report(authority, identity)
     generation = observations["generation"]
     return report | {
         "state": "verified",

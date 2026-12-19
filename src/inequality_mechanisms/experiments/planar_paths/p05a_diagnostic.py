@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import resource
 import subprocess
+import sys
 import time
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
@@ -23,7 +25,11 @@ from inequality_mechanisms.audits.p05a_memory import (
     verified_historical_dimensions,
     verify_runtime_dimensions,
 )
-from inequality_mechanisms.audits.planar_paths import PlanarRunAdmission
+from inequality_mechanisms.audits.p05a_monitored_admission import budget, is_monitored
+from inequality_mechanisms.audits.planar_paths import (
+    PlanarRunAdmission,
+    RunAdmissionError,
+)
 from inequality_mechanisms.experiments.planar_paths.acceptance import (
     AttemptKey,
     RefinementSetting,
@@ -232,6 +238,8 @@ class AdmittedDiagnosticScope:
     dimensions: VerifiedGraphDimensions
     historical_edges: int
     read_only: bool
+    monitor_path: Path | None = None
+    reader_proof_limits: Mapping[str, int] | None = None
 
     def _contract(self, phase: str) -> TimingWorkContract:
         if phase not in self.contracts:
@@ -239,8 +247,52 @@ class AdmittedDiagnosticScope:
         return self.contracts[phase]
 
 
+def _worker_monitor(
+    repo: Path,
+    config: Mapping[str, Any],
+    ticket: Mapping[str, Any] | None,
+    read_only: bool,
+) -> Path | None:
+    """Require live supervision before constructing even the diagnostic graph."""
+    if not is_monitored(config):
+        if ticket and ("resource_mode" in ticket or "progress_path" in ticket):
+            raise RunAdmissionError("P05A unexpected monitored worker ticket")
+        return None
+    if (
+        ticket is None
+        or ticket.get("resource_mode") != config["resource_mode"]
+        or ticket.get("role") != ("readback" if read_only else "phase")
+        or ticket.get("parent_pid") != os.getppid()
+        or ticket.get("source_revision") != ticket.get("verifier_revision")
+        or not isinstance(ticket.get("progress_path"), str)
+        or ticket.get("worker_cpu_seconds") != config["limits"]["worker_cpu_seconds"]
+        or ticket.get("capture_bytes")
+        != config["transport"]["max_captured_output_including_header_bytes"]
+        or not sys.flags.isolated
+        or not sys.dont_write_bytecode
+    ):
+        raise RunAdmissionError("P05A monitored worker needs a live supervisor ticket")
+    path = Path(ticket["progress_path"])
+    if (
+        not path.is_absolute()
+        or path.name != "worker_progress.json"
+        or path.resolve().is_relative_to(repo)
+    ):
+        raise RunAdmissionError("P05A monitored worker requires external progress")
+    from .p05a_bounded_timing import bind_progress, progress, require_worker_monitor
+
+    require_worker_monitor(path)
+    bind_progress(path)
+    progress(stage="graph_setup", worker_pid=os.getpid())
+    return path
+
+
 def load_admitted_diagnostic_scope(
-    repo: Path, run_id: str, *, read_only: bool = False
+    repo: Path,
+    run_id: str,
+    *,
+    read_only: bool = False,
+    _worker_ticket: Mapping[str, Any] | None = None,
 ) -> AdmittedDiagnosticScope:
     """Resolve committed inputs for a worker or separately authorized reader."""
     from inequality_mechanisms.audits.planar_p05a import (
@@ -253,6 +305,7 @@ def load_admitted_diagnostic_scope(
     admission, config = load_p05a_diagnostic_admission(
         repo, run_id, read_only=read_only
     )
+    monitor_path = _worker_monitor(repo, config, _worker_ticket, read_only)
     reduced = run_id == P05A_SOFTWARE_QUALIFICATION_ID
     expected_shape = _SMALL if reduced else _PROPOSED.get(run_id)
     if (
@@ -297,14 +350,23 @@ def load_admitted_diagnostic_scope(
         else verified_historical_dimensions(repo, run_id)
     )
     verify_runtime_dimensions(dimensions, nodes=nodes, directed_edges=edges)
+    historical_edges = int(graph.arrays["b_edges"].sum())
+    if monitor_path is not None and budget(repo)["expected_graph_counts"] != {
+        "nodes": nodes,
+        "directed_edges": edges,
+        "historical_b_directed_edges": historical_edges,
+    }:
+        raise ValueError("P05A monitored graph counts changed")
     return AdmittedDiagnosticScope(
         repo,
         admission,
         protocol,
         MappingProxyType(contracts),
         dimensions,
-        int(graph.arrays["b_edges"].sum()),
+        historical_edges,
         read_only,
+        monitor_path,
+        config.get("reader_proof_work_across_both_phases"),
     )
 
 

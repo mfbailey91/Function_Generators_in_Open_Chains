@@ -9,6 +9,14 @@ from contextlib import contextmanager
 from weakref import WeakValueDictionary
 
 Inode = tuple[int, int]
+RSS_STOP = 1792 * 1024**2
+
+
+def effective_rss_stop(recovery_rss_bytes: int) -> int:
+    """Reserve 256 MiB for detection and teardown even under a 2 GiB allowance."""
+    if type(recovery_rss_bytes) is not int or recovery_rss_bytes <= 0:
+        raise ValueError("Invalid P05A recovery RSS allowance")
+    return min(RSS_STOP, recovery_rss_bytes)
 
 
 class StorageQuotaBusy(RuntimeError):

@@ -10,12 +10,14 @@ from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
+from inequality_mechanisms.audits.p05a_monitored_admission import TIMING_ID
 from inequality_mechanisms.audits.planar_p05a import (
     P05A_CONFIG_SCHEMA,
     P05A_SOFTWARE_QUALIFICATION_ID,
     P05A_SOFTWARE_QUALIFICATION_SCOPE,
     P05A_SOFTWARE_QUALIFICATION_SHAPE,
     P05A_SOFTWARE_QUALIFICATION_SHARDS,
+    inspect_p05a_run,
 )
 from inequality_mechanisms.audits.planar_paths import PLANAR_MISSION_BRANCH
 from inequality_mechanisms.audits.v4_production_guard import (
@@ -39,6 +41,8 @@ from inequality_mechanisms.experiments.v4.span_controlled_atlas_config import (
     FROZEN_V3_6D_REGISTRY_REL,
 )
 
+_RESERVED = "5a47d3cae4cf50dd4d6a2148e0a1758c5d4dd585"
+
 
 def _git(cwd: Path, *args: str, data: bytes | None = None) -> bytes:
     return subprocess.run(
@@ -52,6 +56,21 @@ def _write_json(path: Path, value: dict[str, Any]) -> None:
     )
 
 
+def reserved_test_repo(source: Path, scratch: Path, run_id: str) -> Path:
+    """Keep refusal checks on a reserved registry even after timing opens."""
+    run = inspect_p05a_run(source, run_id)
+    if run.status == "reserved":
+        return source
+    if run_id != TIMING_ID:
+        raise AssertionError("Only timing may leave the reserved state")
+    repo = scratch / "reserved"
+    manifest = repo / P05A_MISSION_REL
+    manifest.parent.mkdir(parents=True)
+    manifest.write_bytes(_git(source, "show", f"{_RESERVED}:{P05A_MISSION_REL}"))
+    assert inspect_p05a_run(repo, run_id).status == "reserved"
+    return repo
+
+
 def _clone_database(source: Path, destination: Path) -> None:
     commit = _git(source, "rev-parse", "HEAD").decode().strip()
     _git(source, "clone", "--shared", "--no-checkout", str(source), str(destination))
@@ -59,13 +78,43 @@ def _clone_database(source: Path, destination: Path) -> None:
     _git(destination, "update-ref", branch, commit)
     _git(destination, "symbolic-ref", "HEAD", branch)
     _git(destination, "read-tree", commit)
+    # Reconstruct the pre-admission registry in this empty clone's index.
+    # Never check out a paid run, its admission records or authority here.
+    if inspect_p05a_run(source, TIMING_ID).status == "admitted":
+        paths = _git(
+            destination,
+            "ls-files",
+            "-z",
+            "--",
+            str(P05A_MISSION_REL),
+            str(P05A_MISSION_REL.parent / "resource_plan.json"),
+            str(P05A_MISSION_REL.parent / "admissions"),
+            str(P05A_PROTOCOL_REL.parent / f"{TIMING_ID}.json"),
+            str(P05A_RESULT_PARENT),
+        )
+        _git(
+            destination,
+            "restore",
+            f"--source={_RESERVED}",
+            "--staged",
+            "--pathspec-from-file=-",
+            "--pathspec-file-nul",
+            data=paths,
+        )
     # Reflinks avoid inflating the inherited, immutable result tree in scratch.
     # Git still authenticates its bytes at the common preflight.
+    inherited = ("results/v3_review", "results/v4_review")
     if sys.platform == "darwin" and not _git(
-        source, "status", "--porcelain", "--", "results"
+        source, "status", "--porcelain", "--", *inherited
     ):
+        (destination / "results").mkdir()
         copied = subprocess.run(
-            ["/bin/cp", "-cRp", str(source / "results"), str(destination / "results")],
+            [
+                "/bin/cp",
+                "-cRp",
+                *(str(source / path) for path in inherited),
+                str(destination / "results"),
+            ],
             capture_output=True,
             check=False,
         )
@@ -75,13 +124,16 @@ def _clone_database(source: Path, destination: Path) -> None:
                 b"\0".join(
                     name
                     for name in files.split(b"\0")
-                    if name and not name.startswith(b"results/")
+                    if name
+                    and not name.startswith(
+                        (b"results/v3_review/", b"results/v4_review/")
+                    )
                 )
                 + b"\0"
             )
             _git(destination, "checkout-index", "--stdin", "-z", data=checkout)
             return
-        if (destination / "results").exists():
+        if any((destination / "results").iterdir()):
             raise RuntimeError(copied.stderr.decode(errors="replace"))
     _git(destination, "checkout-index", "--all")
 

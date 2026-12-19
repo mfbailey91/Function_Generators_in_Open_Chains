@@ -330,3 +330,18 @@ The bounded host watchdog missed a 1.184 ms descendant using 6,701,056 bytes of 
 All 17 unchanged timing cases, 25 earlier cases, 86 focused tests, eight lifecycle and reservation controls, 37 memory checks, strict typing, lint and historical parity passed. The full suite collected 2,983 distinct cases. The direct run had 2,979 passes, four failures and zero skips. Three legacy worker failures reproduced an isolated `threadpoolctl` import error and passed in the qualified environment at the same source. The inherited missing `launch.json` case passed using six hash-verified archival inputs in isolation. All 2,983 cases reconcile. [Exact gate receipts](timing_diagnostic/verification/gates.json)
 
 The fine timing admission is held before launch, with no registered clock adoption or scientific allowances and no independently reviewed upper bounds for the whole process tree or watchdog growth. The destination remains absent, counts stay at 0/30 timing and 0/60 total diagnostic rows, and owner review remains pending. [Final review packet](timing_diagnostic/REVIEW.md)
+
+## 2026-12-18 — Bounded timing execution
+
+After review of 5a47d3ca the owner requested launch. The first eligible
+step is the local 65/32/512 timing diagnostic. The monitored exception
+applies to this ID alone. Generation, replay and numerical readback each
+have a single start. The total limits are 64,800 CPU seconds, 86,400
+elapsed seconds, and an observed stop above 1,792 MiB. An observed peak
+cannot bound allocations between samples. Other campaigns retain their
+scientific and resource gates.
+
+The source candidate implements common reader RSS checks, staging before
+debit, authenticated pre-start identity, live host verification and
+process-tree supervision. Strict static qualification remains available.
+Source preparation creates no admission, output root or scientific credit.

@@ -6,6 +6,7 @@ import math
 import time
 from collections import OrderedDict, deque
 from collections.abc import Callable, Sized
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -28,6 +29,9 @@ from inequality_mechanisms.search.timed_paths import (
 
 MoveCosts = Callable[[IndexArray, int], tuple[FloatArray, Mask]]
 Notify = Callable[[dict[str, Any]], None]
+
+# Optional, process-local observations. Never part of a proof or result frame.
+timing_progress: ContextVar[Notify | None] = ContextVar("timing_progress", default=None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,7 +279,16 @@ class _Search:
         wait_cost = _effective(waits, wait_unclear, optimistic)
         finite_wait = np.isfinite(wait_cost)
         self.states = 0
+        observe = timing_progress.get()
         for tick in range(h):
+            if observe is not None:
+                observe(
+                    dict(
+                        stage=self.costs.work.phase,
+                        tick=tick,
+                        **self.costs.work.counters(),
+                    )
+                )
             current = labels[tick]
             available = np.isfinite(current)
             self.states += int(np.count_nonzero(available))
@@ -328,7 +341,14 @@ class _Search:
         tick, node = self.horizon, target
         offsets, by_target = incoming
         steps = []
+        observe = timing_progress.get()
         while tick:
+            if observe is not None:
+                observe(
+                    dict(
+                        stage="reconstruction", tick=tick, **self.costs.work.counters()
+                    )
+                )
             objective = labels[tick, node]
             predecessor: tuple[int, int, int, float] | None = None
             self.costs.work.traceback_waits_compared += 1

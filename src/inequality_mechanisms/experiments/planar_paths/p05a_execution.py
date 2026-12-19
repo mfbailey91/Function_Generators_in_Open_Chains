@@ -19,6 +19,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, BinaryIO, Literal, cast
 
+from inequality_mechanisms.audits.p05a_monitored_admission import is_monitored
 from inequality_mechanisms.audits.p05a_qualification import digest
 from inequality_mechanisms.audits.planar_p05a import (
     _campaign_inputs,
@@ -35,6 +36,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_diagnostic import (
 from inequality_mechanisms.experiments.planar_paths.p05a_meter import (
     AttemptMeter,
     DurableSupervisor,
+    effective_rss_stop,
     numerical_worker_environment,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
@@ -117,6 +119,17 @@ def _control_pipe() -> Iterator[tuple[BinaryIO, BinaryIO]]:
     with os.fdopen(receiver, "rb", buffering=0) as reader:
         with os.fdopen(sender, "wb", buffering=0) as writer:
             yield reader, writer
+
+
+def _monitor_ticket(
+    config: Mapping[str, Any], authority: DurableSupervisor
+) -> dict[str, str]:
+    if not is_monitored(config):
+        return {}
+    return {
+        "resource_mode": config["resource_mode"],
+        "progress_path": str(authority.path.parent / "worker_progress.json"),
+    }
 
 
 def _ticket(
@@ -234,6 +247,7 @@ def _metered_phase(
         capture_bytes=capture,
         verifier_revision=writer.identity.source_revision,
         attempt=asdict(request),
+        **_monitor_ticket(config, authority),
     )
     failure: Exception | None = None
     science: str | None = None
@@ -330,6 +344,10 @@ def execute_diagnostic_phase(
     lifecycle = LifecycleMeter()
     repo = repo.resolve(strict=True)
     run, config = load_p05a_diagnostic_admission(repo, run_id)
+    if is_monitored(config):
+        from .p05a_bounded_timing import require_active_supervisor
+
+        require_active_supervisor(authority, phase)
     if authority.path.is_relative_to(repo):
         raise ProductionResumeError(
             "P05A authority must be outside the admitted checkout"
@@ -392,7 +410,6 @@ def execute_diagnostic_phase(
             paid = _paid_replay(writer.identity, request, meter, predecessor, science)
             writer.seal("completed", _SEAL_REASON)
             return replace(paid, observed_lifecycle=lifecycle.summary(()))
-        authority.remember_diagnostic_identity(writer.supervisor_key, writer.identity)
         retry = bool(writer.phase_attempts(phase))
         allowance = {
             "generation": "generation_cpu_seconds",
@@ -594,12 +611,17 @@ def _sealed_input(
 class _ReadbackLimit(TimeoutError):
     """A monitored readback stopped at a registered resource limit."""
 
+    def __init__(self, message: str, peak: int = 0) -> None:
+        super().__init__(message)
+        self.sampled_rss = peak
+
 
 def _watch_readback(
     repo: Path, control: BinaryIO, output: BinaryIO, deadline: float, rss_limit: int
 ) -> tuple[int, int]:
     """Supervise the dedicated reader and join it even on an interrupted caller."""
     rss = _rss_monitor()
+    rss_limit = effective_rss_stop(rss_limit)
     peak = 0
     with subprocess.Popen(
         worker_command(repo),
@@ -613,14 +635,14 @@ def _watch_readback(
         try:
             while child.poll() is None:
                 if time.monotonic() >= deadline:
-                    raise _ReadbackLimit("P05A readback wall allowance exhausted")
+                    raise _ReadbackLimit("P05A readback wall allowance exhausted", peak)
                 try:
                     peak = max(peak, rss(os.getpid()) + rss(child.pid))
                 except ProcessLookupError:
                     continue
                 if peak > rss_limit:
                     raise _ReadbackLimit(
-                        "P05A readback observed RSS exceeded its allowance"
+                        "P05A readback observed RSS exceeded its allowance", peak
                     )
                 time.sleep(0.01)
         except BaseException:
@@ -640,15 +662,22 @@ def _watch_readback(
         return child.pid, peak
 
 
-def _readback_process(
-    repo: Path,
+@dataclass(frozen=True, slots=True)
+class _ReaderFrame:
+    ticket: bytes
+    body: bytes
+    capture: int
+    digests: dict[str, str]
+
+
+def _prepare_readback(
     run_id: str,
     config: Mapping[str, Any],
     package: SealedPackage,
     authority: DurableSupervisor,
-    deadline: float,
     verifier_revision: str,
-) -> tuple[str, dict[str, Any]]:
+) -> _ReaderFrame:
+    """Size the canonical, escaped two-phase frame before the one-use debit."""
     inputs, digests = _sealed_input(package, authority, config)
     if len(set(digests.values())) != 1:
         raise ProductionResumeError("P05A sealed generation and replay disagree")
@@ -664,22 +693,43 @@ def _readback_process(
     capture = min(
         MAX_FRAME_BYTES, staging - len(body) - MAX_CONTROL_BYTES - HEADER.size
     )
-    if capture <= HEADER.size:
+    if capture <= HEADER.size or (is_monitored(config) and capture != MAX_FRAME_BYTES):
         raise ProductionResumeError("P05A sealed verification lacks staging allowance")
+    worker_cpu = config["sealed_verification"]["cpu_seconds"]
+    if is_monitored(config):
+        worker_cpu = min(worker_cpu, config["limits"]["worker_cpu_seconds"])
     ticket = _ticket(
         "readback",
         run_id,
         package.identity,
-        cpu_seconds=config["sealed_verification"]["cpu_seconds"],
+        cpu_seconds=worker_cpu,
         capture_bytes=capture,
         input_bytes=len(body),
         verifier_revision=verifier_revision,
+        **_monitor_ticket(config, authority),
     )
+    return _ReaderFrame(ticket, body, capture, digests)
+
+
+def _readback_process(
+    repo: Path,
+    run_id: str,
+    config: Mapping[str, Any],
+    package: SealedPackage,
+    authority: DurableSupervisor,
+    deadline: float,
+    verifier_revision: str,
+    prepared: _ReaderFrame | None = None,
+) -> tuple[str, dict[str, Any]]:
+    frame = prepared or _prepare_readback(
+        run_id, config, package, authority, verifier_revision
+    )
+    body, digests, capture = frame.body, frame.digests, frame.capture
     with (
         tempfile.TemporaryFile(dir=authority.path.parent) as control,
         tempfile.TemporaryFile(dir=authority.path.parent) as output,
     ):
-        control.write(ticket)
+        control.write(frame.ticket)
         control.write(HEADER.pack(len(body)))
         control.write(body)
         control.seek(0)
@@ -689,7 +739,7 @@ def _readback_process(
                 "P05A sealed verification wall allowance exhausted during preparation"
             )
         worker_pid, sampled_rss = _watch_readback(
-            repo, control, output, deadline, limits["rss_bytes"]
+            repo, control, output, deadline, config["recovery_limits"]["rss_bytes"]
         )
         report = _frame_available(output, capture)
         if (
@@ -729,6 +779,10 @@ def readback_diagnostic_seal(
     if authority.path.is_relative_to(repo):
         raise ProductionResumeError("P05A verification authority must be external")
     run, config = load_p05a_diagnostic_admission(repo, run_id, read_only=True)
+    if is_monitored(config):
+        from .p05a_bounded_timing import require_active_supervisor
+
+        require_active_supervisor(authority, "verify")
     if _campaign_inputs(run).campaign_id != expected_identity.campaign_id:
         raise ProductionResumeError("P05A readback campaign identity differs")
     assert run.config and run.bank and run.task
@@ -746,24 +800,7 @@ def readback_diagnostic_seal(
     with eligible_p05a_readback(
         repo, run_id, expected_identity=expected_identity, supervisor=authority
     ) as (custody, finalization):
-        cpu = time.process_time() + _cpu(resource.getrusage(resource.RUSAGE_CHILDREN))
-        if (
-            time.monotonic() - start >= limits["wall_seconds"]
-            or cpu - cpu_start >= limits["cpu_seconds"]
-        ):
-            raise _ReadbackLimit(
-                "P05A sealed verification allowance exhausted before reservation"
-            )
-        authority.reserve_readback(
-            key, limits, custody=custody, finalization=finalization
-        )
-    manifest_digest = json.loads(finalization.record)["manifest_sha256"]
-    data: dict[str, Any] = {
-        "status": "failed",
-        "manifest_sha256": manifest_digest,
-        "verifier_revision": verifier_revision,
-    }
-    try:
+        manifest_digest = json.loads(finalization.record)["manifest_sha256"]
         package = verify_sealed_p05a(
             repo,
             run_id,
@@ -779,6 +816,32 @@ def readback_diagnostic_seal(
             raise ProductionResumeError(
                 "P05A finalized manifest differs from the readback reservation"
             )
+        prepared = (
+            _prepare_readback(run_id, config, package, authority, verifier_revision)
+            if run.expected_shards or "timing_work" in config
+            else None
+        )
+        children = resource.getrusage(resource.RUSAGE_CHILDREN)
+        rss = _rss_peak(resource.getrusage(resource.RUSAGE_SELF)) + _rss_peak(children)
+        if rss > effective_rss_stop(config["recovery_limits"]["rss_bytes"]):
+            raise _ReadbackLimit("P05A readback RSS exhausted before reservation", rss)
+        cpu = time.process_time() + _cpu(resource.getrusage(resource.RUSAGE_CHILDREN))
+        if (
+            time.monotonic() - start >= limits["wall_seconds"]
+            or cpu - cpu_start >= limits["cpu_seconds"]
+        ):
+            raise _ReadbackLimit(
+                "P05A sealed verification allowance exhausted before reservation"
+            )
+        authority.reserve_readback(
+            key, limits, custody=custody, finalization=finalization
+        )
+    data: dict[str, Any] = {
+        "status": "failed",
+        "manifest_sha256": manifest_digest,
+        "verifier_revision": verifier_revision,
+    }
+    try:
         science, metrics = _readback_process(
             repo,
             run_id,
@@ -787,10 +850,13 @@ def readback_diagnostic_seal(
             authority,
             start + limits["wall_seconds"],
             verifier_revision,
+            prepared,
         )
         worker_source_revision(repo, verifier_revision)
         data.update(metrics, science_sha256=science, status="completed")
-    except (TimeoutError, subprocess.TimeoutExpired):
+    except (TimeoutError, subprocess.TimeoutExpired) as exc:
+        if isinstance(exc, _ReadbackLimit):
+            data["sampled_parent_and_worker_rss_bytes"] = exc.sampled_rss
         data["status"] = "censored"
         raise
     finally:
@@ -801,7 +867,8 @@ def readback_diagnostic_seal(
         if (
             elapsed > limits["wall_seconds"]
             or cpu > limits["cpu_seconds"]
-            or rss > config["recovery_limits"]["rss_bytes"]
+            or max(rss, data.get("sampled_parent_and_worker_rss_bytes", 0))
+            > effective_rss_stop(config["recovery_limits"]["rss_bytes"])
         ):
             data["status"] = "censored"
         data.update(

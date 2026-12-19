@@ -20,7 +20,15 @@ from copy import deepcopy
 from dataclasses import asdict, dataclass
 from functools import wraps
 from pathlib import Path
-from typing import Any, Concatenate, Literal, ParamSpec, TypeVar
+from typing import (
+    Any,
+    Concatenate,
+    Literal,
+    ParamSpec,
+    Protocol,
+    TypeVar,
+    runtime_checkable,
+)
 
 from inequality_mechanisms.audits.planar_p05a import (
     inspect_p05a_run,
@@ -51,6 +59,7 @@ from inequality_mechanisms.audits.v4_production_guard import (
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_storage import (
     StorageQuotaBusy,
+    effective_rss_stop,
     observe_writer_storage,
     writer_storage_operation,
 )
@@ -171,6 +180,19 @@ class RetainedVerification:
 
 
 ReadMeter = Callable[[SettlementRequest], MeterReceipt | None]
+
+
+@runtime_checkable
+class _IdentitySupervisor(RunSupervisor, Protocol):
+    """External stores that can recover an identity without the local ledger."""
+
+    def remember_diagnostic_identity(
+        self, key: SupervisorKey, identity: ProductionIdentity
+    ) -> None: ...
+
+    def diagnostic_identity(
+        self, campaign_id: str
+    ) -> tuple[SupervisorKey, ProductionIdentity] | None: ...
 
 
 def _bytes(payload: object) -> bytes:
@@ -589,6 +611,10 @@ def _verified_charge(
         )
         and 0 < receipt.cpu_microseconds
         and 0 < receipt.rss_bytes
+        and (
+            receipt.status == "censored"
+            or receipt.rss_bytes <= effective_rss_stop(limits.rss_bytes)
+        )
         and receipt.combined_bytes
         >= max(receipt.retained_bytes, receipt.temporary_bytes),
         "P05A meter receipt is inconsistent with the exact attempt or resource caps",
@@ -1416,7 +1442,9 @@ class RecoveryWriter:
                     <= self._limits.cpu_microseconds,
                     "P05A shared retry would consume another mandatory reservation",
                 )
-            self._reserve_storage_tail(request)
+        # Every start consumes a slot, including the first generation and replay.
+        # Fund its journal, checkpoint, interrupted settlement and seal first.
+        self._reserve_storage_tail(request)
         record = asdict(request)
         _append_supervisor(
             self._supervisor,
@@ -2305,7 +2333,7 @@ def open_p05a_writer(
         repo, registry, registered_root=admission.registered_root, destination=None
     )
     _assert_no_symlink_components(repo, root, label="P05A writer root")
-    if expected_identity is None:
+    if expected_identity is None or not os.path.lexists(root):
         plan = preflight_p05a_fresh(repo, run_id)
         _require(plan.destination == root, "P05A preflight root differs")
         payload = _new_payload(
@@ -2319,6 +2347,20 @@ def open_p05a_writer(
         supervisor_key = _supervisor_key(payload)
         run_binding = supervisor_key.contract_sha256
         _check_supervisor(supervisor, supervisor_key, payload)
+        if expected_identity is not None:
+            # The previous process may have saved the identity and died before
+            # mkdir. Only the exact authenticated, unspent admission can proceed.
+            _require(
+                plan.identity == expected_identity
+                and isinstance(supervisor, _IdentitySupervisor)
+                and supervisor.diagnostic_identity(plan.identity.campaign_id)
+                == (supervisor_key, plan.identity),
+                "P05A missing destination has no matching pre-start identity",
+            )
+        if isinstance(supervisor, _IdentitySupervisor):
+            # The authority lock serializes the first save. A failed identity
+            # reservation must leave the fresh destination absent.
+            supervisor.remember_diagnostic_identity(supervisor_key, plan.identity)
         _ensure_dirs(repo, root.parent)
         root.mkdir(mode=0o700)
         _sync_dir(root.parent)
@@ -2374,6 +2416,12 @@ def open_p05a_writer(
     )
     supervisor_key = _supervisor_key(genesis)
     run_binding = supervisor_key.contract_sha256
+    if isinstance(supervisor, _IdentitySupervisor):
+        _require(
+            supervisor.diagnostic_identity(expected_identity.campaign_id)
+            == (supervisor_key, expected_identity),
+            "P05A resume requires the original authenticated pre-start identity",
+        )
     with _locked(root) as fd:
         if (root / _MANIFEST).exists() or (root / _MANIFEST).is_symlink():
             raise ProductionResumeError("a finalized P05A package may never be resumed")

@@ -26,6 +26,7 @@ from inequality_mechanisms.metrics.quasistatic_losses import (
 from inequality_mechanisms.search.timed_paths_streaming import (
     HopBounds,
     directed_hop_bounds,
+    timing_progress,
 )
 
 _Index = NDArray[np.int64]
@@ -373,7 +374,17 @@ def _arrival_optimum(
     s, t = edges.T
     edge_block_size = min(64, work.limits.block_cells)
     max_remaining = horizon - bounds.to_goal
+    observe = timing_progress.get()
     for arrival in range(1, horizon + 1):
+        if observe is not None:
+            observe(
+                {
+                    "stage": "proof_optimistic" if optimistic else "proof_certified",
+                    "tick": arrival,
+                    "evaluated_cells": work.evaluated_cells,
+                    "attempted_relaxations": work.attempted_relaxations,
+                }
+            )
         live = labels[arrival]
         previous = labels[arrival - 1, holds]
         use_hold = (
@@ -603,6 +614,18 @@ class TimingVerifier:
         model: LossModel,
     ) -> TimingProof:
         started = time.process_time()
+        observe = timing_progress.get()
+        if observe is not None:
+            observe(
+                {
+                    "stage": "proof_setup",
+                    "arm_id": key.arm_id,
+                    "domain": key.domain_id,
+                    "policy": "with_waits"
+                    if key.objective == "timed_loss"
+                    else "no_waits",
+                }
+            )
         work, stopped = self._start_topology(graph, started)
         if stopped is not None:
             return stopped

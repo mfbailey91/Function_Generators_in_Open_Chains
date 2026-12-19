@@ -11,9 +11,9 @@ deployment boundary which the isolated local rehearsal does not establish.
 The attempt interval covers launch, child interpreter startup, parent work,
 publication and child shutdown. An enclosing run accountant must also cover
 the launcher's startup, operations between attempts, finalization and cleanup.
-The watchdog samples the single child and supervisor. A separately established
-whole-tree memory bound and enforcement of the one-worker policy are required
-before deployment. There is deliberately no production binding here.
+The watchdog samples the single child and supervisor. The monitored timing
+diagnostic also requires an independent tree observer. Neither polling path
+certifies a hard bound on allocations between samples.
 """
 
 from __future__ import annotations
@@ -29,7 +29,6 @@ import resource
 import signal
 import stat
 import subprocess
-import tempfile
 import threading
 import time
 from collections.abc import Iterator, Mapping, Sequence
@@ -53,10 +52,16 @@ from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
     _supervisor_key,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_storage import (
+    RSS_STOP as _RSS_STOP,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_storage import (
     AttemptStorage,
     Inode,
     StorageQuotaBusy,
     register_attempt_storage,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_storage import (
+    effective_rss_stop as effective_rss_stop,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_supervisor import (
     SupervisorEvent,
@@ -71,7 +76,12 @@ from inequality_mechanisms.experiments.v4.population_phase_b_limits import (
 )
 
 _MAX_SIZE = 32 * 1024**2
-_RSS_STOP = 1792 * 1024**2
+# One authenticated snapshot, its atomic replacement, and the append-only head.
+_MAX_LIVE_SIZE = 80 * 1024**2
+_MAX_HEAD_SIZE = _MAX_LIVE_SIZE - 2 * _MAX_SIZE
+# Explicitly fund a bounded stop even if the untrusted worker's events do not fit.
+_METER_TAIL = 64 * 1024
+_CUSTODY_TAIL = 16 * 1024
 _VERSION = "planar.paths.p05a.authority.v1"
 _State = dict[str, Any]
 _Status = Literal["completed", "interrupted", "failed", "censored"]
@@ -125,6 +135,7 @@ def readback_measurement_valid(
         and 0 < wall <= limits["wall_seconds"]
         and type(sampled) is int
         and sampled >= 0
+        and max(rss, sampled) <= effective_rss_stop(limits.get("rss_bytes", _RSS_STOP))
         and isinstance(science, str)
         and re.fullmatch(r"[0-9a-f]{64}", science) is not None
         and all(
@@ -142,6 +153,42 @@ def _check_file(fd: int) -> None:
         and info.st_uid == os.geteuid()
         and not info.st_mode & 0o077
     )
+
+
+def _authority_tail(state: _State) -> tuple[int, int]:
+    """Reserve bytes and head appends through each outstanding settlement."""
+    space = appends = 0
+    if state.get("bounded_timing_v1", {}).get("state") == "running":
+        # The outer coordinator writes one final status, bounded to 64 KiB.
+        space += 64 * 1024
+        appends += 1
+    for slot in state["slots"].values():
+        active = slot["active"]
+        if active is not None:
+            # Worker start, publication of two shards, meter and settlement.
+            attempt = state["attempts"][active]
+            if attempt["result"] is None:
+                published = sum(
+                    event["kind"] in {"publication", "revalidate"}
+                    and event["record"]["attempt_id"]
+                    == attempt["request"]["attempt_id"]
+                    for event in slot["history"]
+                )
+                space += _METER_TAIL
+                appends += int(not attempt["started"]) + max(0, 2 - published) + 1
+            space += _CUSTODY_TAIL
+            appends += 1
+        previous = slot["history"][-1]["kind"] if slot["history"] else None
+        if previous not in (None, "finalize"):
+            # Three bounded terminal custody events remain after settlement.
+            count = {"seal": 2, "link": 1}.get(previous, 3)
+            space += count * 1024
+            appends += count
+    for read in state.get("sealed_reads", {}).values():
+        if read["receipt"] is None:
+            space += _CUSTODY_TAIL
+            appends += 1
+    return space, appends
 
 
 def _entries(slot: _State) -> SupervisorHistory:
@@ -314,8 +361,19 @@ class DurableSupervisor:
 
     def _save(self, fd: int, state: _State) -> None:
         raw = _bytes(state)
-        _check(len(raw) <= _MAX_SIZE)
-        tmp_fd, stage = tempfile.mkstemp(dir=self.path.parent)
+        reserve, appends = _authority_tail(state)
+        head = os.fstat(fd).st_size
+        _check(len(raw) + reserve <= _MAX_SIZE)
+        _check(head + 32 * (1 + appends) <= _MAX_HEAD_SIZE)
+        # Account for both snapshots concurrently. Check space before replacing
+        # a reservation, including the next settlement and atomic overlap.
+        current = self.path.lstat().st_size
+        disk = os.statvfs(self.path.parent)
+        _check(disk.f_bavail * disk.f_frsize >= _MAX_LIVE_SIZE - current - head)
+        stage = self.path.with_name(self.path.name + ".next")
+        tmp_fd = os.open(
+            stage, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600
+        )
         try:
             with os.fdopen(tmp_fd, "wb") as stream:
                 stream.write(raw)
@@ -332,7 +390,7 @@ class DurableSupervisor:
             finally:
                 os.close(directory)
         finally:
-            Path(stage).unlink(missing_ok=True)
+            stage.unlink(missing_ok=True)
 
     @contextmanager
     def _transaction(self, *, write: bool = False) -> Iterator[_State]:
@@ -345,7 +403,7 @@ class DurableSupervisor:
                 fcntl.flock(fd, fcntl.LOCK_EX if write else fcntl.LOCK_SH)
                 _check_file(fd)
                 length = os.lseek(fd, 0, os.SEEK_END)
-                _check(length >= 32 and length % 32 == 0)
+                _check(32 <= length <= _MAX_HEAD_SIZE and length % 32 == 0)
                 tag = os.pread(fd, 32, length - 32)
                 source = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
                 with os.fdopen(source, "rb") as stream:
@@ -400,7 +458,14 @@ class DurableSupervisor:
         """Preserve the first admitted identity independently of archive and stdout."""
         row = {"key": asdict(key), "identity": asdict(identity)}
         with self._transaction(write=True) as state:
-            _slot(state, key)
+            if _slot(state, key) is None:
+                # Reserve the source-bound admission before creating any files.
+                # An empty slot records no resource debit or permission to start.
+                state["slots"][key.admission_sha256] = {
+                    "contract": key.contract_sha256,
+                    "history": [],
+                    "active": None,
+                }
             previous = state.setdefault("diagnostics", {}).setdefault(
                 identity.campaign_id, row
             )
@@ -606,6 +671,8 @@ class AttemptMeter:
         self._status: _Status = "completed"
         self._done = self._running = False
         self._events: list[_State] = []
+        self._event_bytes = 0
+        self._event_digest = hashlib.sha256()
         self._children: list[_State] = []
         self._peak_rss = self._worker_rss = 0
         self._retained = self._temporary = self._combined = 0
@@ -636,7 +703,11 @@ class AttemptMeter:
         with self._claim():
             self._active()
             _check(isinstance(event, Mapping))
-            self._events.append(json.loads(_bytes(dict(event))))
+            encoded = _bytes(dict(event))
+            self._event_bytes += len(encoded)
+            self._event_digest.update(encoded)
+            if self._event_bytes <= _MAX_SIZE:
+                self._events.append(json.loads(encoded))
 
     def _assert_root(self) -> None:
         try:
@@ -671,7 +742,7 @@ class AttemptMeter:
     def _stop_reason(self) -> str | None:
         limits = self._limits
         rss = self._observed_rss() if self._worker_rss else self._peak_rss
-        if rss > min(_RSS_STOP, limits.rss_bytes):
+        if rss > effective_rss_stop(limits.rss_bytes):
             return "rss"
         if (
             self._retained > limits.retained_bytes
@@ -877,8 +948,8 @@ class AttemptMeter:
             custody = _custody(slot, request)
             self._sample()
             rss = self._observed_rss()
-            if self._stop_reason() is not None or rss > min(
-                _RSS_STOP, self._limits.rss_bytes
+            if self._stop_reason() is not None or rss > effective_rss_stop(
+                self._limits.rss_bytes
             ):
                 self._status = "censored"
             if interrupted and self._status == "completed":
@@ -893,9 +964,24 @@ class AttemptMeter:
             parent, children = self._cpu_parts()
             if parent + children > request.cpu_cap_microseconds:
                 self._status = "censored"
+            # Each canonical newline takes the place of a JSON array separator.
+            # Reject the entire frame on overflow. Preserve its size, digest and
+            # actual spending, without authenticating a partial science record.
+            rejected: dict[str, Any] = {}
+            if (
+                self._event_bytes + len(_bytes(state)) + _authority_tail(state)[0]
+                > _MAX_SIZE
+            ):
+                self._status = "censored"
+                rejected = {
+                    "stop": "authority_capacity",
+                    "rejected_event_bytes": self._event_bytes,
+                    "rejected_event_jsonl_sha256": self._event_digest.hexdigest(),
+                }
             measurements = {
+                **rejected,
                 "request": entry["request"],
-                "events": self._events,
+                "events": [] if rejected else self._events,
                 "children": self._children,
                 "parent_cpu_microseconds": parent,
                 "children_cpu_microseconds": children,

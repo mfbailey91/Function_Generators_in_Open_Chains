@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only verification of the software-only P05A candidate and its holds."""
+"""Read-only P05A software and registry checks. No numerical evidence credit."""
 
 from __future__ import annotations
 
@@ -10,14 +10,29 @@ from pathlib import Path
 from inequality_mechanisms.audits.p05a_calibration import (
     calibration_shards,
 )
+from inequality_mechanisms.audits.p05a_monitored_admission import (
+    MEMORY,
+    MODE,
+    TIMING_ID,
+    monitored_registry,
+)
 from inequality_mechanisms.audits.planar_p05a import (
+    _verify_admitted_contract,
+    diagnostic_workload_digest,
     inspect_p05a_run,
     preflight_p05a_fresh,
 )
-from inequality_mechanisms.audits.planar_paths import RunAdmissionError
+from inequality_mechanisms.audits.planar_paths import (
+    RunAdmissionError,
+    _committed_file,
+    _input_lock,
+    _verified_input_file,
+)
 from inequality_mechanisms.audits.v4_production_guard import (
     P05A_MISSION_REL,
     P05A_RESULT_PARENT,
+    _assert_no_symlink_components,
+    _duplicate_safe_json,
     load_mission_registry,
     verify_mission_locks,
 )
@@ -38,17 +53,59 @@ from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
 from inequality_mechanisms.search.timed_paths_streaming import streaming_memory
 
 
+def _timing_root_present(repo: Path, monitored: bool) -> bool:
+    """Allow only the admitted timing directory, regardless of its progress."""
+    parent = repo / P05A_RESULT_PARENT
+    timing = parent / TIMING_ID
+    _assert_no_symlink_components(repo, timing, label="P05A timing destination")
+    if not parent.exists():
+        return False
+    if (
+        not monitored
+        or not parent.is_dir()
+        or any(
+            entry.name != TIMING_ID or not entry.is_dir() for entry in parent.iterdir()
+        )
+    ):
+        raise ValueError("P05A has an unexpected scientific output")
+    return timing.is_dir()
+
+
 def verify_candidate(repo: Path) -> dict[str, object]:
+    repo = repo.resolve(strict=True)
     protocol = load_p05a_protocol(repo)
     mission = load_mission_registry(repo, mission_path=P05A_MISSION_REL)
     locks = verify_mission_locks(repo, mission)
+    registry = _duplicate_safe_json(_committed_file(repo, P05A_MISSION_REL.as_posix()))
+    monitored = monitored_registry(registry)
+    if not monitored and registry.get("launch_authorization") != "software_only":
+        raise ValueError("P05A has an unexpected scientific authorization")
+    occupied = _timing_root_present(repo, monitored)
     statuses = {}
     for root in mission.result_roots:
         run = inspect_p05a_run(repo, Path(root).name)
+        statuses[run.run_id] = run.status
+        if monitored and run.run_id == TIMING_ID:
+            _, config, _ = _verify_admitted_contract(repo, run, read_only=True)
+            pin = _input_lock(config["memory_preflight"], label="monitored record")
+            if pin.path != MEMORY.as_posix():
+                raise ValueError("P05A monitored memory record has the wrong path")
+            memory = _duplicate_safe_json(_verified_input_file(repo, pin))
+            if (
+                memory.get("resource_mode") != MODE
+                or memory.get("static_v3_qualified") is not False
+                or memory.get("run_id") != TIMING_ID
+                or memory["design"]["source_revision"]
+                != config["timing_work"]["generation"]["source_revision"]
+                or memory["design"]["execution_sha256"]
+                != config["timing_work"]["generation"]["execution_sha256"]
+                or memory["design"]["workload_sha256"]
+                != diagnostic_workload_digest(config, run.expected_shards)
+            ):
+                raise ValueError("P05A monitored record differs from the admission")
+            continue
         if run.status != "reserved" or (repo / root).exists():
-            raise ValueError(
-                "P05A software-only candidate has an opened scientific scope"
-            )
+            raise ValueError("P05A has an unexpected open scientific scope")
         try:
             preflight_p05a_fresh(repo, run.run_id)
         except RunAdmissionError as exc:
@@ -56,9 +113,6 @@ def verify_candidate(repo: Path) -> dict[str, object]:
                 raise
         else:
             raise ValueError("P05A reserved root passed generation preflight")
-        statuses[run.run_id] = run.status
-    if (repo / P05A_RESULT_PARENT).exists():
-        raise ValueError("P05A software-only result parent has been created")
     calibration = build_resource_workload(protocol.config, scope="calibration")
     deterministic = build_resource_workload(
         protocol.config,
@@ -98,7 +152,10 @@ def verify_candidate(repo: Path) -> dict[str, object]:
         "expected_deterministic_attempts": sum(
             len(key.attempts) for key in deterministic
         ),
-        "verified_probe_rows": 0,
+        "check_scope": "software_and_registry_only",
+        "timing_root_present": occupied,
+        "timing_resource_mode": MODE if monitored else None,
+        "verified_probe_rows": None if occupied else 0,
         "verified_calibration_attempts": 0,
         "verified_deterministic_attempts": 0,
         "numerical_gate": inventory["status"],

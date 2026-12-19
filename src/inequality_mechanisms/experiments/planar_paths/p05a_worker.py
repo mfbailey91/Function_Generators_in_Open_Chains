@@ -12,10 +12,14 @@ import stat
 import struct
 import subprocess
 import sys
-from collections.abc import Mapping
+import threading
+import time
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from inequality_mechanisms.audits.p05a_monitored_admission import MODE, TIMING_ID
 from inequality_mechanisms.audits.planar_p05a import inspect_p05a_run
 from inequality_mechanisms.audits.v4_production_guard import (
     ProductionSourceError,
@@ -29,6 +33,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_diagnostic import (
     verify_admitted_diagnostic,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_recovery import _bytes
+from inequality_mechanisms.search.timed_paths_streaming import timing_progress
 
 PHASES = ("generation", "independent_replay")
 FAMILIES = ("primary", "timed")
@@ -164,7 +169,9 @@ def _registered_scope(repo: Path, ticket: Mapping[str, Any]) -> AdmittedDiagnost
             or ledger["identity"]["config_digest"] != admission.config.sha256
         ):
             raise ValueError("P05A worker is outside the current locked reservation")
-    return load_admitted_diagnostic_scope(repo, ticket["run_id"], read_only=reads_seal)
+    return load_admitted_diagnostic_scope(
+        repo, ticket["run_id"], read_only=reads_seal, _worker_ticket=ticket
+    )
 
 
 def _emit_frame(report: Mapping[str, Any], limit: int) -> None:
@@ -174,6 +181,129 @@ def _emit_frame(report: Mapping[str, Any], limit: int) -> None:
     sys.stdout.buffer.write(HEADER.pack(len(body)))
     sys.stdout.buffer.write(body)
     sys.stdout.buffer.flush()
+
+
+class _WorkerEvents:
+    """Keep the final wire bounded, with independent, lossy progress snapshots."""
+
+    def __init__(self, scope: AdmittedDiagnosticScope, capture: int) -> None:
+        self._remaining = min(capture, MAX_FRAME_BYTES) - HEADER.size
+        self._monitored = scope.monitor_path is not None
+        self._proof_limits = scope.reader_proof_limits if scope.read_only else None
+        self._cells = self._relaxations = 0
+        self._last = 0.0
+        self._state: dict[str, Any] = {}
+        self.events: list[dict[str, Any]] = []
+
+    def observe(self, values: dict[str, Any]) -> None:
+        if not self._monitored:
+            return
+        from .p05a_bounded_timing import progress
+
+        stage = values.get("stage") or values.get("phase") or values.get("event")
+        changed = stage != self._state.get("stage")
+        if changed:
+            self._state.pop("tick", None)
+        if values.get("arm_id") and (
+            values["arm_id"] != self._state.get("arm_id")
+            or values.get("domain") != self._state.get("domain")
+            or values.get("policy") != self._state.get("policy")
+        ):
+            self._state.clear()
+            changed = True
+        self._state["stage"] = stage
+        for field in ("arm_id", "domain", "policy", "tick", "diagnostic_phase"):
+            if field in values:
+                self._state[field] = values[field]
+        details = values.get("details", values)
+        if not isinstance(details, Mapping):
+            details = values
+        for field, counter in (
+            ("evaluated_cells", "duration_cells_evaluated_cumulative"),
+            ("attempted_relaxations", "attempted_relaxations_cumulative"),
+        ):
+            if counter in details or field in details:
+                self._state[field] = details.get(counter, details.get(field))
+        now = time.monotonic()
+        if changed or now - self._last >= 10:
+            progress(**self._state, worker_cpu_seconds=time.process_time())
+            self._last = now
+
+    def collect(self, event: dict[str, Any]) -> None:
+        self._remaining -= len(_bytes(event))
+        if self._remaining < 0:
+            raise ValueError("P05A event stream exceeds the worker frame")
+        if self._proof_limits and event.get("event") == "p05a_timing_proof":
+            self._cells += event["evaluated_cells"]
+            self._relaxations += event["attempted_relaxations"]
+            if (
+                self._cells > self._proof_limits["max_transition_cells"]
+                or self._relaxations > self._proof_limits["max_relaxations"]
+            ):
+                raise ValueError("P05A sealed reader exceeded its proof work")
+        self.observe(event)
+        self.events.append(event)
+
+
+def _report_failure(path: Path, exc: Exception) -> None:
+    """Preserve latest available counters when the final science frame is lost."""
+    from .p05a_bounded_timing import _read, _write
+
+    row: dict[str, Any] = {}
+    with suppress(OSError, ValueError):
+        saved = _read(path)
+        if saved.get("pid") == os.getpid():
+            row = saved
+    row.update(
+        pid=os.getpid(),
+        monotonic=time.monotonic(),
+        worker_cpu_seconds=time.process_time(),
+        error=type(exc).__name__,
+        reason=str(exc)[:512],
+    )
+    _write(path, row)
+
+
+@contextmanager
+def _supervised_lifetime(ticket: Mapping[str, Any]) -> Iterator[None]:
+    """Do not let a separately sessioned worker outlive its driver or observer."""
+    if ticket.get("resource_mode") != MODE:
+        yield
+        return
+    from .p05a_bounded_timing import _read, job_path, require_worker_monitor
+
+    path = Path(ticket["progress_path"])
+    if ticket["run_id"] != TIMING_ID or path != job_path() / "worker_progress.json":
+        raise ValueError("P05A monitored job destination differs")
+    require_worker_monitor(path)
+    status = _read(path.parent / "status.json")
+    role = "verify" if ticket["role"] == "readback" else ticket["attempt"]["phase"]
+    if status["role"] != role or status["source_revision"] != ticket["source_revision"]:
+        raise ValueError("P05A monitored worker dispatch differs")
+    done = threading.Event()
+
+    def check_parent() -> None:
+        while not done.wait(0.25):
+            try:
+                require_worker_monitor(path)
+            except Exception as exc:
+                try:
+                    _report_failure(path, exc)
+                finally:
+                    # The numerical thread can be inside a long native call.
+                    os._exit(75)
+
+    guard = threading.Thread(target=check_parent, daemon=True)
+    guard.start()
+    try:
+        yield
+    except Exception as exc:
+        with suppress(Exception):
+            _report_failure(path, exc)
+        raise
+    finally:
+        done.set()
+        guard.join()
 
 
 def main() -> int:
@@ -198,10 +328,19 @@ def main() -> int:
     budget, capture = ticket["worker_cpu_seconds"], ticket["capture_bytes"]
     _cap(resource.RLIMIT_CPU, budget)
     _cap(resource.RLIMIT_FSIZE, capture)
+    with _supervised_lifetime(ticket):
+        return _run(repo, ticket, control)
+
+
+def _run(repo: Path, ticket: Mapping[str, Any], control: BinaryIO) -> int:
+    role, capture = ticket["role"], ticket["capture_bytes"]
     executable = worker_source_revision(repo, ticket["verifier_revision"])
     if role == "phase" and executable != ticket["source_revision"]:
         raise ValueError("P05A worker source differs from its attempt")
     scope = _registered_scope(repo, ticket)
+    stream = _WorkerEvents(scope, capture)
+    if scope.monitor_path is not None:
+        timing_progress.set(stream.observe)
     report: dict[str, Any] = {
         "schema": WORKER_SCHEMA,
         "role": role,
@@ -211,16 +350,17 @@ def main() -> int:
     }
     if role == "phase":
         phase = ticket["attempt"]["phase"]
-        events: list[dict[str, Any]] = []
-        shards, science = run_admitted_diagnostic(scope, phase, emit=events.append)
+        stream.observe({"stage": "primary", "diagnostic_phase": phase})
+        shards, science = run_admitted_diagnostic(scope, phase, emit=stream.collect)
         report.update(
             phase=phase,
             attempt_sha256=ticket["attempt"]["binding_sha256"],
             contract_sha256=scope.contracts[phase].digest,
             science_sha256=science,
-            events=events,
+            events=stream.events,
             shards={key: data.decode("utf-8") for key, data in shards.items()},
         )
+        stream.observe({"stage": "publishing"})
         _emit_frame(report, capture)
         # Remain a real metered child through publication. EOF means the
         # supervisor stopped before the phase could finish.
@@ -228,21 +368,25 @@ def main() -> int:
             os.kill(os.getpid(), signal.SIGTERM)
         return 0
     supplied_size = HEADER.unpack(control.read(HEADER.size))[0]
-    if not 0 < supplied_size <= min(ticket["input_bytes"], MAX_FRAME_BYTES):
+    if not 0 < supplied_size == ticket["input_bytes"] <= MAX_FRAME_BYTES:
         raise ValueError("P05A independent readback input exceeds its allowance")
     supplied = read_frame(control.read(supplied_size))
+    if control.read(1) or set(supplied) != set(PHASES):
+        raise ValueError("P05A independent reader input has an invalid roster or tail")
     report["digests"] = {}
     report["proof_events"] = {}
     for phase in PHASES:
         item = supplied[phase]
-        proofs: list[dict[str, Any]] = []
+        stream.events = []
+        stream.observe({"stage": "seal_verification", "diagnostic_phase": phase})
         report["digests"][phase] = verify_admitted_diagnostic(
             scope,
             phase,
             {key: data.encode("utf-8") for key, data in item["shards"].items()},
             events=item["events"],
-            emit=proofs.append,
+            emit=stream.collect,
         )
-        report["proof_events"][phase] = proofs
+        report["proof_events"][phase] = stream.events
+    stream.observe({"stage": "reader_complete"})
     _emit_frame(report, capture)
     return 0

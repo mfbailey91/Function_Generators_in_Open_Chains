@@ -12,6 +12,11 @@ from inequality_mechanisms.audits.p05a_memory import (
     PROCESS_TREE_CEILING,
     verified_historical_dimensions,
 )
+from inequality_mechanisms.audits.p05a_monitored_admission import (
+    is_monitored,
+    monitored_registry,
+    verify_monitored_scope,
+)
 from inequality_mechanisms.audits.p05a_qualification import (
     DIAGNOSTIC_SHAPES,
     PHASES,
@@ -157,6 +162,7 @@ def inspect_p05a_run(repo_root: Path, run_id: str) -> PlanarRunAdmission:
         }
     ):
         raise RunAdmissionError("P05A mission identity or admission roster differs")
+    monitored_registry(payload)
     if software_only and any(
         not isinstance(admissions[name], Mapping)
         or set(admissions[name]) != {"status", "reason"}
@@ -230,7 +236,17 @@ def verify_p05a_admitted_inputs(
     *,
     read_only: bool = False,
 ) -> CampaignInputs:
-    """Reject cross-version identities before invoking an output operation."""
+    """Validate all admission inputs, including the live diagnostic deployment."""
+    identity, config, limits = _verify_admitted_contract(repo, run, read_only=read_only)
+    if run.run_id in _PILOTS:
+        _verify_memory_budget(repo, config, limits.peak_rss_bytes)
+    return identity
+
+
+def _verify_admitted_contract(
+    repo: Path, run: PlanarRunAdmission, *, read_only: bool = False
+) -> tuple[CampaignInputs, Mapping[str, Any], PhaseBBudget]:
+    """Inspect static contracts only. This cannot authorize an output operation."""
     identity = _campaign_inputs(run)
     assert run.config and run.bank and run.task
     _committed_file(repo, P05A_MISSION_REL.as_posix())
@@ -276,6 +292,7 @@ def verify_p05a_admitted_inputs(
         config.get(k) != v for k, v in expected.items()
     ):
         raise ProductionSourceError("P05A admitted config identity differs")
+    verify_monitored_scope(repo, _duplicate_safe_json(registry.mission_path), config)
     admission = config.get("allowance")
     diagnostic = run.run_id in {*_PILOTS, P05A_SOFTWARE_QUALIFICATION_ID}
     fields = (
@@ -354,7 +371,7 @@ def verify_p05a_admitted_inputs(
         _verify_diagnostic_capacity(config, admission, limits, recovery)
     if run.run_id == P05A_SOFTWARE_QUALIFICATION_ID:
         _verify_software_qualification(repo, run, config)
-        return identity
+        return identity, config, limits
     if config.get("scope") == P05A_SOFTWARE_QUALIFICATION_SCOPE:
         raise ProductionSourceError(
             "P05A software qualification cannot adopt a science run"
@@ -366,15 +383,13 @@ def verify_p05a_admitted_inputs(
         != _DIAGNOSTIC_TASK
     ):
         raise ProductionSourceError("P05A pilot shape differs from its declared work")
-    if run.run_id in _PILOTS:
-        if run.run_id == "p05a_probe_timing_v1":
-            _verify_timing_clock_adoption(repo, config)
-        _verify_memory_budget(repo, config, limits.peak_rss_bytes)
+    if run.run_id == "p05a_probe_timing_v1":
+        _verify_timing_clock_adoption(repo, config)
     if run.run_id not in _PILOTS and not read_only:
         raise RunAdmissionError(
             "P05A needs a verified campaign or derived-product admission adapter"
         )
-    return identity
+    return identity, config, limits
 
 
 def _verify_diagnostic_capacity(
@@ -414,6 +429,26 @@ def _verify_diagnostic_capacity(
         > recovery["combined_bytes"]
     ):
         raise RunAdmissionError("P05A recovery exceeds runtime storage or RSS limits")
+
+    # Both directions consume framing bytes. The monitored case must cover
+    # the largest permitted request and response even at full retention.
+    from inequality_mechanisms.experiments.planar_paths.p05a_worker import (
+        HEADER,
+        MAX_CONTROL_BYTES,
+        MAX_FRAME_BYTES,
+    )
+
+    staging = min(
+        recovery["temporary_bytes"],
+        recovery["combined_bytes"] - recovery["retained_bytes"],
+    )
+    minimum_staging = MAX_CONTROL_BYTES + 2 * (HEADER.size + 1)
+    if is_monitored(config):
+        minimum_staging = MAX_CONTROL_BYTES + HEADER.size + 2 * MAX_FRAME_BYTES
+    if staging < minimum_staging:
+        raise RunAdmissionError(
+            "P05A staging cannot fit reader control, input and captured output"
+        )
 
     wall = config.get("worker_wall_seconds")
     verification = config.get("sealed_verification")
@@ -574,9 +609,40 @@ def _work_contract(row: Mapping[str, Any]) -> TimingWorkContract:
     return contract
 
 
+def _execution_digest(
+    repo: Path, config: Mapping[str, Any], source: str, workload: str
+) -> str:
+    """Derive the exact live identity for preparation and for every recheck."""
+    if is_monitored(config):
+        from inequality_mechanisms.audits.p05a_memory_monitored import (
+            capture_monitored_environment,
+        )
+
+        environment = capture_monitored_environment(repo)
+    else:
+        environment = capture_population_environment(
+            archive_root=repo / P05A_RESULT_PARENT / config["run_id"]
+        )
+    identity = resource_execution_identity(
+        environment,
+        source_revision=source,
+        design_digest=workload,
+        workers=1,
+        cache_regime="p05a_phase_local_solver_and_verifier",
+    )
+    issues = execution_identity_issues(identity, workers=1, require_storage=True)
+    if issues or any(
+        pool["num_threads"] != 1 for pool in environment["numerical_runtime"]["pools"]
+    ):
+        raise ValueError(f"P05A processor, runtime or backend not qualified: {issues}")
+    return digest(identity)
+
+
 def _memory_design(
     repo: Path,
     config: Mapping[str, Any],
+    *,
+    proposed_shards: tuple[tuple[str, str], ...] | None = None,
 ) -> DiagnosticDesign:
     """Bind reviewed costs to source, machine, banks, work and exact graph."""
     run_id = config["run_id"]
@@ -609,23 +675,17 @@ def _memory_design(
             or contract.max_attempts > config["recovery_limits"]["max_attempts"]
         ):
             raise ValueError("P05A execution proof and diagnostic contract differ")
-    workload = diagnostic_workload_digest(config, run.expected_shards)
-    environment = capture_population_environment(
-        archive_root=repo / P05A_RESULT_PARENT / run_id
-    )
-    identity = resource_execution_identity(
-        environment,
-        source_revision=source,
-        design_digest=workload,
-        workers=1,
-        cache_regime="p05a_phase_local_solver_and_verifier",
-    )
-    issues = execution_identity_issues(identity, workers=1, require_storage=True)
-    if issues or any(
-        pool["num_threads"] != 1 for pool in environment["numerical_runtime"]["pools"]
-    ):
-        raise ValueError(f"P05A processor, runtime or backend not qualified: {issues}")
-    execution = digest(identity)
+    shards = run.expected_shards
+    if proposed_shards is not None:
+        if (
+            run.status != "reserved"
+            or not is_monitored(config)
+            or proposed_shards != _candidate_shards(P05A_DIAGNOSTIC_SHARDS)
+        ):
+            raise ValueError("P05A initial workload requires the exact reserved roster")
+        shards = proposed_shards
+    workload = diagnostic_workload_digest(config, shards)
+    execution = _execution_digest(repo, config, source, workload)
     if any(item.execution_sha256 != execution for item in contracts):
         raise ValueError("P05A execution fingerprint differs from approved work")
     return DiagnosticDesign(
@@ -679,6 +739,19 @@ def _verify_memory_budget(repo: Path, config: Mapping[str, Any], ceiling: int) -
     ):
         raise RunAdmissionError("P05A memory preflight requires the exact proof path")
     memory = _duplicate_safe_json(_verified_input_file(repo, pointer))
+    if is_monitored(config):
+        from inequality_mechanisms.audits.p05a_memory_monitored import (
+            verify_monitored_record,
+        )
+
+        if type(ceiling) is not int or ceiling != PROCESS_TREE_CEILING:
+            raise RunAdmissionError("P05A monitored ceiling differs")
+        try:
+            design = _memory_design(repo, config)
+            verify_monitored_record(design, config, repo, memory)
+        except (KeyError, TypeError, ValueError, OSError) as exc:
+            raise RunAdmissionError(f"P05A invalid monitored admission: {exc}") from exc
+        return
     if (
         type(ceiling) is not int
         or ceiling != PROCESS_TREE_CEILING

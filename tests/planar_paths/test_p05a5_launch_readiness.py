@@ -6,6 +6,8 @@ import pytest
 
 from inequality_mechanisms.audits import p05a_launch_readiness as readiness
 from inequality_mechanisms.audits.p05a_launch_readiness import launch_readiness
+from inequality_mechanisms.audits.p05a_monitored_admission import MODE, TIMING_ID
+from inequality_mechanisms.audits.planar_p05a import inspect_p05a_run
 from inequality_mechanisms.audits.v4_production_guard import (
     P05A_RESULT_PARENT,
     ProductionPathError,
@@ -13,22 +15,41 @@ from inequality_mechanisms.audits.v4_production_guard import (
 )
 
 REPO = Path(__file__).resolve().parents[2]
+SPATIAL = "p05a_probe_spatial_v1"
+RESERVED_BLOCKERS = {
+    "registered_admission",
+    "phase_allowances",
+    "clock_adoption",
+    "whole_process_bounds",
+}
 
 
-def test_reserved_timing_lists_independent_launch_blockers():
-    assert not (REPO / P05A_RESULT_PARENT).exists()
-    report = launch_readiness(REPO, "p05a_probe_timing_v1")
+def _outputs() -> tuple[bool, ...]:
+    parent = REPO / P05A_RESULT_PARENT
+    return parent.exists(), (parent / TIMING_ID).exists(), (parent / SPATIAL).exists()
+
+
+@pytest.mark.parametrize("run_id", [SPATIAL, TIMING_ID])
+def test_diagnostic_readiness_respects_the_registered_stage(run_id):
+    before = _outputs()
+    run = inspect_p05a_run(REPO, run_id)
+    report = launch_readiness(REPO, run_id)
+    assert _outputs() == before
     assert report["verified_predecessor_locks"] == 36
-    assert report["decision"] == "held"
-    assert report["registry_status"] == "reserved"
+    assert report["registry_status"] == run.status
     assert report["execution_adapter"] == "diagnostic"
-    assert set(item["key"] for item in report["blockers"]) >= {
-        "registered_admission",
-        "phase_allowances",
-        "clock_adoption",
-        "whole_process_bounds",
-    }
-    assert not (REPO / P05A_RESULT_PARENT).exists()
+    blockers = {item["key"] for item in report["blockers"]}
+    assert report["decision"] == ("held" if blockers else "ready")
+    if run.status == "reserved":
+        assert blockers >= RESERVED_BLOCKERS
+        assert not (REPO / run.registered_root).exists()
+    else:
+        assert run_id == TIMING_ID and run.status == "admitted"
+        assert report["resource_mode"] == MODE
+        assert report["static_v3_qualified"] is False
+        assert tuple(report["shape"]) == (65, 32, 512)
+        assert not blockers.intersection(RESERVED_BLOCKERS)
+        assert ("fresh_destination" in blockers) == before[1]
 
 
 def test_unknown_readiness_request_cannot_choose_an_output_path():
@@ -36,7 +57,8 @@ def test_unknown_readiness_request_cannot_choose_an_output_path():
         launch_readiness(REPO, "../planar_2r_v1")
 
 
-def test_failed_identity_checks_keep_other_blockers_visible(monkeypatch):
+@pytest.mark.parametrize("run_id", [SPATIAL, TIMING_ID])
+def test_failed_identity_checks_keep_other_blockers_visible(monkeypatch, run_id):
     def invalid_protocol(_repo):
         raise FileNotFoundError("missing protocol")
 
@@ -45,13 +67,15 @@ def test_failed_identity_checks_keep_other_blockers_visible(monkeypatch):
 
     monkeypatch.setattr(readiness, "load_p05a_protocol", invalid_protocol)
     monkeypatch.setattr(readiness, "verify_mission_locks", invalid_locks)
-    report = launch_readiness(REPO, "p05a_probe_timing_v1")
+    before = _outputs()
+    report = launch_readiness(REPO, run_id)
     assert report["decision"] == "held"
     assert report["verified_predecessor_locks"] == 0
-    assert {item["key"] for item in report["blockers"]} >= {
-        "frozen_protocol",
-        "predecessor_locks",
-        "registered_admission",
-        "whole_process_bounds",
-    }
-    assert not (REPO / P05A_RESULT_PARENT).exists()
+    blockers = {item["key"] for item in report["blockers"]}
+    assert blockers >= {"frozen_protocol", "predecessor_locks"}
+    if report["registry_status"] == "reserved":
+        assert blockers >= RESERVED_BLOCKERS
+    else:
+        assert run_id == TIMING_ID and report["resource_mode"] == MODE
+        assert not blockers.intersection(RESERVED_BLOCKERS)
+    assert _outputs() == before
