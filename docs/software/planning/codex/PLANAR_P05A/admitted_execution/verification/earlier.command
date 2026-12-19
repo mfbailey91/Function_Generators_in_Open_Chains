@@ -1,0 +1,17 @@
+/private/tmp/p05a5-admitted-venv/bin/python
+-B
+-m
+pytest
+-q
+-p
+no:cacheprovider
+--tb=short
+--junitxml=/private/tmp/p05a6-admitted/earlier.xml
+docs/software/planning/codex/PLANAR_P05A/qualification_04/reproducer/test_p05a3_auxiliary.py
+docs/software/planning/codex/PLANAR_P05A/qualification_04/reproducer/test_p05a3_proof_limits.py
+docs/software/planning/codex/PLANAR_P05A/qualification_04/reproducer/test_p05a3_proof_scaling.py
+docs/software/planning/codex/PLANAR_P05A/qualification_04/reproducer/test_p05a3_staged_custody.py
+docs/software/planning/codex/PLANAR_P05A/qualification_04/reproducer/test_p05a3_terminal_custody.py
+docs/software/planning/codex/PLANAR_P05A/qualification_04/reproducer/test_p05a3_work_fields.py
+docs/software/planning/codex/PLANAR_P05A/corrective_03/reproducer/test_p05a2_review.py
+docs/software/planning/codex/PLANAR_P05A/corrective_03/reproducer/test_p05a3_fixture_control.py

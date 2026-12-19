@@ -1,5 +1,37 @@
 # Active sprint
 
+## Planar path study on `codex/planar-load-paths`
+
+**Current focus on this branch.** On 2026-12-16 the owner returned the
+study to **P00** and explicitly activated the original **P00–P05**
+planar 2R implementation plan. The first review unit covers P00–P03.
+P04's separate synthetic loss contract and fixtures may proceed in
+parallel. See the [activation and gates](codex/PLANAR_PATHS/README.md)
+and [mission registry](codex/PLANAR_PATHS/mission.json).
+
+The [P05 HTML readout](codex/PLANAR_P05/index.html) is the historical
+baseline audit from `848fc6c8`. It retains the earlier descriptive
+results and its incomplete P05 disposition. The newly activated study
+uses its own prospective protocol, run admissions, and result roots.
+
+The V4.7 population campaign remains `incomplete_execution` at
+`insufficient_profile` with 15,360 frozen fine calibration cells
+outstanding. C4 remains closed. P06–P08, 3R, obstacles, full dynamics,
+hardware, games, paid infrastructure, and release remain outside the
+activated planar 2R study.
+
+## P05A bounded timing execution
+
+On 2026-12-18 the original 65/32/512 probe stopped during generation at
+the operator's request. Its authenticated charge is retained. The owner
+then authorized one [separately registered successor](codex/PLANAR_P05A/README.md)
+under the monitored one-attempt contract. Its allowance covers generation,
+independent replay and one sealed readback with zero numerical retries.
+Spatial, calibration, deterministic and review IDs retain their dependency
+and resource gates.
+
+## Separate V4.8 mission
+
 **Current focus:** Owner-authorized continuous V4.4–V4.8 completion attempt on `codex/v4.8-completion-drive`, beginning with V4.4 review corrections and tracking. The owner authorized this expanded sequence on 2026-12-08: implementation and evidence through V4.8, then review. The [Codex completion package](codex/V4_8_COMPLETION/README.md) defines the execution and handoff. Historical evidence remains frozen.
 
 **Code authorization:** V4-400–V4-409 corrections and completion; V4-500–V4-509; V4-600–V4-609; V4-700–V4-709; V4-800–V4-809. Advance automatically after internal dependency gates; final owner review remains pending.

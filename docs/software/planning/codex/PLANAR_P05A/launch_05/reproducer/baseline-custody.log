@@ -1,0 +1,94 @@
+size 1041760 settled completed
+reopen 0 ('second',)
+reopen 1 ('second',)
+.size 1046560 publish error P05A archive storage budget exhausted
+custody 1 last publication
+settlement P05A cannot settle while a shard publication is pending
+reopen 0 P05A archive storage budget exhausted
+reopen 1 P05A archive storage budget exhausted
+Falternate False metered 103452 103452
+verified payload 100000 charged 103452
+.alternate True metered 1816 1816
+verified payload 100000 charged 1816
+Fnone authority finalize
+.stray_log authority finalize
+Ffolder authority finalize
+Fledger authority finalize
+Fjournal authority finalize
+F
+=================================== FAILURES ===================================
+_______________ test_capacity_refusal_precedes_publication[200] ________________
+test_review_custody.py:62: in test_capacity_refusal_precedes_publication
+    with rec.open_p05a_writer(
+/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/contextlib.py:137: in __enter__
+    return next(self.gen)
+           ^^^^^^^^^^^^^^
+/private/tmp/p05a4_work.RyAeODLq/work/src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:2003: in open_p05a_writer
+    _restore(
+/private/tmp/p05a4_work.RyAeODLq/work/src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:1748: in _restore
+    writer._budget_growth(retained=record["size_bytes"])
+/private/tmp/p05a4_work.RyAeODLq/work/src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:942: in _budget_growth
+    _require(
+/private/tmp/p05a4_work.RyAeODLq/work/src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:163: in _require
+    raise ProductionResumeError(message)
+E   inequality_mechanisms.audits.v4_production_guard.ProductionResumeError: P05A archive storage budget exhausted
+___________________ test_meter_belongs_to_writer_root[True] ____________________
+test_review_custody.py:107: in test_meter_belongs_to_writer_root
+    assert receipt.retained_bytes >= size
+E   AssertionError: assert 1816 >= 100000
+E    +  where 1816 = MeterReceipt(attempt_id='attempt_0001', binding_sha256='f6e60bd2912a0aa5b32fa98925688e4fab46ce5250da42143b0b9049f08349...ed_shards=(), custody_event_count=2, custody_sha256='d758ffaa2685dec89a88ff5e3c897bb0711968200fad20721df87a3bc009dbf9').retained_bytes
+______________ test_finalize_requires_readable_package[stray_log] ______________
+test_review_custody.py:143: in test_finalize_requires_readable_package
+    package = rec.verify_sealed_p05a(repo, _RUN, expected_identity=identity, **kwargs)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/private/tmp/p05a4_work.RyAeODLq/work/src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:2331: in verify_sealed_p05a
+    return _verify_seal(
+/private/tmp/p05a4_work.RyAeODLq/work/src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:2272: in _verify_seal
+    _require(
+/private/tmp/p05a4_work.RyAeODLq/work/src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:163: in _require
+    raise ProductionResumeError(message)
+E   inequality_mechanisms.audits.v4_production_guard.ProductionResumeError: P05A sealed archive has unexpected or missing members
+_______________ test_finalize_requires_readable_package[folder] ________________
+test_review_custody.py:143: in test_finalize_requires_readable_package
+    package = rec.verify_sealed_p05a(repo, _RUN, expected_identity=identity, **kwargs)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/private/tmp/p05a4_work.RyAeODLq/work/src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:2331: in verify_sealed_p05a
+    return _verify_seal(
+/private/tmp/p05a4_work.RyAeODLq/work/src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:2272: in _verify_seal
+    _require(
+/private/tmp/p05a4_work.RyAeODLq/work/src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:163: in _require
+    raise ProductionResumeError(message)
+E   inequality_mechanisms.audits.v4_production_guard.ProductionResumeError: P05A sealed archive has unexpected or missing members
+_______________ test_finalize_requires_readable_package[ledger] ________________
+test_review_custody.py:143: in test_finalize_requires_readable_package
+    package = rec.verify_sealed_p05a(repo, _RUN, expected_identity=identity, **kwargs)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/private/tmp/p05a4_work.RyAeODLq/work/src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:2331: in verify_sealed_p05a
+    return _verify_seal(
+/private/tmp/p05a4_work.RyAeODLq/work/src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:2206: in _verify_seal
+    _require(
+/private/tmp/p05a4_work.RyAeODLq/work/src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:163: in _require
+    raise ProductionResumeError(message)
+E   inequality_mechanisms.audits.v4_production_guard.ProductionResumeError: P05A manifest differs from its verified ledger and shard roster
+_______________ test_finalize_requires_readable_package[journal] _______________
+test_review_custody.py:143: in test_finalize_requires_readable_package
+    package = rec.verify_sealed_p05a(repo, _RUN, expected_identity=identity, **kwargs)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/private/tmp/p05a4_work.RyAeODLq/work/src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:2331: in verify_sealed_p05a
+    return _verify_seal(
+/private/tmp/p05a4_work.RyAeODLq/work/src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:2191: in _verify_seal
+    journal_digest = _check_journal(root, current, run_binding).sha256
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/private/tmp/p05a4_work.RyAeODLq/work/src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:305: in _check_journal
+    _require(
+/private/tmp/p05a4_work.RyAeODLq/work/src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py:163: in _require
+    raise ProductionResumeError(message)
+E   inequality_mechanisms.audits.v4_production_guard.ProductionResumeError: P05A durable attempt journal disagrees with the ledger; spending is held
+=========================== short test summary info ============================
+FAILED test_review_custody.py::test_capacity_refusal_precedes_publication[200]
+FAILED test_review_custody.py::test_meter_belongs_to_writer_root[True] - Asse...
+FAILED test_review_custody.py::test_finalize_requires_readable_package[stray_log]
+FAILED test_review_custody.py::test_finalize_requires_readable_package[folder]
+FAILED test_review_custody.py::test_finalize_requires_readable_package[ledger]
+FAILED test_review_custody.py::test_finalize_requires_readable_package[journal]
+6 failed, 3 passed in 4.31s

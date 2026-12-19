@@ -1,0 +1,156 @@
+{
+  "test_different_case_cannot_inherit_a_solved_graph": {
+    "baseline_result": "failure",
+    "condition": "The 51-node case cannot be relabeled as the 83-node case.",
+    "maintained_result": "passed",
+    "matched_ids": [
+      "tests/planar_paths/test_p05a2_graph.py::test_foreign_graph_identity_rejected[case]"
+    ],
+    "test": "test_p05a2_graph.py::test_foreign_graph_identity_rejected[case]"
+  },
+  "test_distinct_directed_edges_cannot_all_be_edge_zero": {
+    "baseline_result": "failure",
+    "condition": "Updated witness hashes do not make edge zero name different directed moves.",
+    "maintained_result": "passed",
+    "matched_ids": [
+      "tests/planar_paths/test_p05a2_graph.py::test_repeated_edge_zero_rejected_after_serialization[travel-generation]",
+      "tests/planar_paths/test_p05a2_graph.py::test_repeated_edge_zero_rejected_after_serialization[travel-independent_replay]",
+      "tests/planar_paths/test_p05a2_graph.py::test_repeated_edge_zero_rejected_after_serialization[timed_loss-generation]",
+      "tests/planar_paths/test_p05a2_graph.py::test_repeated_edge_zero_rejected_after_serialization[timed_loss-independent_replay]"
+    ],
+    "test": "test_p05a2_graph.py::test_repeated_edge_zero_rejected_after_serialization"
+  },
+  "test_fixed_feed_success_requires_valid_effort_bounds": {
+    "baseline_result": "failure",
+    "condition": "The replayed effort certificate rejects [999, 999] on an otherwise valid fixed-feed route.",
+    "maintained_result": "passed",
+    "matched_ids": [
+      "tests/planar_paths/test_p05a2_scores.py::test_native_route_objective_rejects_conflicting_measurement[loss-effort_upper-bad_value2-fixed-feed effort_upper]"
+    ],
+    "test": "test_p05a2_scores.py::test_native_route_objective_rejects_conflicting_measurement[loss-effort_upper-bad_value2-fixed-feed effort_upper]"
+  },
+  "test_moving_rows_cannot_claim_zero_measured_ticks": {
+    "baseline_result": "failure",
+    "condition": "All 12 moving outcomes reject zero with absent, null or fabricated stationary evidence.",
+    "maintained_result": "passed",
+    "matched_ids": [
+      "tests/planar_paths/test_p05a2_graph.py::test_all_native_moving_outcomes_require_positive_clock[absent]",
+      "tests/planar_paths/test_p05a2_graph.py::test_all_native_moving_outcomes_require_positive_clock[null]",
+      "tests/planar_paths/test_p05a2_graph.py::test_all_native_moving_outcomes_require_positive_clock[fabricated]"
+    ],
+    "test": "test_p05a2_graph.py::test_all_native_moving_outcomes_require_positive_clock"
+  },
+  "test_real_controls_and_nonzero_wrong_clock": {
+    "baseline_result": "pass",
+    "companion": "test_p05a1_operands.py::test_tiny_native_probe_reports_its_graph_clock_and_ordered_witness",
+    "condition": "Both native mechanisms accept all 30 outcomes. A measured horizon of 15 fails at the requested 16.",
+    "maintained_result": "passed",
+    "matched_ids": [
+      "tests/planar_paths/test_p05a2_graph.py::test_native_graph_identity_and_reference_scores",
+      "tests/planar_paths/test_p05a1_operands.py::test_tiny_native_probe_reports_its_graph_clock_and_ordered_witness"
+    ],
+    "test": "test_p05a2_graph.py::test_native_graph_identity_and_reference_scores"
+  },
+  "test_rollback_cannot_reissue_a_charged_attempt[journal_and_ledger]": {
+    "baseline_result": "failure",
+    "condition": "Matching rolled-back local files cannot hide the settled 100-microsecond attempt from durable history.",
+    "maintained_result": "passed",
+    "matched_ids": [
+      "tests/planar_paths/test_p05a2_portable_recovery.py::test_joint_rollback_cannot_reuse_spent_attempt[journal_and_ledger]"
+    ],
+    "test": "test_p05a2_portable_recovery.py::test_joint_rollback_cannot_reuse_spent_attempt[journal_and_ledger]"
+  },
+  "test_rollback_cannot_reissue_a_charged_attempt[ledger_only]": {
+    "baseline_result": "pass",
+    "condition": "Single-file rollback is refused with the byte and inode snapshot preserved.",
+    "maintained_result": "passed",
+    "matched_ids": [
+      "tests/planar_paths/test_p05a2_portable_recovery.py::test_joint_rollback_cannot_reuse_spent_attempt[ledger_only]"
+    ],
+    "test": "test_p05a2_portable_recovery.py::test_joint_rollback_cannot_reuse_spent_attempt[ledger_only]"
+  },
+  "test_score_must_agree_with_primary_measurement[load-capacity]": {
+    "baseline_result": "failure",
+    "condition": "Capacity of 1234.5 fails against the independently recomputed sampled demand.",
+    "maintained_result": "passed",
+    "matched_ids": [
+      "tests/planar_paths/test_p05a2_scores.py::test_native_route_objective_rejects_conflicting_measurement[load-value-1234.5-load score]"
+    ],
+    "test": "test_p05a2_scores.py::test_native_route_objective_rejects_conflicting_measurement[load-value-1234.5-load score]"
+  },
+  "test_score_must_agree_with_primary_measurement[travel-travel]": {
+    "baseline_result": "failure",
+    "condition": "Travel of 1234.5 fails against the independently summed arm column.",
+    "maintained_result": "passed",
+    "matched_ids": [
+      "tests/planar_paths/test_p05a2_scores.py::test_native_route_objective_rejects_conflicting_measurement[travel-value-1234.5-travel score]"
+    ],
+    "test": "test_p05a2_scores.py::test_native_route_objective_rejects_conflicting_measurement[travel-value-1234.5-travel score]"
+  },
+  "test_sealed_verification_survives_git_clone": {
+    "baseline_result": "failure",
+    "companion": "test_p05a1_roundtrip.py::test_verified_interrupted_batch_reconciles_after_independent_replay",
+    "condition": "Normal and recovered archives verify against the same independent receipts after a nonlocal Git clone.",
+    "maintained_result": "passed",
+    "matched_ids": [
+      "tests/planar_paths/test_p05a2_portable_recovery.py::test_seal_survives_nonlocal_git_clone[False]",
+      "tests/planar_paths/test_p05a2_portable_recovery.py::test_seal_survives_nonlocal_git_clone[True]",
+      "tests/planar_paths/test_p05a1_roundtrip.py::test_verified_interrupted_batch_reconciles_after_independent_replay"
+    ],
+    "test": "test_p05a2_portable_recovery.py::test_seal_survives_nonlocal_git_clone"
+  },
+  "test_stationary_writer_and_checker_agree[0.25]": {
+    "baseline_result": "pass",
+    "condition": "The checked stationary point returns zero loss with the outward-rounded rate enclosure.",
+    "maintained_result": "passed",
+    "matched_ids": [
+      "tests/planar_paths/test_p05a2_stationary_roundtrip.py::test_stationary_certificates_through_serialized_outcomes[0.25-zero_motion-zero_motion-True]"
+    ],
+    "test": "test_p05a2_stationary_roundtrip.py::test_stationary_certificates_through_serialized_outcomes[0.25-zero_motion-zero_motion-True]"
+  },
+  "test_stationary_writer_and_checker_agree[0.501]": {
+    "baseline_result": "pass",
+    "condition": "The overloaded point is infeasible in both domains and timing policies.",
+    "maintained_result": "passed",
+    "matched_ids": [
+      "tests/planar_paths/test_p05a2_stationary_roundtrip.py::test_stationary_certificates_through_serialized_outcomes[0.501-infeasible-infeasible-False]"
+    ],
+    "test": "test_p05a2_stationary_roundtrip.py::test_stationary_certificates_through_serialized_outcomes[0.501-infeasible-infeasible-False]"
+  },
+  "test_stationary_writer_and_checker_agree[0.5]": {
+    "baseline_result": "failure",
+    "condition": "The exact effort boundary remains unresolved with the objective-specific statuses.",
+    "maintained_result": "passed",
+    "matched_ids": [
+      "tests/planar_paths/test_p05a2_stationary_roundtrip.py::test_stationary_certificates_through_serialized_outcomes[0.5-unresolved_feasibility-unresolved-None]"
+    ],
+    "test": "test_p05a2_stationary_roundtrip.py::test_stationary_certificates_through_serialized_outcomes[0.5-unresolved_feasibility-unresolved-None]"
+  },
+  "test_two_phase_calibration[contradictory_load]": {
+    "baseline_result": "failure",
+    "condition": "Demand 2 with capacity 0.5 and score 1 cannot qualify 720 matching load records in each phase.",
+    "maintained_result": "passed",
+    "matched_ids": [
+      "tests/planar_paths/test_p05a_calibration.py::test_matching_corrupt_inventories_cannot_select_grid[both-contradictory_load]"
+    ],
+    "test": "test_p05a_calibration.py::test_matching_corrupt_inventories_cannot_select_grid[both-contradictory_load]"
+  },
+  "test_two_phase_calibration[control]": {
+    "baseline_result": "pass",
+    "condition": "2,880 slots per phase reconcile across 40 groups and 2,304 comparisons and select 65/32.",
+    "maintained_result": "passed",
+    "matched_ids": [
+      "tests/planar_paths/test_p05a_calibration.py::test_complete_test_only_inventory_passes_both_families"
+    ],
+    "test": "test_p05a_calibration.py::test_complete_test_only_inventory_passes_both_families"
+  },
+  "test_two_phase_calibration[zero_moving_clock]": {
+    "baseline_result": "failure",
+    "condition": "Zero measured ticks cannot qualify 720 matching timed records in each phase.",
+    "maintained_result": "passed",
+    "matched_ids": [
+      "tests/planar_paths/test_p05a_calibration.py::test_matching_corrupt_inventories_cannot_select_grid[both-zero_moving_clock]"
+    ],
+    "test": "test_p05a_calibration.py::test_matching_corrupt_inventories_cannot_select_grid[both-zero_moving_clock]"
+  }
+}

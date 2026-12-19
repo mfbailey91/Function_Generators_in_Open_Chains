@@ -1,0 +1,49 @@
+# P05A planar 2R timing diagnostic
+
+Implementation follows the owner’s P05A request on the existing draft
+review branch. The predecessor is `2779579936c7fda384468a4cbb0ee282b91a5ead`.
+The v1 result tree is `1eff6f8f10f18c8e2692cc33848dd98d48464b96`.
+The original PLANAR_PATHS registry, configuration, status and published
+results are protected alongside the historical P05 audit and V4.7.
+
+The candidate clocks are 128, 256 and 512 ticks with 256 as the shared
+reference. The lower bound of 117 optimistic moves in historical B
+motivates the smallest clock. The physical deadline stays at 1.5 times
+straight joint distance divided by the fixed 0.10 joint feed. Force,
+drag, actuator limits, physical tasks, paired domains and numerical
+acceptance rules all inherit v1. Exact constrained reachability and
+convergence remain scientific gates.
+
+The [original timing authorization](admissions/p05a_probe_timing_v1_authorization.json)
+funded v1. The operator interrupted its first generation and the original
+authority retains the charge. The sibling v2 has separate owner authority
+and admission. Its [operating limits](bounded_attempt.json) inherit the
+same physical task and ceiling. V2 allows one generation, one replay and
+one sealed numerical reader. Polling
+can miss transient peaks. The 1,792 MiB observed stop leaves 256 MiB for
+detection and teardown without certifying the 2 GiB reference ceiling.
+The original static memory qualification path still governs other probes.
+A timing result does not close the study or open either full matrix.
+
+Under the registered isolated Python environment, read the successor with
+`python -I -B scripts/run_planar_p05a_bounded_timing.py --status --run-id p05a_probe_timing_v2`.
+The same status command with `p05a_probe_timing_v1` reads the original stop.
+Never launch a second job to inspect progress. The coordinator keeps custody
+and the private key in an owner-only host directory outside the repository.
+Use the same interpreter and the original authority for the nonnumerical
+`check_planar_p05a_timing_evidence.py --run-id p05a_probe_timing_v2 --require-verified`
+check with the successor's authority and key. The
+status file and partial rows alone confer zero scientific credit.
+
+[Progress](progress.json) · [Run log](RUN_LOG.md) · [Resource plan](resource_plan.json)
+
+[Review packet and continuation](HANDOFF.md) · [Timing resource model](RESOURCES.md)
+
+
+## Historical software review
+
+[P05A.4](qualification_04/REVIEW.md) covers the reduced diagnostic, interruption,
+retry and independent clone readback. Both proposed full settings remain held.
+The [recovery matrix](qualification_04/REHEARSAL.md) and the
+[verification record](qualification_04/VERIFICATION.md) distinguish isolated
+software measurements from the scientific runs.

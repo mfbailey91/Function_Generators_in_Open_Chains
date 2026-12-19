@@ -1,0 +1,13 @@
+...............F........................................................ [ 36%]
+........................................................................ [ 73%]
+.....................................................                    [100%]
+=================================== FAILURES ===================================
+_ test_exhaustion_is_incomplete_instead_of_infeasible[max_working_bytes-working_memory_limit] _
+tests/planar_paths/test_p05a3_timing_proof.py:303: in test_exhaustion_is_incomplete_instead_of_infeasible
+    assert one.structural_reason is None and one.minimum_hops == 3
+E   assert (None is None and None == 3)
+E    +  where None = TimingProof(minimum_hops=None, eligible_edges=0, structural_reason=None, certified=None, optimistic=None, complete=Fal...ology_edges=264, prepared_move_edges=0, setup_cpu_seconds=4.9999999873762135e-06, tile_tracking_bytes=0), reused=False).structural_reason
+E    +  and   None = TimingProof(minimum_hops=None, eligible_edges=0, structural_reason=None, certified=None, optimistic=None, complete=Fal...ology_edges=264, prepared_move_edges=0, setup_cpu_seconds=4.9999999873762135e-06, tile_tracking_bytes=0), reused=False).minimum_hops
+=========================== short test summary info ============================
+FAILED tests/planar_paths/test_p05a3_timing_proof.py::test_exhaustion_is_incomplete_instead_of_infeasible[max_working_bytes-working_memory_limit]
+1 failed, 196 passed in 265.74s (0:04:25)

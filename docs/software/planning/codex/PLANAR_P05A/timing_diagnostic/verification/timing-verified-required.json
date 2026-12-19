@@ -1,0 +1,48 @@
+{
+  "run_id": "p05a_probe_timing_v1",
+  "registry_status": "reserved",
+  "root_present": false,
+  "expected_unique_rows": 30,
+  "verified_unique_rows": 0,
+  "state": "reserved",
+  "readiness": {
+    "schema_version": "planar.paths.p05a.launch_readiness.v1",
+    "run_id": "p05a_probe_timing_v1",
+    "registry_status": "reserved",
+    "registered_root": "results/planar_paths/planar_2r_p05a_v1/p05a_probe_timing_v1",
+    "source_revision": "9fc14b4dc1ab2abab15e204f3c94c09fb90a3a37",
+    "verified_predecessor_locks": 36,
+    "processor": {
+      "architecture": "arm64"
+    },
+    "shape": [
+      65,
+      32,
+      512
+    ],
+    "execution_adapter": "diagnostic",
+    "decision": "held",
+    "blockers": [
+      {
+        "key": "unverified_processor_or_capacity",
+        "detail": "The current runtime or archive volume has not been attested."
+      },
+      {
+        "key": "registered_admission",
+        "detail": "Requires explicit design adoption and a registered independent generation, verification and retry allowance."
+      },
+      {
+        "key": "phase_allowances",
+        "detail": "Generation, independent replay and retry limits are absent."
+      },
+      {
+        "key": "clock_adoption",
+        "detail": "The proposed clock has no registered adoption."
+      },
+      {
+        "key": "whole_process_bounds",
+        "detail": "Both phases need independently reviewed deployment bounds."
+      }
+    ]
+  }
+}

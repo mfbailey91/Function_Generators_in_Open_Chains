@@ -1,0 +1,171 @@
+/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python -B -m pytest -q -p no:cacheprovider --tb=short --junitxml=/var/folders/rf/kf7kh35n77d386z0v77w5d780000gn/T/p05a3-baseline-holnml4n/pytest.xml /private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py
+.FFF.FF.F.F.FF.FF..                                                      [100%]
+=================================== FAILURES ===================================
+________________________ test_native_policy_pair[erase] ________________________
+/private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py:105: in test_native_policy_pair
+    assert result.status == "success" and result.value == pytest.approx(
+E   AssertionError: (Attempt(key=AttemptKey(case_id='span_j1_095_j2_095', bank_id='neutral', task_id='neutral_000', arm_id='identity_on_sh...ble=False, value=None, reason='proven_constraint_failure', endpoint_limited=None, value_kind=None), 0.0577882505549129)
+E   assert ('infeasible' == 'success'
+E     
+E     - success
+E     + infeasible)
+____________________ test_native_policy_pair[copy_no_wait] _____________________
+/private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py:105: in test_native_policy_pair
+    assert result.status == "success" and result.value == pytest.approx(
+E   AssertionError: (Attempt(key=AttemptKey(case_id='span_j1_095_j2_095', bank_id='neutral', task_id='neutral_000', arm_id='identity_on_sh...e, value=0.062000776226393564, reason='certified_optimum', endpoint_limited=None, value_kind=None), 0.0577882505549129)
+E   assert ('success' == 'success'
+E     
+E       success and 0.062000776226393564 == 0.0577882505549129 ± 1.0e-12
+E     
+E     comparison failed
+E     Obtained: 0.062000776226393564
+E     Expected: 0.0577882505549129 ± 1.0e-12)
+_____________ test_physical_failure_cannot_override_graph_shortage _____________
+/private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py:157: in test_physical_failure_cannot_override_graph_shortage
+    assert result.status == "structural_resolution_failure"
+E   AssertionError: assert 'infeasible' == 'structural_r...ution_failure'
+E     
+E     - structural_resolution_failure
+E     + infeasible
+_____________ test_two_phase_timing_selection[350_contradictions] ______________
+/private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py:213: in test_two_phase_timing_selection
+    assert report["selected_setting"] is None and report["status"] != "pass", (
+E   AssertionError: ('pass', {'infeasible': 350, 'success': 2530}, {'grid_n': 65, 'edge_samples': 32, 'timed_ticks': None})
+E   assert ({'grid_n': 65, 'edge_samples': 32, 'timed_ticks': None} is None)
+___________________ test_conflicting_fixed_feed_path_aliases ___________________
+/private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py:238: in test_conflicting_fixed_feed_path_aliases
+    with pytest.raises(ValueError):
+E   Failed: DID NOT RAISE ValueError
+_______ test_supervisor_rejects_conflicting_seal_across_checkouts[True] ________
+/private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py:291: in test_supervisor_rejects_conflicting_seal_across_checkouts
+    assert second.manifest_sha256 == receipt.manifest_sha256, (
+E   AssertionError: ('Two verified manifests for one run', b'one', b'other result')
+E   assert '040aedf50b2b...2bc5c64c85e0a' == 'ea9bd0591aa3...420f4d949aca5'
+E     
+E     - ea9bd0591aa32bc436d2592b483b3f1136e641af43a7811b0e2420f4d949aca5
+E     + 040aedf50b2b749b8124720c9d0372ee96673a706482be41a3a2bc5c64c85e0a
+----------------------------- Captured stderr call -----------------------------
+Cloning into '/private/var/folders/rf/kf7kh35n77d386z0v77w5d780000gn/T/pytest-of-mikebailey/pytest-790/test_supervisor_rejects_confli1/other_checkout'...
+_______ test_settlement_requires_the_original_publication_snapshot[True] _______
+/private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py:338: in test_settlement_requires_the_original_publication_snapshot
+    assert (package.read_shard("first"), dict(package.published_by)["first"]) == (
+E   AssertionError: assert (b'replaced', 'attempt_0002') == (b'first', 'attempt_0001')
+E     
+E     At index 0 diff: b'replaced' != b'first'
+E     Use -v to get more diff
+______ test_unmodified_native_application_roundtrip[application_000-145] _______
+/private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py:377: in test_unmodified_native_application_roundtrip
+    assert len(graphs.bind(obs)) == 30
+               ^^^^^^^^^^^^^^^^
+tests/planar_paths/test_p05a2_graph.py:66: in bind
+    return tuple(
+src/inequality_mechanisms/experiments/planar_paths/calibration_batches.py:218: in bind_batch_attempts
+    yield _verified_attempt(
+src/inequality_mechanisms/experiments/planar_paths/calibration_batches.py:247: in _verified_attempt
+    return validate_execution_operand(
+src/inequality_mechanisms/experiments/planar_paths/p05a_operands.py:631: in validate_execution_operand
+    _timed_outcome(protocol, attempt, graph, task, row, expected_graph)
+src/inequality_mechanisms/experiments/planar_paths/p05a_operands.py:389: in _timed_outcome
+    _timed_path(row, graph, task, protocol, attempt.key, setting.timed_ticks)
+src/inequality_mechanisms/experiments/planar_paths/p05a_operands.py:254: in _timed_path
+    _near(shaft - external, drag, "signed step work balance", nonnegative=False)
+src/inequality_mechanisms/experiments/planar_paths/p05a_operands.py:111: in _near
+    raise ValueError(f"P05A inconsistent {label}")
+E   ValueError: P05A inconsistent signed step work balance
+----------------------------- Captured stdout call -----------------------------
+application_000 145 fourbar full_paired with_waits unresolved 124 -1.835868262967111e-12
+application_000 145 fourbar full_paired no_waits unresolved 124 -1.835868262967111e-12
+application_000 145 span_matched_gearbox full_paired with_waits success 124 -1.835843976838447e-12
+application_000 145 span_matched_gearbox full_paired no_waits success 124 -1.835843976838447e-12
+application_000 145 identity_on_shared_q full_paired with_waits success 124 -1.8358370379445432e-12
+application_000 145 identity_on_shared_q full_paired no_waits success 124 -1.8358370379445432e-12
+______ test_unmodified_native_application_roundtrip[application_000-175] _______
+/private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py:377: in test_unmodified_native_application_roundtrip
+    assert len(graphs.bind(obs)) == 30
+               ^^^^^^^^^^^^^^^^
+tests/planar_paths/test_p05a2_graph.py:66: in bind
+    return tuple(
+src/inequality_mechanisms/experiments/planar_paths/calibration_batches.py:218: in bind_batch_attempts
+    yield _verified_attempt(
+src/inequality_mechanisms/experiments/planar_paths/calibration_batches.py:247: in _verified_attempt
+    return validate_execution_operand(
+src/inequality_mechanisms/experiments/planar_paths/p05a_operands.py:631: in validate_execution_operand
+    _timed_outcome(protocol, attempt, graph, task, row, expected_graph)
+src/inequality_mechanisms/experiments/planar_paths/p05a_operands.py:389: in _timed_outcome
+    _timed_path(row, graph, task, protocol, attempt.key, setting.timed_ticks)
+src/inequality_mechanisms/experiments/planar_paths/p05a_operands.py:254: in _timed_path
+    _near(shaft - external, drag, "signed step work balance", nonnegative=False)
+src/inequality_mechanisms/experiments/planar_paths/p05a_operands.py:111: in _near
+    raise ValueError(f"P05A inconsistent {label}")
+E   ValueError: P05A inconsistent signed step work balance
+----------------------------- Captured stdout call -----------------------------
+application_000 175 span_matched_gearbox full_paired with_waits unresolved 124 -1.502714619405765e-12
+application_000 175 span_matched_gearbox full_paired no_waits unresolved 124 -1.502714619405765e-12
+application_000 175 identity_on_shared_q full_paired with_waits success 124 -1.5027284971935728e-12
+application_000 175 identity_on_shared_q full_paired no_waits success 124 -1.5027284971935728e-12
+______ test_unmodified_native_application_roundtrip[application_001-145] _______
+/private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py:377: in test_unmodified_native_application_roundtrip
+    assert len(graphs.bind(obs)) == 30
+               ^^^^^^^^^^^^^^^^
+tests/planar_paths/test_p05a2_graph.py:66: in bind
+    return tuple(
+src/inequality_mechanisms/experiments/planar_paths/calibration_batches.py:218: in bind_batch_attempts
+    yield _verified_attempt(
+src/inequality_mechanisms/experiments/planar_paths/calibration_batches.py:247: in _verified_attempt
+    return validate_execution_operand(
+src/inequality_mechanisms/experiments/planar_paths/p05a_operands.py:631: in validate_execution_operand
+    _timed_outcome(protocol, attempt, graph, task, row, expected_graph)
+src/inequality_mechanisms/experiments/planar_paths/p05a_operands.py:389: in _timed_outcome
+    _timed_path(row, graph, task, protocol, attempt.key, setting.timed_ticks)
+src/inequality_mechanisms/experiments/planar_paths/p05a_operands.py:254: in _timed_path
+    _near(shaft - external, drag, "signed step work balance", nonnegative=False)
+src/inequality_mechanisms/experiments/planar_paths/p05a_operands.py:111: in _near
+    raise ValueError(f"P05A inconsistent {label}")
+E   ValueError: P05A inconsistent signed step work balance
+----------------------------- Captured stdout call -----------------------------
+application_001 145 span_matched_gearbox full_paired with_waits success 110 -1.290065276826624e-12
+application_001 145 span_matched_gearbox full_paired no_waits success 110 -1.290065276826624e-12
+application_001 145 identity_on_shared_q full_paired with_waits success 110 -1.290065276826624e-12
+application_001 145 identity_on_shared_q full_paired no_waits success 110 -1.290065276826624e-12
+______ test_unmodified_native_application_roundtrip[application_001-175] _______
+/private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py:377: in test_unmodified_native_application_roundtrip
+    assert len(graphs.bind(obs)) == 30
+               ^^^^^^^^^^^^^^^^
+tests/planar_paths/test_p05a2_graph.py:66: in bind
+    return tuple(
+src/inequality_mechanisms/experiments/planar_paths/calibration_batches.py:218: in bind_batch_attempts
+    yield _verified_attempt(
+src/inequality_mechanisms/experiments/planar_paths/calibration_batches.py:247: in _verified_attempt
+    return validate_execution_operand(
+src/inequality_mechanisms/experiments/planar_paths/p05a_operands.py:631: in validate_execution_operand
+    _timed_outcome(protocol, attempt, graph, task, row, expected_graph)
+src/inequality_mechanisms/experiments/planar_paths/p05a_operands.py:389: in _timed_outcome
+    _timed_path(row, graph, task, protocol, attempt.key, setting.timed_ticks)
+src/inequality_mechanisms/experiments/planar_paths/p05a_operands.py:254: in _timed_path
+    _near(shaft - external, drag, "signed step work balance", nonnegative=False)
+src/inequality_mechanisms/experiments/planar_paths/p05a_operands.py:111: in _near
+    raise ValueError(f"P05A inconsistent {label}")
+E   ValueError: P05A inconsistent signed step work balance
+----------------------------- Captured stdout call -----------------------------
+application_001 175 span_matched_gearbox full_paired with_waits unresolved 110 -1.062840787602326e-12
+application_001 175 span_matched_gearbox full_paired no_waits unresolved 110 -1.062840787602326e-12
+application_001 175 identity_on_shared_q full_paired with_waits success 110 -1.062837318155374e-12
+application_001 175 identity_on_shared_q full_paired no_waits success 110 -1.062837318155374e-12
+=========================== short test summary info ============================
+FAILED ../../../../../../private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py::test_native_policy_pair[erase]
+FAILED ../../../../../../private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py::test_native_policy_pair[copy_no_wait]
+FAILED ../../../../../../private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py::test_physical_failure_cannot_override_graph_shortage
+FAILED ../../../../../../private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py::test_two_phase_timing_selection[350_contradictions]
+FAILED ../../../../../../private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py::test_conflicting_fixed_feed_path_aliases
+FAILED ../../../../../../private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py::test_supervisor_rejects_conflicting_seal_across_checkouts[True]
+FAILED ../../../../../../private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py::test_settlement_requires_the_original_publication_snapshot[True]
+FAILED ../../../../../../private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py::test_unmodified_native_application_roundtrip[application_000-145]
+FAILED ../../../../../../private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py::test_unmodified_native_application_roundtrip[application_000-175]
+FAILED ../../../../../../private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py::test_unmodified_native_application_roundtrip[application_001-145]
+FAILED ../../../../../../private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py::test_unmodified_native_application_roundtrip[application_001-175]
+11 failed, 8 passed in 79.15s (0:01:19)
+pytest exit 1
+BASELINE MATCH | 11 expected failures, 8 controls. Pre-fix only.
+real 79.79
+user 77.51
+sys 2.97

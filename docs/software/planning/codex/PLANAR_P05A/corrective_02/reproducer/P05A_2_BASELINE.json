@@ -1,0 +1,97 @@
+{
+  "purpose": "Pre-fix behavior on the P05A.1 review revision, using only isolated test fixtures.",
+  "source_revision": "834b416942548e330aafbf7609af8f9cd668e3fa",
+  "test_file": "test_p05a1_review.py",
+  "test_sha256": "8fa918cdb93519283b1bd651dfc30e50c56cb09727b27eb8de89f06eba0a45b3",
+  "environment": {
+    "python": "3.11.15",
+    "numpy": "2.4.6",
+    "scipy": "1.17.1",
+    "threadpoolctl": "3.6.0",
+    "pytest": "9.1.1"
+  },
+  "pytest_exit_code": 1,
+  "counts": {
+    "passed": 5,
+    "failed": 11,
+    "errors": 0,
+    "skipped": 0
+  },
+  "cases": {
+    "test_real_controls_and_nonzero_wrong_clock": {
+      "ticket": "D2",
+      "result": "pass"
+    },
+    "test_different_case_cannot_inherit_a_solved_graph": {
+      "ticket": "D1",
+      "result": "failure",
+      "message_prefix": "Failed: Relabeled 30 results. AttemptKey(case_id='span_j1_145_j2_145', bank_id='neutral', task_id='neutral_000', arm_id='fourbar', domain_id='historical_b', objective='timed_loss') has 0.033847488013617644 versus native 0.04525356532599744. Nodes 51 versus 83."
+    },
+    "test_distinct_directed_edges_cannot_all_be_edge_zero": {
+      "ticket": "D1",
+      "result": "failure",
+      "message_prefix": "Failed: DID NOT RAISE ValueError"
+    },
+    "test_moving_rows_cannot_claim_zero_measured_ticks": {
+      "ticket": "D2",
+      "result": "failure",
+      "message_prefix": "Failed: Zero horizon accepted for 12 moving results. Reduced rows unchanged = True"
+    },
+    "test_score_must_agree_with_primary_measurement[travel-travel]": {
+      "ticket": "D3",
+      "result": "failure",
+      "message_prefix": "assert 1234.5 == 1.4700279586962504 \u00b1 1.5e-06"
+    },
+    "test_score_must_agree_with_primary_measurement[load-capacity]": {
+      "ticket": "D3",
+      "result": "failure",
+      "message_prefix": "assert 1234.5 == 3.213360791982162 \u00b1 3.2e-06"
+    },
+    "test_fixed_feed_success_requires_valid_effort_bounds": {
+      "ticket": "D3",
+      "result": "failure",
+      "message_prefix": "Failed: DID NOT RAISE ValueError"
+    },
+    "test_two_phase_calibration[control]": {
+      "ticket": "D6",
+      "result": "pass"
+    },
+    "test_two_phase_calibration[contradictory_load]": {
+      "ticket": "D3",
+      "result": "failure",
+      "message_prefix": "AssertionError: ('pass', 2880, {'grid_n': 65, 'edge_samples': 32, 'timed_ticks': None})"
+    },
+    "test_two_phase_calibration[zero_moving_clock]": {
+      "ticket": "D2",
+      "result": "failure",
+      "message_prefix": "AssertionError: ('pass', 2880, {'grid_n': 65, 'edge_samples': 32, 'timed_ticks': None})"
+    },
+    "test_stationary_writer_and_checker_agree[0.25]": {
+      "ticket": "D2",
+      "result": "pass"
+    },
+    "test_stationary_writer_and_checker_agree[0.5]": {
+      "ticket": "D2",
+      "result": "failure",
+      "message_prefix": "ValueError: P05A stationary outcome disagrees with its static effort certificate"
+    },
+    "test_stationary_writer_and_checker_agree[0.501]": {
+      "ticket": "D2",
+      "result": "pass"
+    },
+    "test_sealed_verification_survives_git_clone": {
+      "ticket": "D4",
+      "result": "failure",
+      "message_prefix": "inequality_mechanisms.audits.v4_production_guard.ProductionResumeError: P05A retained shard bytes changed or original inode differs"
+    },
+    "test_rollback_cannot_reissue_a_charged_attempt[ledger_only]": {
+      "ticket": "D5",
+      "result": "pass"
+    },
+    "test_rollback_cannot_reissue_a_charged_attempt[journal_and_ledger]": {
+      "ticket": "D5",
+      "result": "failure",
+      "message_prefix": "Failed: Spent 0 us, meter lookups 0, issued attempt_0001, identical request = True"
+    }
+  }
+}
