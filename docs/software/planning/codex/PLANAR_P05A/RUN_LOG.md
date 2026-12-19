@@ -435,3 +435,28 @@ reserved.
 [Software gates](timing_successor/verification/software-gates.json)
 [Exact readiness](timing_successor/verification/preflight-A.json)
 [Launch receipt](timing_successor/verification/launch.json)
+
+### Successor terminal settlement
+
+The one bounded successor failed in generation. Numerical worker PID 1140
+exited 75 after its lifetime guard reported `P05A worker requires its live
+outer observer`. Its last available stage was `stage_started`. The phase
+driver returned 1. The authenticated settlement charges 124.809852 CPU
+seconds to generation attempt `attempt_0001`. The overlapping coordinator
+totals are 139.080164 CPU seconds and 136.309562 wall seconds. The outer
+observer recorded 652 samples, a 375,357,440-byte peak and a maximum
+0.517738291-second gap. The process tree stayed below the observed limits.
+
+The offline `--require-verified` check exited 1 with `state=incomplete`.
+The partial archive contains the attempt journal and resume ledger. It has
+zero published shards and no final seal. Replay and sealed readback have
+no reservation. Verified scientific credit remains 0/30. A disposable
+process reproduced the shared guard message with an artificially aged
+snapshot and a still-live publisher. The scientific attempt did not capture
+the rejected snapshot, so the production cause remains unconfirmed.
+
+The successor is spent and has zero retries. The next scientific gate
+remains verified timing evidence from generation, independent replay and
+sealed readback. All other scientific runs remain reserved. The v1 original
+interruption and both live authority stores were preserved.
+[Terminal review and exact receipts](timing_successor/REVIEW.md)
