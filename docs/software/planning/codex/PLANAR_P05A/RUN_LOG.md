@@ -534,3 +534,22 @@ The v3 custody receipt is pinned as
 An independent comparison confirmed all inherited capacities and scientific
 work fields match the previous timing admission. Exact-source software gates
 are running on a separate checkout. The v4 host claim and archive are fresh.
+
+### V4 launch
+
+The exact software candidate passed 249 focused and
+56 external cases after reconciliation. All
+3,163 project regression cases are accounted for in the
+launch checks. A 5/4/16 software rehearsal verified 30 rows through
+generation, independent replay, and sealed readback. The exact admission
+passed 36 predecessor locks, confirmed the fresh destination and
+observed a live disposable child on the local M4 Max.
+
+The one approved v4 coordinator launched from `f449f27e061a93c9cca5c3406df31a441c50038f`
+at 2026-12-19T18:32:26.035991+00:00 UTC with PID 52468. The monitor reads
+`/private/tmp/planar-501-p05a_probe_timing_v4/status.json`. Scientific credit remains 0/30 until independent
+replay, the one-use sealed readback, and offline verification agree.
+All other scientific campaigns remain reserved.
+[Launch](timing_v4/verification/launch.json) ·
+[Checks](timing_v4/verification/launch-checks.json) ·
+[Readiness](timing_v4/verification/preflight-A.json)
