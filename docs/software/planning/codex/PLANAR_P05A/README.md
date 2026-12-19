@@ -1,4 +1,4 @@
-# P05A planar 2R software hardening
+# P05A planar 2R timing diagnostic
 
 Implementation follows the owner’s P05A request on the existing draft
 review branch. The predecessor is `2779579936c7fda384468a4cbb0ee282b91a5ead`.
@@ -14,18 +14,28 @@ drag, actuator limits, physical tasks, paired domains and numerical
 acceptance rules all inherit v1. Exact constrained reachability and
 convergence remain scientific gates.
 
-Only software and isolated verification are authorized. Each candidate
-run has a reserved sibling root. Design adoption and separately
-registered generation, independent replay and retry allowances are
-required before scientific diagnostics. The complete calibration and
-deterministic matrices remain gated.
+The [timing authorization](admissions/p05a_probe_timing_v1_authorization.json)
+applies to the 512-tick timing probe alone. The [operating limits](bounded_attempt.json)
+allow one generation, one replay and one sealed numerical reader. Polling
+can miss transient peaks. The 1,792 MiB observed stop leaves 256 MiB for
+detection and teardown without certifying the 2 GiB reference ceiling.
+The original static memory qualification path still governs other probes.
+A timing result does not close the study or open either full matrix.
+
+Under the registered isolated Python environment, read the current job with
+`python -I -B scripts/run_planar_p05a_bounded_timing.py --status`.
+Never launch a second job to inspect progress. The coordinator keeps custody
+and the private key in an owner-only host directory outside the repository.
+Use the same interpreter and the original authority for the nonnumerical
+`check_planar_p05a_timing_evidence.py --require-verified` check. The
+status file and partial rows alone confer zero scientific credit.
 
 [Progress](progress.json) · [Run log](RUN_LOG.md) · [Resource plan](resource_plan.json)
 
 [Review packet and continuation](HANDOFF.md) · [Timing resource model](RESOURCES.md)
 
 
-## Latest software review
+## Historical software review
 
 [P05A.4](qualification_04/REVIEW.md) covers the reduced diagnostic, interruption,
 retry and independent clone readback. Both proposed full settings remain held.

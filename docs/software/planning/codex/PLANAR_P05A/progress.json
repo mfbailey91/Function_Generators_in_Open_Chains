@@ -9,7 +9,7 @@
     "verified": 0
   },
   "clocks": {
-    "adopted_for_execution": false,
+    "adopted_for_execution": true,
     "historical": [
       32,
       64,
@@ -19,7 +19,9 @@
       128,
       256,
       512
-    ]
+    ],
+    "adoption_scope": "p05a_probe_timing_v1",
+    "selected_ticks": 512
   },
   "corrective_01": {
     "authorization": "software_and_isolated_checks",
@@ -54,28 +56,26 @@
     "required": 102,
     "verified": 0
   },
-  "diagnostic_generation": "not_authorized",
+  "diagnostic_generation": "admitted_timing_only",
   "diagnostic_replay": "not_run",
   "draft_pull_request": "https://github.com/mfbailey91/Function_Generators_in_Open_Chains/pull/35",
-  "final_software_source_revision": "9fc14b4dc1ab2abab15e204f3c94c09fb90a3a37",
-  "handoff_status": "ready_for_owner_review",
+  "final_software_source_revision": "35226c29487a214481c217ec66b5e2b64f739706",
+  "handoff_status": "timing_admitted_pending_execution",
   "historical_v1_custody": "verified",
-  "launch_authorization": "software_only",
+  "launch_authorization": "explicit_registered_admissions",
   "numerical_gate": "not_run",
   "owner_review": "pending",
   "predecessor_revision": "2779579936c7fda384468a4cbb0ee282b91a5ead",
   "production_supervisor_meter": "verified_in_disposable_lifecycles",
   "protocol_sha256": "1fd14ffeec5bab5db2080033aeb1c4525280b1bbaaa4a6970b385c00464b9405",
   "required_before_probes": [
-    "deploy_protected_authority_and_enforce_cumulative_work_and_lifecycle_allowances",
-    "whole_process_bound_with_watchdog_margin",
-    "explicit_clock_adoption",
-    "positive_run_registration_with_cpu_storage_replay_and_retry_allowance"
+    "maintain_live_monitored_timing_deployment",
+    "independent_registration_for_other_probes"
   ],
   "schema_version": "planar.paths.progress.p05a.v1",
   "scientific_status": "incomplete_execution",
-  "software_candidate_revision": "9fc14b4dc1ab2abab15e204f3c94c09fb90a3a37",
-  "software_gate": "timing_software_gates_reconciled_scientific_admission_held",
+  "software_candidate_revision": "35226c29487a214481c217ec66b5e2b64f739706",
+  "software_gate": "focused_and_review_passed_full_regression_in_progress",
   "software_gate_receipt": "timing_diagnostic/verification/gates.json",
   "study_id": "planar_2r_p05a_v1",
   "tickets": {
@@ -300,16 +300,35 @@
       32,
       512
     ],
-    "source": "9fc14b4dc1ab2abab15e204f3c94c09fb90a3a37",
+    "source": "35226c29487a214481c217ec66b5e2b64f739706",
     "previous_reviewed_source": "6469d3ec28d4fad195db6654d53bebc77f0dabb8",
-    "state": "held_before_launch",
-    "scientific_execution": "reserved",
+    "state": "admitted_awaiting_exact_launch_check",
+    "scientific_execution": "admitted",
     "verified_unique_rows": 0,
     "expected_unique_rows": 30,
     "graph_sha256": "30ff646d0c932f4652d18704bcc7a1e9b3f5b473ccc46de60096c7ca724f7d4c",
     "verified_predecessor_locks": 36,
-    "registered_scientific_spending": null,
-    "clock_adoption": "pending",
+    "registered_scientific_spending": {
+      "generation_invocations": 1,
+      "replay_invocations": 1,
+      "sealed_readbacks": 1,
+      "numerical_retries": 0,
+      "max_cpu_seconds": 64800,
+      "max_wall_seconds": 86400,
+      "phase_wall_seconds": 28800,
+      "per_invocation_worker_cpu_seconds": 18000,
+      "per_invocation_supervision_cpu_seconds": 3000,
+      "per_invocation_termination_reserve_cpu_seconds": 600,
+      "max_total_seconds_including_handoffs": 86400,
+      "independent_monitor_poll_target_ms": 200,
+      "independent_monitor_max_gap_ms": 2000,
+      "observed_early_stop_bytes": 1879048192,
+      "observed_ceiling_bytes": 2147483648,
+      "reserve_bytes": 268435456,
+      "memory_assurance": "observed_only",
+      "progress_target_seconds": 60
+    },
+    "clock_adoption": "timing_only_512",
     "whole_process_bounds": "unqualified",
     "review": "timing_diagnostic/REVIEW.md",
     "admission_proposal": "timing_diagnostic/admission-proposal.json",
@@ -328,13 +347,14 @@
     "owner_review": "pending",
     "exact_runtime_receipt": "timing_diagnostic/verification/isolated-host.json",
     "readiness_receipt": "timing_diagnostic/verification/launch-exact-host.json",
-    "verification_receipt": "timing_diagnostic/verification/gates.json"
+    "verification_receipt": "timing_diagnostic/verification/gates.json",
+    "resource_mode": "monitored_timing_once_v1"
   },
   "bounded_timing_attempt": {
     "owner_instruction_date": "2026-12-18",
     "resource_mode": "monitored_timing_once_v1",
     "static_v3_qualified": false,
-    "status": "source_prepared_awaiting_gates",
+    "status": "admitted_awaiting_exact_launch_check",
     "run_id": "p05a_probe_timing_v1",
     "shape": [
       65,
@@ -342,6 +362,12 @@
       512
     ],
     "max_numerical_retries": 0,
-    "verified_unique_rows": 0
+    "verified_unique_rows": 0,
+    "source_revision": "35226c29487a214481c217ec66b5e2b64f739706",
+    "focused_checks_passed": 173,
+    "review_checks_passed": 56,
+    "qualified_host": "Apple M4 Max",
+    "registration": "admissions/p05a_probe_timing_v1_authorization.json",
+    "pilot_verified_rows": 0
   }
 }

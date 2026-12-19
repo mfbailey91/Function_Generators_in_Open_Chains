@@ -345,3 +345,25 @@ The source candidate implements common reader RSS checks, staging before
 debit, authenticated pre-start identity, live host verification and
 process-tree supervision. Strict static qualification remains available.
 Source preparation creates no admission, output root or scientific credit.
+
+### Timing-only admission
+
+Source `35226c29487a214481c217ec66b5e2b64f739706` passed 173 focused tests,
+the original 14 + 17 + 25 review cases and the historical parity check
+across 432 fixed-feed and 144 timed observations. The 5/4/16 coordinator
+rehearsal verified 30 unique disposable rows. The maximum observed
+interval between samples was 0.2116 s.
+The project regression is running separately against a clean copy of S.
+
+The first registration checks correctly refused a checkout with pending
+source and test changes. The legacy environment lacked threadpoolctl.
+The qualified isolated interpreter passed deployment checks on an M4 Max,
+and the qualified environment passed the software and historical checks.
+Both old fine probes returned their expected historical censor state.
+Strict typing passed on 20 source files. Ruff passed on all 31 Python files.
+
+The six timing records were derived on clean S with qualified Python
+`-I -B scripts/prepare_planar_p05a_monitored.py --output-dir <scratch>`.
+Launch requires a ready status, 36 matching locks, both isolated startup
+flags and one thread per numerical pool. No scientific credit is assigned
+until the fresh numerical reader and offline receipt checks agree.

@@ -20,12 +20,13 @@ outstanding. C4 remains closed. P06–P08, 3R, obstacles, full dynamics,
 hardware, games, paid infrastructure, and release remain outside the
 activated planar 2R study.
 
-## P05A software hardening
+## P05A bounded timing execution
 
-P05A is active on the same draft planar review branch as a
-software-only successor. Its separately frozen clock design and
-output registry reserve all scientific runs pending adoption and
-resource qualification. [P05A decision and gates](codex/PLANAR_P05A/README.md)
+On 2026-12-18 the owner requested launch. Only the [65/32/512 timing
+diagnostic](codex/PLANAR_P05A/README.md) is admitted under the monitored
+one-attempt contract. Run generation, independent replay and one sealed
+readback, with no numerical retry. Spatial, calibration, deterministic
+and review IDs retain their dependency and resource gates.
 
 ## Separate V4.8 mission
 
