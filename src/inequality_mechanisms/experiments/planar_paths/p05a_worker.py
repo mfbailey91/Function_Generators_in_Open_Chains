@@ -201,9 +201,12 @@ class _WorkerEvents:
         from .p05a_bounded_timing import progress
 
         stage = values.get("stage") or values.get("phase") or values.get("event")
-        changed = stage != self._state.get("stage")
+        changed = stage != self._state.get("stage") or values.get(
+            "stage_id"
+        ) != self._state.get("stage_id")
         if changed:
             self._state.pop("tick", None)
+            self._state.pop("stage_id", None)
         if values.get("arm_id") and (
             values["arm_id"] != self._state.get("arm_id")
             or values.get("domain") != self._state.get("domain")
@@ -212,7 +215,14 @@ class _WorkerEvents:
             self._state.clear()
             changed = True
         self._state["stage"] = stage
-        for field in ("arm_id", "domain", "policy", "tick", "diagnostic_phase"):
+        for field in (
+            "stage_id",
+            "arm_id",
+            "domain",
+            "policy",
+            "tick",
+            "diagnostic_phase",
+        ):
             if field in values:
                 self._state[field] = values[field]
         details = values.get("details", values)
@@ -270,14 +280,13 @@ def _supervised_lifetime(ticket: Mapping[str, Any]) -> Iterator[None]:
     if ticket.get("resource_mode") != MODE:
         yield
         return
-    from .p05a_bounded_timing import _read, job_path, require_worker_monitor
+    from .p05a_bounded_timing import job_path, require_worker_monitor
 
     path = Path(ticket["progress_path"])
     run_id = ticket["run_id"]
     if run_id not in TIMING_IDS or path != job_path(run_id) / "worker_progress.json":
         raise ValueError("P05A monitored job destination differs")
-    require_worker_monitor(path, run_id)
-    status = _read(path.parent / "status.json")
+    status = require_worker_monitor(path, run_id)
     role = "verify" if ticket["role"] == "readback" else ticket["attempt"]["phase"]
     if status["role"] != role or status["source_revision"] != ticket["source_revision"]:
         raise ValueError("P05A monitored worker dispatch differs")
@@ -286,7 +295,7 @@ def _supervised_lifetime(ticket: Mapping[str, Any]) -> Iterator[None]:
     def check_parent() -> None:
         while not done.wait(0.25):
             try:
-                require_worker_monitor(path, run_id)
+                require_worker_monitor(path, run_id, expected=status)
             except Exception as exc:
                 try:
                     _report_failure(path, exc)

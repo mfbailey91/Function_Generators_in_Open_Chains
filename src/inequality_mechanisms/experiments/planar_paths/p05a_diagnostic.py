@@ -278,10 +278,9 @@ def _worker_monitor(
         or path.resolve().is_relative_to(repo)
     ):
         raise RunAdmissionError("P05A monitored worker requires external progress")
-    from .p05a_bounded_timing import bind_progress, progress, require_worker_monitor
+    from .p05a_bounded_timing import bind_progress, progress
 
-    require_worker_monitor(path, run_id)
-    bind_progress(path)
+    bind_progress(path, run_id)
     progress(stage="graph_setup", worker_pid=os.getpid())
     return path
 

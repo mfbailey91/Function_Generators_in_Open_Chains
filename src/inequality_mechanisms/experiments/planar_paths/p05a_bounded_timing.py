@@ -25,7 +25,7 @@ from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from inequality_mechanisms.audits.p05a_monitored_admission import (
     MODE,
@@ -47,7 +47,7 @@ from inequality_mechanisms.experiments.v4.population_phase_b_limits import _cpu
 
 _ROLES = ("generation", "independent_replay", "verify")
 _KEY = "bounded_timing_v1"
-_PROGRESS: Path | None = None
+_PROGRESS: tuple[Path, dict[str, Any]] | None = None
 _CURRENT: tuple[DurableSupervisor, str, str] | None = None
 _CHILD = (
     "import sys;sys.path[:0]=sys.argv[1:3];"
@@ -104,32 +104,90 @@ def job_path(run_id: str = TIMING_ID) -> Path:
     return Path("/tmp").resolve() / f"planar-{os.getuid()}-{run_id}"
 
 
-def require_worker_monitor(path: Path, run_id: str | None = None) -> None:
+_OBSERVER_KEYS = (
+    "run_id",
+    "pid",
+    "driver_pid",
+    "source_revision",
+    "role",
+    "start",
+    "repo",
+    "root",
+)
+
+
+def require_worker_monitor(
+    path: Path, run_id: str | None = None, *, expected: Mapping[str, Any] | None = None
+) -> Json:
+    """Reopen once only when a valid heartbeat aged during this check."""
+    _check(path.name == "worker_progress.json", "P05A progress filename differs")
     if run_id is not None:
         _check(
             path.parent == job_path(run_id), "P05A monitored job destination differs"
         )
-    row = _read(path.parent / "status.json")
-    _check(
-        path.name == "worker_progress.json"
-        and (run_id is None or row.get("run_id") == run_id)
-        and row["state"] == "running"
-        and row["driver_pid"] == os.getppid()
-        and 0 <= time.monotonic() - row["monotonic"] <= 2,
-        "P05A worker requires its live outer observer",
-    )
-    os.kill(row["pid"], 0)
+    started = time.monotonic()
+    first_stamp: float | None = None
+    while True:
+        row = _read(path.parent / "status.json")
+        parent = os.getppid()
+        stamp = row.get("monotonic")
+        pid = row.get("pid")
+
+        def reject(reason: str) -> NoReturn:
+            raise RunAdmissionError(
+                f"P05A observer {reason} first={first_stamp!r} "
+                f"stamp={str(stamp)[:32]} started={started} checked={time.monotonic()} "
+                f"parent={parent} driver={str(row.get('driver_pid'))[:24]} "
+                f"pid={str(pid)[:24]} state={str(row.get('state'))[:24]} "
+                f"run={str(row.get('run_id'))[:64]} role={str(row.get('role'))[:24]} "
+                f"source={str(row.get('source_revision'))[:40]}"
+            )
+
+        if run_id is not None and row.get("run_id") != run_id:
+            reject("wrong run")
+        if row.get("state") != "running":
+            reject("not running")
+        if type(row.get("driver_pid")) is not int or row["driver_pid"] != parent:
+            reject("wrong parent")
+        if type(pid) is not int or not 0 < pid < 2**31:
+            reject("invalid pid")
+        if (
+            isinstance(stamp, bool)
+            or not isinstance(stamp, (float, int))
+            or not 0 <= stamp < math.inf
+        ):
+            reject("invalid timestamp")
+        if expected is not None:
+            for key in _OBSERVER_KEYS:
+                if row.get(key) != expected.get(key):
+                    reject(f"changed {key}")
+        try:
+            os.kill(pid, 0)
+        except OSError as exc:
+            reject(f"unavailable errno={exc.errno}")
+        now = time.monotonic()
+        if stamp > now:
+            reject("future timestamp")
+        if first_stamp is not None and stamp <= first_stamp:
+            reject("heartbeat did not advance")
+        if now - stamp <= 2:
+            return row
+        # Never wait for a heartbeat or give a missing publisher extra time.
+        if first_stamp is not None or started - stamp > 2:
+            reject("expired heartbeat")
+        first_stamp, expected = stamp, row
 
 
-def bind_progress(path: Path) -> None:
+def bind_progress(path: Path, run_id: str | None = None) -> None:
     global _PROGRESS
-    _PROGRESS = path
+    _PROGRESS = (path, require_worker_monitor(path, run_id))
 
 
 def progress(**values: Any) -> None:
     if _PROGRESS is not None:
-        require_worker_monitor(_PROGRESS)
-        _write(_PROGRESS, dict(values, pid=os.getpid(), monotonic=time.monotonic()))
+        path, expected = _PROGRESS
+        require_worker_monitor(path, expected=expected)
+        _write(path, dict(values, pid=os.getpid(), monotonic=time.monotonic()))
 
 
 def require_active_supervisor(
