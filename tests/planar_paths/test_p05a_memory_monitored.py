@@ -50,7 +50,7 @@ def timing(monkeypatch):
         digest(fingerprint),
         replay_blocks=(1024, 16 << 20, 2048, 4 << 20),
     )
-    monkeypatch.setattr(memory, "capture_monitored_environment", lambda _: env)
+    monkeypatch.setattr(memory, "capture_monitored_environment", lambda *_: env)
     return design, config, env
 
 

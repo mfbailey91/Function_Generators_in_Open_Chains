@@ -13,7 +13,12 @@ from inequality_mechanisms.audits.p05a_memory import (
     verified_historical_dimensions,
 )
 from inequality_mechanisms.audits.p05a_monitored_admission import (
+    SUCCESSOR_ID,
+    TIMING_ID,
+    TIMING_IDS,
+    clock_path,
     is_monitored,
+    memory_path,
     monitored_registry,
     verify_monitored_scope,
 )
@@ -99,7 +104,12 @@ _RESERVED = {
     ".v4_pending",
 }
 _PILOTS = {name: list(shape) for name, shape in DIAGNOSTIC_SHAPES.items()}
-_RUNS = {*_PILOTS, "p05a_calibration_v1", "p05a_deterministic_v1", "p05a_review_v1"}
+_RUNS = {
+    *_PILOTS,
+    "p05a_calibration_v1",
+    "p05a_deterministic_v1",
+    "p05a_review_v1",
+} - {SUCCESSOR_ID}
 
 P05A_SOFTWARE_QUALIFICATION_ID = "p05a_software_qualification_v1"
 P05A_SOFTWARE_QUALIFICATION_SCOPE = "software_qualification"
@@ -144,6 +154,19 @@ def inspect_p05a_run(repo_root: Path, run_id: str) -> PlanarRunAdmission:
     flags = payload.get("launch_authorization")
     software_only = flags == _SOFTWARE_AUTHORIZATION
     roster = _RUNS | {P05A_SOFTWARE_QUALIFICATION_ID} if software_only else _RUNS
+    monitored = monitored_registry(payload)
+    if (
+        SUCCESSOR_ID in roots
+        and isinstance(admissions, Mapping)
+        and (
+            monitored
+            or (
+                isinstance(admissions.get(SUCCESSOR_ID), Mapping)
+                and admissions[SUCCESSOR_ID].get("status") == "reserved"
+            )
+        )
+    ):
+        roster = roster | {SUCCESSOR_ID}
     if (
         registry.branch != PLANAR_MISSION_BRANCH
         or registry.base_commit != P05A_REVIEWED_COMMIT
@@ -162,14 +185,13 @@ def inspect_p05a_run(repo_root: Path, run_id: str) -> PlanarRunAdmission:
         }
     ):
         raise RunAdmissionError("P05A mission identity or admission roster differs")
-    monitored_registry(payload)
     if software_only and any(
         not isinstance(admissions[name], Mapping)
         or set(admissions[name]) != {"status", "reason"}
         or admissions[name]["status"] != "reserved"
         or not isinstance(admissions[name]["reason"], str)
         or not admissions[name]["reason"].strip()
-        for name in _RUNS
+        for name in roster - {P05A_SOFTWARE_QUALIFICATION_ID}
     ):
         raise RunAdmissionError(
             "P05A software qualification requires all five runs reserved"
@@ -238,7 +260,16 @@ def verify_p05a_admitted_inputs(
 ) -> CampaignInputs:
     """Validate all admission inputs, including the live diagnostic deployment."""
     identity, config, limits = _verify_admitted_contract(repo, run, read_only=read_only)
-    if run.run_id in _PILOTS:
+    if run.run_id == TIMING_ID and is_monitored(config):
+        # Preserve the original capture, whose executable belongs to its
+        # original admission rather than the successor source or environment.
+        pointer = _input_lock(
+            config.get("memory_preflight"), label="P05A original memory record"
+        )
+        if pointer.path != memory_path(TIMING_ID).as_posix():
+            raise RunAdmissionError("P05A original timing memory record path differs")
+        _verified_input_file(repo, pointer)
+    elif run.run_id in _PILOTS:
         _verify_memory_budget(repo, config, limits.peak_rss_bytes)
     return identity
 
@@ -248,6 +279,8 @@ def _verify_admitted_contract(
 ) -> tuple[CampaignInputs, Mapping[str, Any], PhaseBBudget]:
     """Inspect static contracts only. This cannot authorize an output operation."""
     identity = _campaign_inputs(run)
+    if run.run_id == TIMING_ID and not read_only:
+        raise RunAdmissionError("P05A original timing is historical and cannot restart")
     assert run.config and run.bank and run.task
     _committed_file(repo, P05A_MISSION_REL.as_posix())
     _verified_input_file(
@@ -292,7 +325,11 @@ def _verify_admitted_contract(
         config.get(k) != v for k, v in expected.items()
     ):
         raise ProductionSourceError("P05A admitted config identity differs")
-    verify_monitored_scope(repo, _duplicate_safe_json(registry.mission_path), config)
+    verify_monitored_scope(
+        repo, _duplicate_safe_json(registry.mission_path), config, read_only=read_only
+    )
+    if run.run_id == SUCCESSOR_ID and not is_monitored(config):
+        raise RunAdmissionError("P05A timing successor requires a monitored admission")
     admission = config.get("allowance")
     diagnostic = run.run_id in {*_PILOTS, P05A_SOFTWARE_QUALIFICATION_ID}
     fields = (
@@ -383,7 +420,7 @@ def _verify_admitted_contract(
         != _DIAGNOSTIC_TASK
     ):
         raise ProductionSourceError("P05A pilot shape differs from its declared work")
-    if run.run_id == "p05a_probe_timing_v1":
+    if run.run_id in TIMING_IDS:
         _verify_timing_clock_adoption(repo, config)
     if run.run_id not in _PILOTS and not read_only:
         raise RunAdmissionError(
@@ -484,9 +521,8 @@ def _verify_timing_clock_adoption(repo: Path, config: Mapping[str, Any]) -> None
     pointer = _input_lock(
         config.get("clock_adoption"), label="P05A timing clock adoption"
     )
-    expected_path = (
-        P05A_MISSION_REL.parent / "admissions" / "p05a_probe_timing_v1_clock.json"
-    )
+    run_id = config["run_id"]
+    expected_path = clock_path(run_id)
     if pointer.path != expected_path.as_posix():
         raise RunAdmissionError(
             "P05A timing clock adoption requires the exact record path"
@@ -496,7 +532,7 @@ def _verify_timing_clock_adoption(repo: Path, config: Mapping[str, Any]) -> None
         {
             "schema_version": "planar.paths.p05a.timing_clock.v1",
             "status": "adopted",
-            "run_id": "p05a_probe_timing_v1",
+            "run_id": run_id,
             "protocol_sha256": P05A_PROTOCOL_SHA256,
             "ticks_ladder": [128, 256, 512],
             "reference_ticks": 256,
@@ -618,7 +654,7 @@ def _execution_digest(
             capture_monitored_environment,
         )
 
-        environment = capture_monitored_environment(repo)
+        environment = capture_monitored_environment(repo, config["run_id"])
     else:
         environment = capture_population_environment(
             archive_root=repo / P05A_RESULT_PARENT / config["run_id"]
@@ -646,7 +682,18 @@ def _memory_design(
 ) -> DiagnosticDesign:
     """Bind reviewed costs to source, machine, banks, work and exact graph."""
     run_id = config["run_id"]
-    run = inspect_p05a_run(repo, run_id)
+    try:
+        run = inspect_p05a_run(repo, run_id)
+    except ProductionPathError:
+        if run_id != SUCCESSOR_ID or proposed_shards is None:
+            raise
+        # Source-era derivation reserves no authority and creates no output.
+        run = PlanarRunAdmission(
+            run_id,
+            (P05A_RESULT_PARENT / run_id).as_posix(),
+            "reserved",
+            "successor admission has not been committed",
+        )
     work = config["timing_work"]
     if not isinstance(work, Mapping) or set(work) != set(PHASES):
         raise ValueError("P05A needs both timing work contracts")

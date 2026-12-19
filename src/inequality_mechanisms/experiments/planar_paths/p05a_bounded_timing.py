@@ -8,24 +8,30 @@ the authenticated phase roster. A second invocation cannot reset the job.
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import math
 import os
 import resource
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import asdict
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from inequality_mechanisms.audits.p05a_monitored_admission import (
     MODE,
+    SUCCESSOR_ID,
     TIMING_ID,
+    TIMING_IDS,
     budget,
 )
 from inequality_mechanisms.audits.planar_paths import RunAdmissionError
@@ -42,11 +48,16 @@ from inequality_mechanisms.experiments.v4.population_phase_b_limits import _cpu
 _ROLES = ("generation", "independent_replay", "verify")
 _KEY = "bounded_timing_v1"
 _PROGRESS: Path | None = None
-_CURRENT: tuple[DurableSupervisor, str] | None = None
+_CURRENT: tuple[DurableSupervisor, str, str] | None = None
 _CHILD = (
     "import sys;sys.path[:0]=sys.argv[1:3];"
     "from inequality_mechanisms.experiments.planar_paths.p05a_bounded_timing "
     "import drive_phase;drive_phase()"
+)
+_COORDINATOR = (
+    "import sys;sys.path[:0]=sys.argv[1:3];"
+    "from inequality_mechanisms.experiments.planar_paths.p05a_bounded_timing "
+    "import coordinate;coordinate(int(sys.argv[3]))"
 )
 Json = dict[str, Any]
 
@@ -87,15 +98,21 @@ def _digest(data: object) -> str:
     ).hexdigest()
 
 
-def job_path() -> Path:
-    """Use one stable host-local claim across all source checkouts."""
-    return Path("/tmp").resolve() / f"planar-{os.getuid()}-{TIMING_ID}"
+def job_path(run_id: str = TIMING_ID) -> Path:
+    """Locate a fixed host-local claim across source checkouts."""
+    _check(run_id in TIMING_IDS, "Unknown monitored timing run")
+    return Path("/tmp").resolve() / f"planar-{os.getuid()}-{run_id}"
 
 
-def require_worker_monitor(path: Path) -> None:
+def require_worker_monitor(path: Path, run_id: str | None = None) -> None:
+    if run_id is not None:
+        _check(
+            path.parent == job_path(run_id), "P05A monitored job destination differs"
+        )
     row = _read(path.parent / "status.json")
     _check(
         path.name == "worker_progress.json"
+        and (run_id is None or row.get("run_id") == run_id)
         and row["state"] == "running"
         and row["driver_pid"] == os.getppid()
         and 0 <= time.monotonic() - row["monotonic"] <= 2,
@@ -115,10 +132,12 @@ def progress(**values: Any) -> None:
         _write(_PROGRESS, dict(values, pid=os.getpid(), monotonic=time.monotonic()))
 
 
-def require_active_supervisor(authority: DurableSupervisor, phase: str) -> None:
+def require_active_supervisor(
+    authority: DurableSupervisor, phase: str, run_id: str = TIMING_ID
+) -> None:
     """Reject direct invocations before a write, reservation or reader debit."""
     _check(
-        _CURRENT == (authority, phase),
+        _CURRENT == (authority, phase, run_id),
         "P05A monitored timing requires the bounded coordinator",
     )
     with authority._transaction() as state:
@@ -127,6 +146,7 @@ def require_active_supervisor(authority: DurableSupervisor, phase: str) -> None:
             claim["pid"] == os.getppid()
             and claim["driver_pid"] == os.getpid()
             and claim["role"] == phase
+            and claim["run_id"] == run_id
             and claim["state"] == "running",
             "P05A supervisor claim differs",
         )
@@ -151,7 +171,8 @@ def _read_secret(folder: Path) -> bytes:
     with os.fdopen(fd, "rb") as stream:
         st = os.fstat(fd)
         _check(
-            st.st_uid == os.getuid()
+            stat.S_ISREG(st.st_mode)
+            and st.st_uid == os.getuid()
             and st.st_nlink == 1
             and not st.st_mode & 0o077
             and st.st_size == 32,
@@ -185,12 +206,14 @@ def drive_phase() -> None:
             and job["token"] == _digest(dispatch["nonce"])
             and role == _ROLES[len(job["phases"])]
             and job["repo"] == str(repo)
-            and (run != TIMING_ID or folder == job_path()),
+            and (run not in TIMING_IDS or folder == job_path(run)),
             "Invalid phase dispatch",
         )
-    _CURRENT = (authority, role)
-    require_active_supervisor(authority, role)
+    _CURRENT = (authority, role, run)
+    require_active_supervisor(authority, role, run)
     worker_source_revision(repo, job["source_revision"])
+    if run == SUCCESSOR_ID and role == "generation":
+        _verify_original_interruption(repo)
     identity = saved_diagnostic_identity(repo, run, authority)
     _check((role == "generation") == (identity is None), "Wrong identity handoff")
     if role == "verify":
@@ -299,6 +322,11 @@ def _announce(folder: Path, job: Json, row: Json) -> None:
             "pid": job["pid"],
             "driver_pid": job.get("driver_pid"),
             "source_revision": job["source_revision"],
+            "run_id": job["run_id"],
+            "repo": job["repo"],
+            "root": job["root"],
+            "start": job["start"],
+            "started_utc": job.get("started_utc"),
             "state": job["state"],
             "role": job.get("role"),
             "monotonic": time.monotonic(),
@@ -477,9 +505,12 @@ def verified_monitor_report(
 
     with authority._transaction() as state:
         job = state[_KEY]
+    run_id = job.get("run_id")
     _check(
         job["state"] == "completed"
         and job["resource_mode"] == MODE
+        and identity.campaign_id.rsplit("/", 1)[-1] == run_id
+        and (run_id not in TIMING_IDS or authority.path.parent == job_path(run_id))
         and job["identity"] == asdict(identity)
         and job["source_revision"] == identity.source_revision
         and [r["role"] for r in job["phases"]] == list(_ROLES)
@@ -549,7 +580,13 @@ def probe_monitor() -> Json:
 
 
 def _supervise(
-    repo: Path, folder: Path, run_id: str, revision: str, start: float
+    repo: Path,
+    folder: Path,
+    run_id: str,
+    revision: str,
+    start: float,
+    *,
+    prepared: DurableSupervisor | None = None,
 ) -> Json:
     from inequality_mechanisms.audits.planar_p05a import (
         P05A_SOFTWARE_QUALIFICATION_ID,
@@ -557,11 +594,16 @@ def _supervise(
     from inequality_mechanisms.audits.v4_production_guard import P05A_RESULT_PARENT
 
     _check(
-        (run_id == TIMING_ID and folder == job_path())
-        or run_id == P05A_SOFTWARE_QUALIFICATION_ID,
+        (
+            run_id == SUCCESSOR_ID
+            and folder == job_path(run_id)
+            and prepared is not None
+            and prepared.path.parent == folder
+        )
+        or (run_id == P05A_SOFTWARE_QUALIFICATION_ID and prepared is None),
         "Wrong job identity or external location",
     )
-    authority = _provision(folder)
+    authority = prepared if prepared is not None else _provision(folder)
     job: Json = dict(
         pid=os.getpid(),
         repo=str(repo),
@@ -578,6 +620,19 @@ def _supervise(
             "CPU split is sampled. Total includes reaped children."
         ),
     )
+    if prepared is not None:
+        with authority._transaction(write=True) as state:
+            initial = state[_KEY]
+            _check(
+                initial["state"] == "starting"
+                and all(
+                    initial[name] == job[name]
+                    for name in ("repo", "root", "run_id", "source_revision", "start")
+                ),
+                "The previously claimed timing job changed before execution",
+            )
+            job["started_utc"] = initial["started_utc"]
+            state[_KEY] = job
     baseline, phase_start = 0.0, start
     try:
         for role in _ROLES:
@@ -590,7 +645,10 @@ def _supervise(
             phase_start = time.monotonic()
         job["state"] = "completed"
     except BaseException as exc:
-        job["state"] = "censored" if isinstance(exc, TimeoutError) else "failed"
+        if isinstance(exc, KeyboardInterrupt):
+            job["state"] = "interrupted"
+        else:
+            job["state"] = "censored" if isinstance(exc, TimeoutError) else "failed"
         job["reason"] = f"{type(exc).__name__}: {exc}"[:500]
         raise
     finally:
@@ -605,26 +663,41 @@ def _supervise(
     return job
 
 
-def launch(repo: Path) -> Json:
-    """Use only the committed admission on this host. A second start is refused."""
-    from inequality_mechanisms.audits.p05a_launch_readiness import launch_readiness
+def _lock_path() -> Path:
+    return Path("/tmp").resolve() / f"planar-{os.getuid()}-p05a-timing.lock"
 
-    _check(sys.flags.isolated and sys.dont_write_bytecode, "Use isolated -I -B")
-    _check(not os.path.lexists(job_path()), "This host has a timing job already")
-    spec = budget(repo)
-    ready = launch_readiness(repo, TIMING_ID)
+
+def _lock_host(fd: int) -> None:
+    info = os.fstat(fd)
     _check(
-        ready["decision"] == "ready"
-        and not ready["blockers"]
-        and ready.get("resource_mode") == MODE
-        and ready["registry_status"] == "admitted"
-        and ready["verified_predecessor_locks"] == 36
-        and list(ready["shape"]) == [65, 32, 512]
-        and ready["registered_root"] == spec["destination"]
-        and not os.path.lexists(repo / spec["destination"]),
-        f"Admission held: {ready}",
+        stat.S_ISREG(info.st_mode)
+        and info.st_uid == os.getuid()
+        and info.st_nlink == 1
+        and not info.st_mode & 0o077
+        and os.path.samestat(info, _lock_path().lstat()),
+        "Unexpected monitored timing lock metadata",
     )
-    probe_monitor()
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError as exc:
+        raise RunAdmissionError(
+            "Another monitored timing coordinator is active"
+        ) from exc
+
+
+@contextmanager
+def _host_lock() -> Iterator[int]:
+    fd = os.open(_lock_path(), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        _lock_host(fd)
+        yield fd
+    finally:
+        # The detached child inherits the open description. Unlocking it here
+        # would release the child's claim as well.
+        os.close(fd)
+
+
+def _coordinator_limits() -> None:
     # Each fresh driver inherits file and CPU limits. The numerical worker
     # sets its tighter dedicated limits before consuming its ticket.
     for which, cap in (
@@ -637,6 +710,152 @@ def launch(repo: Path) -> Json:
             "Insufficient inherited resource limits",
         )
         resource.setrlimit(which, (cap, cap))
-    return _supervise(
-        repo, job_path(), TIMING_ID, ready["source_revision"], time.monotonic()
+
+
+def coordinate(lock_fd: int) -> None:
+    """Enter the signed starting claim only with the inherited host lock."""
+    repo = Path.cwd().resolve(strict=True)
+    folder = job_path(SUCCESSOR_ID)
+    try:
+        _lock_host(lock_fd)
+        _check(
+            sys.flags.isolated
+            and sys.dont_write_bytecode
+            and os.getsid(0) == os.getpid(),
+            "P05A coordinator must start in its isolated session",
+        )
+        authority = DurableSupervisor(folder / "authority.json", _read_secret(folder))
+        with authority._transaction() as state:
+            initial = state[_KEY]
+        _check(
+            initial["state"] == "starting"
+            and initial["repo"] == str(repo)
+            and initial["run_id"] == SUCCESSOR_ID
+            and not os.path.lexists(repo / initial["root"]),
+            "The detached coordinator lost its fresh successor claim",
+        )
+        _write(folder / "status.json", dict(initial, pid=os.getpid()))
+        try:
+            _coordinator_limits()
+        except BaseException as exc:
+            failed = dict(
+                initial, state="failed", reason=f"{type(exc).__name__}: {exc}"[:500]
+            )
+            with authority._transaction(write=True) as state:
+                _check(state[_KEY] == initial, "The starting authority changed")
+                state[_KEY] = failed
+            _write(folder / "status.json", failed)
+            raise
+        _supervise(
+            repo,
+            folder,
+            SUCCESSOR_ID,
+            initial["source_revision"],
+            initial["start"],
+            prepared=authority,
+        )
+    finally:
+        os.close(lock_fd)
+
+
+def _ready_successor(repo: Path) -> Json:
+    from inequality_mechanisms.audits.p05a_launch_readiness import launch_readiness
+
+    spec = budget(repo, SUCCESSOR_ID)
+    ready = launch_readiness(repo, SUCCESSOR_ID)
+    _check(
+        ready["decision"] == "ready"
+        and not ready["blockers"]
+        and ready.get("run_id") == SUCCESSOR_ID
+        and ready.get("resource_mode") == MODE
+        and ready["registry_status"] == "admitted"
+        and ready["verified_predecessor_locks"] == 36
+        and list(ready["shape"]) == [65, 32, 512]
+        and ready["registered_root"] == spec["destination"]
+        and not os.path.lexists(repo / spec["destination"]),
+        f"Admission held: {ready}",
     )
+    return ready
+
+
+def _verify_original_interruption(repo: Path) -> None:
+    from inequality_mechanisms.audits.p05a_monitored_admission import (
+        _predecessor_input,
+    )
+    from inequality_mechanisms.audits.planar_p05a import load_p05a_diagnostic_admission
+    from inequality_mechanisms.audits.planar_paths import _verified_input_file
+    from inequality_mechanisms.audits.v4_production_guard import _duplicate_safe_json
+
+    from .p05a_successor_custody import interrupted_predecessor
+
+    _, config = load_p05a_diagnostic_admission(repo, SUCCESSOR_ID)
+    locked = _predecessor_input(config["predecessor"])
+    submitted = _duplicate_safe_json(_verified_input_file(repo, locked))
+    _check(
+        submitted == interrupted_predecessor(repo),
+        "Live authenticated interruption differs from the successor pin",
+    )
+
+
+def launch(repo: Path, run_id: str) -> Json:
+    """Start the single committed successor in a detached process."""
+    _check(run_id == SUCCESSOR_ID, "Only the exact successor may be launched")
+    _check(sys.flags.isolated and sys.dont_write_bytecode, "Use isolated -I -B")
+    folder = job_path(run_id)
+    with _host_lock() as fd:
+        _check(not os.path.lexists(folder), "This host has a successor claim already")
+        ready = _ready_successor(repo)
+        _verify_original_interruption(repo)
+        probe_monitor()
+        initial = {
+            "run_id": run_id,
+            "state": "starting",
+            "repo": str(repo),
+            "root": ready["registered_root"],
+            "source_revision": ready["source_revision"],
+            "started_utc": datetime.now(UTC).isoformat(),
+            "start": time.monotonic(),
+        }
+        authority = _provision(folder)
+        _write(folder / "status.json", initial)
+        with authority._transaction(write=True) as state:
+            state[_KEY] = initial
+        try:
+            with (folder / "coordinator.log").open("xb") as log:
+                process = subprocess.Popen(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-B",
+                        "-c",
+                        _COORDINATOR,
+                        str(repo / "src"),
+                        str(repo / "scripts"),
+                        str(fd),
+                    ],
+                    cwd=repo,
+                    start_new_session=True,
+                    pass_fds=(fd,),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=log,
+                )
+        except OSError as exc:
+            failed = dict(initial, state="failed", reason=f"OSError: {exc}"[:500])
+            with authority._transaction(write=True) as state:
+                _check(state[_KEY] == initial, "The starting authority changed")
+                state[_KEY] = failed
+            _write(folder / "status.json", failed)
+            raise
+    return dict(initial, pid=process.pid, status_path=str(folder / "status.json"))
+
+
+def status(run_id: str) -> Json:
+    """Read the stable status without creating a new claim."""
+    folder = job_path(run_id)
+    path = folder / "status.json"
+    if not os.path.lexists(folder):
+        return {"run_id": run_id, "state": "not_started", "status_path": str(path)}
+    row = _read(path)
+    _check(row.get("run_id") == run_id, "Timing status belongs to a different run")
+    return row

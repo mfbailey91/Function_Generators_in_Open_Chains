@@ -12,7 +12,11 @@ from pathlib import Path
 from typing import Any
 
 from inequality_mechanisms.audits.p05a_launch_readiness import launch_readiness
-from inequality_mechanisms.audits.p05a_monitored_admission import is_monitored
+from inequality_mechanisms.audits.p05a_monitored_admission import (
+    TIMING_ID,
+    TIMING_IDS,
+    is_monitored,
+)
 from inequality_mechanisms.audits.p05a_qualification import PHASES
 from inequality_mechanisms.audits.planar_p05a import (
     P05A_SOFTWARE_QUALIFICATION_ID,
@@ -51,7 +55,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_worker import (
     MAX_FRAME_BYTES,
 )
 
-TIMING_RUN = "p05a_probe_timing_v1"
+TIMING_RUN = TIMING_ID
 
 
 def _check_proof_keys(
@@ -113,11 +117,70 @@ def _check_readback(
         raise ValueError("P05A reader receipt differs from the sealed timing evidence")
 
 
+def _check_monitored_charges(
+    package: SealedPackage, monitor: Mapping[str, Any], rss_limit: int
+) -> None:
+    from inequality_mechanisms.experiments.planar_paths.p05a_bounded_timing import (
+        _digest,
+    )
+
+    samples = monitor["phases"]
+    if (
+        len(samples) != len(PHASES) + 1
+        or len(package.attempt_requests) != len(PHASES)
+        or len(package.metered_attempts) != len(PHASES)
+        or any(
+            request.kind != "initial"
+            or request.phase != phase
+            or receipt.attempt_id != request.attempt_id
+            or receipt.binding_sha256 != request.binding_sha256
+            or receipt.status != "completed"
+            or receipt.rss_bytes > rss_limit
+            or sample["role"] != phase
+            or sample["charged_microseconds"] != receipt.cpu_microseconds
+            or sample["charge_sha256"] != _digest(asdict(receipt))
+            for phase, request, receipt, sample in zip(
+                PHASES,
+                package.attempt_requests,
+                package.metered_attempts,
+                samples[:-1],
+                strict=True,
+            )
+        )
+    ):
+        raise ValueError("P05A monitored timing phase charges differ")
+
+
+def _summarize_by_arm_domain(observation: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Retain all five verified objective statuses for each arm and domain."""
+    grouped: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in observation["route_results"]:
+        key = row["arm_id"], row["domain"]
+        objective = row["objective"]
+        outcome = {"status": row["status"], "value": row["value"]}
+        for field in ("reason", "capacity_status", "demand", "optimistic_loss"):
+            if field in row:
+                outcome[field] = row[field]
+        grouped.setdefault(key, {})[objective] = outcome
+    for row in observation["timed_results"]:
+        key = row["arm_id"], row["domain"]
+        grouped[key][f"timed_loss_{row['policy']}"] = {
+            "status": row["status"],
+            "value": row["loss"],
+            "optimistic_loss": row["optimistic_loss"],
+            "reachability": row.get("reachability"),
+        }
+    return [
+        {"arm_id": arm, "domain": domain, **values}
+        for (arm, domain), values in sorted(grouped.items())
+    ]
+
+
 def inspect_timing_evidence(
     repo: Path, authority: DurableSupervisor | None = None, *, run_id: str = TIMING_RUN
 ) -> dict[str, Any]:
     """Count unique rows only after custody and the settled reader both agree."""
-    if run_id not in (TIMING_RUN, P05A_SOFTWARE_QUALIFICATION_ID):
+    if run_id not in TIMING_IDS and run_id != P05A_SOFTWARE_QUALIFICATION_ID:
         raise ValueError("The timing evidence check has no adapter for this run")
     repo = repo.resolve(strict=True)
     run = inspect_p05a_run(repo, run_id)
@@ -226,22 +289,13 @@ def inspect_timing_evidence(
             verified_monitor_report,
         )
 
-        if (
-            len(package.metered_attempts) != len(PHASES)
-            or len(package.attempt_requests) != len(PHASES)
-            or any(
-                a.kind != "initial" or a.phase != phase
-                for a, phase in zip(package.attempt_requests, PHASES, strict=True)
-            )
-            or any(
-                meter.status != "completed"
-                or meter.rss_bytes
-                > effective_rss_stop(config["recovery_limits"]["rss_bytes"])
-                for meter in package.metered_attempts
-            )
-        ):
-            raise ValueError("P05A monitored timing phase charges differ")
-        report["monitor"] = verified_monitor_report(authority, identity)
+        monitor = verified_monitor_report(authority, identity)
+        _check_monitored_charges(
+            package,
+            monitor,
+            effective_rss_stop(config["recovery_limits"]["rss_bytes"]),
+        )
+        report["monitor"] = monitor
     generation = observations["generation"]
     return report | {
         "state": "verified",
@@ -254,6 +308,7 @@ def inspect_timing_evidence(
         "published_by": dict(package.published_by),
         "metered_attempts": [asdict(attempt) for attempt in package.metered_attempts],
         "readback": receipts,
+        "arm_domain_rows": _summarize_by_arm_domain(generation),
         "primary_rows": generation["route_results"],
         "timed_rows": generation["timed_results"],
     }
@@ -263,6 +318,7 @@ def main() -> None:
     from run_planar_p05a_diagnostic import _secret
 
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run-id", choices=sorted(TIMING_IDS), default=TIMING_RUN)
     parser.add_argument("--authority", type=Path)
     parser.add_argument("--key-file", type=Path)
     parser.add_argument("--require-verified", action="store_true")
@@ -275,7 +331,7 @@ def main() -> None:
         if args.key_file.resolve().is_relative_to(repo):
             parser.error("The key file must be outside the checkout")
         authority = DurableSupervisor(args.authority, _secret(args.key_file))
-    report = inspect_timing_evidence(repo, authority)
+    report = inspect_timing_evidence(repo, authority, run_id=args.run_id)
     print(json.dumps(report, indent=2, allow_nan=False))
     if args.require_verified and report["state"] != "verified":
         raise SystemExit(1)

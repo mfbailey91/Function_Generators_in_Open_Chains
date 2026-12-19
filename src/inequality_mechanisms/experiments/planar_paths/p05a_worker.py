@@ -19,7 +19,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from inequality_mechanisms.audits.p05a_monitored_admission import MODE, TIMING_ID
+from inequality_mechanisms.audits.p05a_monitored_admission import MODE, TIMING_IDS
 from inequality_mechanisms.audits.planar_p05a import inspect_p05a_run
 from inequality_mechanisms.audits.v4_production_guard import (
     ProductionSourceError,
@@ -273,9 +273,10 @@ def _supervised_lifetime(ticket: Mapping[str, Any]) -> Iterator[None]:
     from .p05a_bounded_timing import _read, job_path, require_worker_monitor
 
     path = Path(ticket["progress_path"])
-    if ticket["run_id"] != TIMING_ID or path != job_path() / "worker_progress.json":
+    run_id = ticket["run_id"]
+    if run_id not in TIMING_IDS or path != job_path(run_id) / "worker_progress.json":
         raise ValueError("P05A monitored job destination differs")
-    require_worker_monitor(path)
+    require_worker_monitor(path, run_id)
     status = _read(path.parent / "status.json")
     role = "verify" if ticket["role"] == "readback" else ticket["attempt"]["phase"]
     if status["role"] != role or status["source_revision"] != ticket["source_revision"]:
@@ -285,7 +286,7 @@ def _supervised_lifetime(ticket: Mapping[str, Any]) -> Iterator[None]:
     def check_parent() -> None:
         while not done.wait(0.25):
             try:
-                require_worker_monitor(path)
+                require_worker_monitor(path, run_id)
             except Exception as exc:
                 try:
                     _report_failure(path, exc)

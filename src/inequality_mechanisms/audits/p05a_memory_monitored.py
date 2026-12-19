@@ -21,6 +21,11 @@ from inequality_mechanisms.audits.p05a_memory import (
     WATCHDOG_RESERVE,
     verified_historical_dimensions,
 )
+from inequality_mechanisms.audits.p05a_monitored_admission import (
+    MODE,
+    TIMING_ID,
+    TIMING_IDS,
+)
 from inequality_mechanisms.audits.p05a_qualification import (
     DiagnosticDesign,
     component_reservations,
@@ -39,8 +44,6 @@ from inequality_mechanisms.experiments.v4.population_execution_identity import (
 from inequality_mechanisms.experiments.v4.population_phase_b_limits import _rss_monitor
 
 MONITORED_MEMORY_SCHEMA = "planar.paths.p05a.monitored_memory.v1"
-_MODE = "monitored_timing_once_v1"
-_TIMING = "p05a_probe_timing_v1"
 _STOP = PROCESS_TREE_CEILING - WATCHDOG_RESERVE
 
 
@@ -94,11 +97,15 @@ def _darwin_capacity() -> dict[str, Any]:
     }
 
 
-def capture_monitored_environment(repo: Path) -> dict[str, Any]:
+def capture_monitored_environment(
+    repo: Path, run_id: str = TIMING_ID
+) -> dict[str, Any]:
     """Sample host, volume, numerical dispatch and a functioning live RSS gauge."""
     if not (sys.flags.isolated and sys.flags.dont_write_bytecode):
         raise ValueError("P05A monitored timing requires isolated Python -I -B")
-    root = repo.resolve(strict=True) / P05A_RESULT_PARENT / _TIMING
+    if run_id not in TIMING_IDS:
+        raise ValueError("P05A monitored environment requires an exact timing ID")
+    root = repo.resolve(strict=True) / P05A_RESULT_PARENT / run_id
     try:
         cpu = _darwin_capacity()
         env = capture_population_environment(archive_root=root)
@@ -118,7 +125,7 @@ def capture_monitored_environment(repo: Path) -> dict[str, Any]:
 
 def _deployment(design: DiagnosticDesign, repo: Path) -> dict[str, Any]:
     """Recheck the execution pin and retain only anonymous storage fingerprints."""
-    env = capture_monitored_environment(repo)
+    env = capture_monitored_environment(repo, design.run_id)
     identity = resource_execution_identity(
         env,
         source_revision=design.source_revision,
@@ -149,12 +156,12 @@ def derive_monitored_record(
     """Bind the adopted workload to the deployment without supplying v3 bounds."""
     layout = (1024, 16 << 20, 2048, 4 << 20)
     if (
-        config.get("resource_mode") != _MODE
-        or config.get("run_id") != _TIMING
-        or design.run_id != _TIMING
+        config.get("resource_mode") != MODE
+        or config.get("run_id") != design.run_id
+        or design.run_id not in TIMING_IDS
         or design.settings != (65, 32, 512)
         or digest(config.get("settings")) != digest(design.settings)
-        or design.graph != verified_historical_dimensions(repo, _TIMING)
+        or design.graph != verified_historical_dimensions(repo, design.run_id)
         or (
             design.edge_block_size,
             design.cost_cache_bytes,
@@ -190,9 +197,9 @@ def derive_monitored_record(
         raise ValueError("P05A known components alone exceed the monitored stop")
     return {
         "schema_version": MONITORED_MEMORY_SCHEMA,
-        "resource_mode": _MODE,
+        "resource_mode": MODE,
         "static_v3_qualified": False,
-        "run_id": _TIMING,
+        "run_id": design.run_id,
         "study_id": P05A_STUDY_ID,
         "protocol_sha256": P05A_PROTOCOL_SHA256,
         "design": asdict(design),

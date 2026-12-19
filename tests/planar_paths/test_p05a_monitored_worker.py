@@ -38,9 +38,13 @@ from inequality_mechanisms.search.timed_paths_streaming import (
 @pytest.mark.parametrize("read_only", [False, True])
 def test_no_direct_worker_access_to_monitored_graph(tmp_path, read_only):
     with pytest.raises(RunAdmissionError, match="ticket"):
-        diagnostic._worker_monitor(tmp_path, {"resource_mode": MODE}, None, read_only)
+        diagnostic._worker_monitor(
+            tmp_path, TIMING_ID, {"resource_mode": MODE}, None, read_only
+        )
     with pytest.raises(RunAdmissionError, match="unexpected"):
-        diagnostic._worker_monitor(tmp_path, {}, {"resource_mode": MODE}, read_only)
+        diagnostic._worker_monitor(
+            tmp_path, TIMING_ID, {}, {"resource_mode": MODE}, read_only
+        )
 
 
 def test_frame_escaping_rejected_before_debit(tmp_path, monkeypatch):
@@ -154,9 +158,10 @@ from inequality_mechanisms.experiments.planar_paths import (
     p05a_bounded_timing as monitor, p05a_worker,
 )
 folder = pathlib.Path(sys.argv[2])
-monitor.job_path = lambda: folder
+monitor.job_path = lambda _run_id: folder
 path = folder / "worker_progress.json"
 status = dict(driver_pid=os.getppid(), pid=os.getppid(), state="running",
+              run_id=monitor.TIMING_ID,
               monotonic=time.monotonic(), role="verify", source_revision="dummy")
 monitor._write(folder / "status.json", status)
 ticket = dict(run_id=monitor.TIMING_ID, resource_mode=monitor.MODE, role="readback",

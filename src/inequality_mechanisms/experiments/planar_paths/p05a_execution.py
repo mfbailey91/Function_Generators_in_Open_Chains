@@ -347,7 +347,7 @@ def execute_diagnostic_phase(
     if is_monitored(config):
         from .p05a_bounded_timing import require_active_supervisor
 
-        require_active_supervisor(authority, phase)
+        require_active_supervisor(authority, phase, run_id)
     if authority.path.is_relative_to(repo):
         raise ProductionResumeError(
             "P05A authority must be outside the admitted checkout"
@@ -782,7 +782,7 @@ def readback_diagnostic_seal(
     if is_monitored(config):
         from .p05a_bounded_timing import require_active_supervisor
 
-        require_active_supervisor(authority, "verify")
+        require_active_supervisor(authority, "verify", run_id)
     if _campaign_inputs(run).campaign_id != expected_identity.campaign_id:
         raise ProductionResumeError("P05A readback campaign identity differs")
     assert run.config and run.bank and run.task

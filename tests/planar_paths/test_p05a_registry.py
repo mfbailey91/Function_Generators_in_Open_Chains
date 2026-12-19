@@ -6,9 +6,13 @@ import json
 from pathlib import Path
 
 import pytest
-from scripts.check_planar_p05a_candidate import _timing_root_present, verify_candidate
+from scripts.check_planar_p05a_candidate import _timing_roots_present, verify_candidate
 
-from inequality_mechanisms.audits.p05a_monitored_admission import MODE, TIMING_ID
+from inequality_mechanisms.audits.p05a_monitored_admission import (
+    MODE,
+    SUCCESSOR_ID,
+    TIMING_ID,
+)
 from inequality_mechanisms.audits.planar_p05a import (
     _candidate_shards,
     inspect_p05a_run,
@@ -68,11 +72,15 @@ def test_live_candidate_preserves_all_holds_except_explicit_timing() -> None:
         assert not parent.exists()
     else:
         assert report["timing_resource_mode"] == MODE
-        expected[TIMING_ID] = "admitted"
+        registrations = json.loads((REPO / P05A_MISSION_REL).read_bytes())
+        for run_id in registrations["monitored_admissions"]:
+            expected[run_id] = "admitted"
     assert report["runs"] == expected
     assert report["scientific_status"] == "incomplete_execution"
     assert report["verified_probe_rows"] == (
-        None if (parent / TIMING_ID).exists() else 0
+        None
+        if any((parent / run_id).exists() for run_id in (TIMING_ID, SUCCESSOR_ID))
+        else 0
     )
     with pytest.raises(RunAdmissionError, match="reserved"):
         preflight_p05a_fresh(REPO, PROBE)
@@ -81,28 +89,41 @@ def test_live_candidate_preserves_all_holds_except_explicit_timing() -> None:
         inspect_p05a_run(REPO, "p05_probe_spatial_fine_v1")
 
 
-def test_timing_output_presence_requires_admission_and_no_sibling(tmp_path):
+def test_timing_output_presence_requires_each_exact_admission(tmp_path):
     parent = tmp_path / P05A_RESULT_PARENT
     timing = parent / TIMING_ID
-    assert not _timing_root_present(tmp_path, monitored=True)
+    original = frozenset({TIMING_ID})
+    both = original | {SUCCESSOR_ID}
+    assert _timing_roots_present(tmp_path, original) == {TIMING_ID: False}
     assert not parent.exists()
     timing.mkdir(parents=True)
     with pytest.raises(ValueError, match="unexpected"):
-        _timing_root_present(tmp_path, monitored=False)
-    assert _timing_root_present(tmp_path, monitored=True)
+        _timing_roots_present(tmp_path, frozenset())
+    assert _timing_roots_present(tmp_path, original) == {TIMING_ID: True}
     (timing / "manifest.json").write_text("{}")
-    assert _timing_root_present(tmp_path, monitored=True)
+    assert _timing_roots_present(tmp_path, both) == {
+        TIMING_ID: True,
+        SUCCESSOR_ID: False,
+    }
+    (parent / SUCCESSOR_ID).mkdir()
+    with pytest.raises(ValueError, match="unexpected"):
+        _timing_roots_present(tmp_path, original)
+    assert _timing_roots_present(tmp_path, both) == {
+        TIMING_ID: True,
+        SUCCESSOR_ID: True,
+    }
     (parent / PROBE).mkdir()
     with pytest.raises(ValueError, match="unexpected"):
-        _timing_root_present(tmp_path, monitored=True)
+        _timing_roots_present(tmp_path, both)
 
 
-def test_timing_output_alias_is_rejected_even_if_admitted(tmp_path):
+@pytest.mark.parametrize("run_id", [TIMING_ID, SUCCESSOR_ID])
+def test_timing_output_alias_is_rejected_even_if_admitted(tmp_path, run_id):
     parent = tmp_path / P05A_RESULT_PARENT
     parent.mkdir(parents=True)
-    (parent / TIMING_ID).symlink_to(tmp_path, target_is_directory=True)
+    (parent / run_id).symlink_to(tmp_path, target_is_directory=True)
     with pytest.raises(ProductionPathError, match="symlink"):
-        _timing_root_present(tmp_path, monitored=True)
+        _timing_roots_present(tmp_path, frozenset({TIMING_ID, SUCCESSOR_ID}))
 
 
 @pytest.mark.parametrize("version", ["planar.paths.mission.v1", "unknown"])

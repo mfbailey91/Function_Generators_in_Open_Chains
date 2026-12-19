@@ -26,6 +26,7 @@ from inequality_mechanisms.audits.p05a_memory import (
     verify_runtime_dimensions,
 )
 from inequality_mechanisms.audits.p05a_monitored_admission import budget, is_monitored
+from inequality_mechanisms.audits.p05a_qualification import DIAGNOSTIC_SHAPES
 from inequality_mechanisms.audits.planar_paths import (
     PlanarRunAdmission,
     RunAdmissionError,
@@ -73,10 +74,6 @@ _SCHEMA = "planar.paths.p05a.single_task.v1"
 _REHEARSAL = "p05a_rehearsal_v1"
 _TASK = ("span_j1_175_j2_175", "application", "application_000")
 _SMALL = (5, 4, 16)
-_PROPOSED = {
-    "p05a_probe_timing_v1": (65, 32, 512),
-    "p05a_probe_spatial_v1": (129, 32, 256),
-}
 _PHASES = ("generation", "independent_replay")
 _FAMILIES = {"primary": ("travel", "load", "loss"), "timed": ("with_waits", "no_waits")}
 
@@ -218,7 +215,7 @@ def _scope(
             ),
             int(graph.arrays["b_edges"].sum()),
         )
-    if _PROPOSED.get(w.run_id) != w.shape:
+    if DIAGNOSTIC_SHAPES.get(w.run_id) != w.shape:
         raise ValueError("P05A unknown diagnostic shape")
     # Never let the reduced-fixture adapter become a launch entry point.
     # Resolve the historical operands for review. Registration alone cannot
@@ -249,6 +246,7 @@ class AdmittedDiagnosticScope:
 
 def _worker_monitor(
     repo: Path,
+    run_id: str,
     config: Mapping[str, Any],
     ticket: Mapping[str, Any] | None,
     read_only: bool,
@@ -261,6 +259,7 @@ def _worker_monitor(
     if (
         ticket is None
         or ticket.get("resource_mode") != config["resource_mode"]
+        or ticket.get("run_id") != run_id
         or ticket.get("role") != ("readback" if read_only else "phase")
         or ticket.get("parent_pid") != os.getppid()
         or ticket.get("source_revision") != ticket.get("verifier_revision")
@@ -281,7 +280,7 @@ def _worker_monitor(
         raise RunAdmissionError("P05A monitored worker requires external progress")
     from .p05a_bounded_timing import bind_progress, progress, require_worker_monitor
 
-    require_worker_monitor(path)
+    require_worker_monitor(path, run_id)
     bind_progress(path)
     progress(stage="graph_setup", worker_pid=os.getpid())
     return path
@@ -305,9 +304,9 @@ def load_admitted_diagnostic_scope(
     admission, config = load_p05a_diagnostic_admission(
         repo, run_id, read_only=read_only
     )
-    monitor_path = _worker_monitor(repo, config, _worker_ticket, read_only)
+    monitor_path = _worker_monitor(repo, run_id, config, _worker_ticket, read_only)
     reduced = run_id == P05A_SOFTWARE_QUALIFICATION_ID
-    expected_shape = _SMALL if reduced else _PROPOSED.get(run_id)
+    expected_shape = _SMALL if reduced else DIAGNOSTIC_SHAPES.get(run_id)
     if (
         admission.status != "admitted"
         or admission.run_id != run_id

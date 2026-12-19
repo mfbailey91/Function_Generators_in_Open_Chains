@@ -9,6 +9,7 @@ from typing import Any
 
 from inequality_mechanisms.audits.p05a_monitored_admission import (
     MODE,
+    SUCCESSOR_ID,
     TIMING_ID,
     monitored_registry,
 )
@@ -93,9 +94,16 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
         if run_id == P05A_SOFTWARE_QUALIFICATION_ID
         else DIAGNOSTIC_SHAPES.get(run_id)
     )
-    monitored = run_id == TIMING_ID and monitored_registry(
-        _duplicate_safe_json(repo / P05A_MISSION_REL)
+    mission = _duplicate_safe_json(repo / P05A_MISSION_REL)
+    monitored = (
+        monitored_registry(mission) and run_id in mission["monitored_admissions"]
     )
+    live_monitor = None
+    if monitored and run_id == TIMING_ID:
+        add(
+            "historical_interruption",
+            "The original timing attempt is retained for custody.",
+        )
     try:
         _assert_no_symlink_components(repo, root, label="P05A registered root")
         if root.exists():
@@ -108,12 +116,24 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
                 p05a_bounded_timing,
             )
 
-            if os.path.lexists(p05a_bounded_timing.job_path()):
-                add("existing_authority", "The one-shot external job already exists.")
-            environment = capture_monitored_environment(repo)
+            if run_id == SUCCESSOR_ID:
+                if os.path.lexists(p05a_bounded_timing.job_path(run_id)):
+                    add(
+                        "existing_authority",
+                        "The one-shot external job already exists.",
+                    )
+                else:
+                    live_monitor = p05a_bounded_timing.probe_monitor()
+            environment = capture_monitored_environment(repo, run_id)
         else:
             environment = capture_population_environment(archive_root=root)
-    except (OSError, ValueError, ProductionPathError) as exc:
+    except (
+        OSError,
+        ValueError,
+        ProductionPathError,
+        MissionRegistryError,
+        subprocess.SubprocessError,
+    ) as exc:
         add("runtime_or_destination", str(exc))
         environment = capture_population_environment()
     identity = resource_execution_identity(
@@ -146,7 +166,7 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
             add(requirement, "This prerequisite has no admitted verification receipt.")
     else:
         try:
-            verify_p05a_admitted_inputs(repo, run)
+            verify_p05a_admitted_inputs(repo, run, read_only=run_id == TIMING_ID)
         except (
             OSError,
             MissionRegistryError,
@@ -165,6 +185,11 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
         "verified_predecessor_locks": lock_count,
         "processor": environment.get("processor"),
         **({"resource_mode": MODE, "static_v3_qualified": False} if monitored else {}),
+        **(
+            {"live_monitor": live_monitor}
+            if monitored and run_id == SUCCESSOR_ID
+            else {}
+        ),
         "shape": shape,
         "execution_adapter": "diagnostic" if shape is not None else None,
         "decision": "held" if blockers else "ready",

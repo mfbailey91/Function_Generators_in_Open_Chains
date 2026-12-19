@@ -367,3 +367,27 @@ The six timing records were derived on clean S with qualified Python
 Launch requires a ready status, 36 matching locks, both isolated startup
 flags and one thread per numerical pool. No scientific credit is assigned
 until the fresh numerical reader and offline receipt checks agree.
+
+### Interrupted v1 and successor source preparation
+
+The separately supplied incremental bundle matched the live original
+admission `d82db1e473fd0c2796bbadc38c29266eb651db97` and its required
+ancestor. Read-only verification matched the original generation journal
+to the admitted source, on-disk archive, and authenticated external
+authority. There is one settled interrupted attempt, no published shard,
+no independent replay, no reader reservation, and zero verified rows.
+
+Generation charged 505.667569 metered CPU seconds. The enclosing
+coordinator measured 529.168125 CPU seconds and 515.735992 wall seconds.
+These receipts overlap. The last observed progress was four-bar,
+historical B, with waits, certified pass, tick 165. The interruption
+preserves these observations and charges. The original solver state is
+unavailable for resumption.
+
+On December 18, 2026, the owner authorized one separately registered
+65/32/512 successor. Its scope includes one generation, one independent
+replay, and one sealed numerical readback. The combined ceiling is
+64,800 CPU seconds and 86,400 wall seconds with zero numerical retries.
+The owner accepted the limitations of sampled memory monitoring. Source
+preparation reserves the sibling ID until its clean-source admission is
+verified and committed.

@@ -8,6 +8,10 @@ from pathlib import Path
 
 import pytest
 
+from inequality_mechanisms.audits.p05a_monitored_admission import (
+    SUCCESSOR_ID,
+    TIMING_ID,
+)
 from inequality_mechanisms.audits.planar_paths import RunAdmissionError
 from inequality_mechanisms.experiments.planar_paths import p05a_bounded_timing as timing
 
@@ -21,6 +25,54 @@ def test_duplicate_job_preserves_existing_authority(tmp_path: Path) -> None:
     with pytest.raises(RunAdmissionError):
         timing.require_active_supervisor(first, "generation")
     assert first.path.read_bytes() == before
+
+
+def test_successor_status_is_distinct_and_read_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = tmp_path / TIMING_ID
+    original.mkdir()
+    payload = {"run_id": TIMING_ID, "state": "failed"}
+    timing._write(original / "status.json", payload)
+    monkeypatch.setattr(timing, "job_path", lambda run_id: tmp_path / run_id)
+    assert timing.status(TIMING_ID) == payload
+    assert timing.status(SUCCESSOR_ID)["state"] == "not_started"
+    assert set(tmp_path.iterdir()) == {original}
+    successor = tmp_path / SUCCESSOR_ID
+    successor.mkdir()
+    timing._write(successor / "status.json", payload)
+    with pytest.raises(RunAdmissionError, match="different run"):
+        timing.status(SUCCESSOR_ID)
+
+
+def test_original_run_has_no_launch_entry(tmp_path: Path) -> None:
+    with pytest.raises(RunAdmissionError, match="exact successor"):
+        timing.launch(tmp_path, TIMING_ID)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_detached_child_retains_exclusive_host_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(timing, "_lock_path", lambda: tmp_path / "host.lock")
+    with timing._host_lock() as fd:
+        child = subprocess.Popen(
+            [sys.executable, "-I", "-B", "-c", "import sys;sys.stdin.buffer.read(1)"],
+            pass_fds=(fd,),
+            start_new_session=True,
+            stdin=subprocess.PIPE,
+        )
+    try:
+        with (
+            pytest.raises(RunAdmissionError, match="coordinator is active"),
+            timing._host_lock(),
+        ):
+            pytest.fail("Detached child lost its host claim")
+    finally:
+        child.communicate(b"1", timeout=10)
+    assert child.returncode == 0
+    with timing._host_lock():
+        assert list(tmp_path.iterdir()) == [tmp_path / "host.lock"]
 
 
 @pytest.mark.parametrize(

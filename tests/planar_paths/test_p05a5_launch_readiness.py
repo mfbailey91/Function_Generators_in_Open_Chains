@@ -6,7 +6,12 @@ import pytest
 
 from inequality_mechanisms.audits import p05a_launch_readiness as readiness
 from inequality_mechanisms.audits.p05a_launch_readiness import launch_readiness
-from inequality_mechanisms.audits.p05a_monitored_admission import MODE, TIMING_ID
+from inequality_mechanisms.audits.p05a_monitored_admission import (
+    MODE,
+    SUCCESSOR_ID,
+    TIMING_ID,
+    TIMING_IDS,
+)
 from inequality_mechanisms.audits.planar_p05a import inspect_p05a_run
 from inequality_mechanisms.audits.v4_production_guard import (
     P05A_RESULT_PARENT,
@@ -26,10 +31,15 @@ RESERVED_BLOCKERS = {
 
 def _outputs() -> tuple[bool, ...]:
     parent = REPO / P05A_RESULT_PARENT
-    return parent.exists(), (parent / TIMING_ID).exists(), (parent / SPATIAL).exists()
+    return (
+        parent.exists(),
+        (parent / TIMING_ID).exists(),
+        (parent / SPATIAL).exists(),
+        (parent / SUCCESSOR_ID).exists(),
+    )
 
 
-@pytest.mark.parametrize("run_id", [SPATIAL, TIMING_ID])
+@pytest.mark.parametrize("run_id", [SPATIAL, TIMING_ID, SUCCESSOR_ID])
 def test_diagnostic_readiness_respects_the_registered_stage(run_id):
     before = _outputs()
     run = inspect_p05a_run(REPO, run_id)
@@ -44,12 +54,15 @@ def test_diagnostic_readiness_respects_the_registered_stage(run_id):
         assert blockers >= RESERVED_BLOCKERS
         assert not (REPO / run.registered_root).exists()
     else:
-        assert run_id == TIMING_ID and run.status == "admitted"
+        assert run_id in TIMING_IDS and run.status == "admitted"
         assert report["resource_mode"] == MODE
         assert report["static_v3_qualified"] is False
         assert tuple(report["shape"]) == (65, 32, 512)
         assert not blockers.intersection(RESERVED_BLOCKERS)
-        assert ("fresh_destination" in blockers) == before[1]
+        assert ("fresh_destination" in blockers) == (
+            REPO / run.registered_root
+        ).exists()
+        assert ("historical_interruption" in blockers) == (run_id == TIMING_ID)
 
 
 def test_unknown_readiness_request_cannot_choose_an_output_path():
@@ -57,7 +70,7 @@ def test_unknown_readiness_request_cannot_choose_an_output_path():
         launch_readiness(REPO, "../planar_2r_v1")
 
 
-@pytest.mark.parametrize("run_id", [SPATIAL, TIMING_ID])
+@pytest.mark.parametrize("run_id", [SPATIAL, TIMING_ID, SUCCESSOR_ID])
 def test_failed_identity_checks_keep_other_blockers_visible(monkeypatch, run_id):
     def invalid_protocol(_repo):
         raise FileNotFoundError("missing protocol")
@@ -76,6 +89,6 @@ def test_failed_identity_checks_keep_other_blockers_visible(monkeypatch, run_id)
     if report["registry_status"] == "reserved":
         assert blockers >= RESERVED_BLOCKERS
     else:
-        assert run_id == TIMING_ID and report["resource_mode"] == MODE
+        assert run_id in TIMING_IDS and report["resource_mode"] == MODE
         assert not blockers.intersection(RESERVED_BLOCKERS)
     assert _outputs() == before

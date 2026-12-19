@@ -10,7 +10,11 @@ from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
-from inequality_mechanisms.audits.p05a_monitored_admission import TIMING_ID
+from inequality_mechanisms.audits.p05a_monitored_admission import (
+    SUCCESSOR_ID,
+    TIMING_ID,
+    TIMING_IDS,
+)
 from inequality_mechanisms.audits.planar_p05a import (
     P05A_CONFIG_SCHEMA,
     P05A_SOFTWARE_QUALIFICATION_ID,
@@ -61,12 +65,21 @@ def reserved_test_repo(source: Path, scratch: Path, run_id: str) -> Path:
     run = inspect_p05a_run(source, run_id)
     if run.status == "reserved":
         return source
-    if run_id != TIMING_ID:
+    if run_id not in TIMING_IDS:
         raise AssertionError("Only timing may leave the reserved state")
     repo = scratch / "reserved"
     manifest = repo / P05A_MISSION_REL
     manifest.parent.mkdir(parents=True)
-    manifest.write_bytes(_git(source, "show", f"{_RESERVED}:{P05A_MISSION_REL}"))
+    payload = json.loads(_git(source, "show", f"{_RESERVED}:{P05A_MISSION_REL}"))
+    if run_id == SUCCESSOR_ID:
+        payload["stages"][0]["result_roots"].append(
+            (P05A_RESULT_PARENT / SUCCESSOR_ID).as_posix()
+        )
+        payload["run_admissions"][SUCCESSOR_ID] = {
+            "status": "reserved",
+            "reason": "Successor is reserved in this software control",
+        }
+    _write_json(manifest, payload)
     assert inspect_p05a_run(repo, run_id).status == "reserved"
     return repo
 
@@ -90,6 +103,7 @@ def _clone_database(source: Path, destination: Path) -> None:
             str(P05A_MISSION_REL.parent / "resource_plan.json"),
             str(P05A_MISSION_REL.parent / "admissions"),
             str(P05A_PROTOCOL_REL.parent / f"{TIMING_ID}.json"),
+            str(P05A_PROTOCOL_REL.parent / f"{SUCCESSOR_ID}.json"),
             str(P05A_RESULT_PARENT),
         )
         _git(

@@ -22,11 +22,13 @@ activated planar 2R study.
 
 ## P05A bounded timing execution
 
-On 2026-12-18 the owner requested launch. Only the [65/32/512 timing
-diagnostic](codex/PLANAR_P05A/README.md) is admitted under the monitored
-one-attempt contract. Run generation, independent replay and one sealed
-readback, with no numerical retry. Spatial, calibration, deterministic
-and review IDs retain their dependency and resource gates.
+On 2026-12-18 the original 65/32/512 probe stopped during generation at
+the operator's request. Its authenticated charge is retained. The owner
+then authorized one [separately registered successor](codex/PLANAR_P05A/README.md)
+under the monitored one-attempt contract. Its allowance covers generation,
+independent replay and one sealed readback with zero numerical retries.
+Spatial, calibration, deterministic and review IDs retain their dependency
+and resource gates.
 
 ## Separate V4.8 mission
 

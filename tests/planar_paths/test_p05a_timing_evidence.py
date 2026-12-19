@@ -1,21 +1,40 @@
 import copy
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from itertools import product
 from pathlib import Path
 
 import pytest
-from scripts.check_planar_p05a_timing_evidence import _check_proof_keys, _check_readback
+from scripts.check_planar_p05a_timing_evidence import (
+    _check_monitored_charges,
+    _check_proof_keys,
+    _check_readback,
+    _summarize_by_arm_domain,
+)
 
+from inequality_mechanisms.audits.p05a_monitored_admission import (
+    MODE,
+    SUCCESSOR_ID,
+    TIMING_ID,
+)
 from inequality_mechanisms.audits.p05a_qualification import PHASES
+from inequality_mechanisms.audits.planar_paths import RunAdmissionError
 from inequality_mechanisms.audits.v4_production_guard import ProductionIdentity
-from inequality_mechanisms.experiments.planar_paths.p05a_diagnostic import _check_roster
+from inequality_mechanisms.experiments.planar_paths.p05a_bounded_timing import _digest
+from inequality_mechanisms.experiments.planar_paths.p05a_diagnostic import (
+    _check_roster,
+    _worker_monitor,
+)
 from inequality_mechanisms.experiments.planar_paths.p05a_meter import (
     readback_measurement_valid,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
     load_p05a_protocol,
 )
-from inequality_mechanisms.experiments.planar_paths.p05a_recovery import SealedPackage
+from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
+    AttemptRequest,
+    MeterReceipt,
+    SealedPackage,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -69,30 +88,36 @@ def test_twelve_distinct_authenticated_timing_proof_keys_are_required():
         _check_proof_keys(observation, [*proofs[:-1], proofs[0]])
 
 
-def test_readback_receipt_rejects_truncation_fewer_proofs_and_wrong_seal(tmp_path):
-    identity = ProductionIdentity(
-        source_revision="a" * 40,
-        config_digest="b" * 64,
-        bank_digest="c" * 64,
-        task_digest="d" * 64,
-        campaign_id="planar_2r_p05a_v1/p05a_probe_timing_v1",
+def _package(tmp_path, run_id):
+    return SealedPackage(
+        root=tmp_path,
+        identity=ProductionIdentity(
+            source_revision="a" * 40,
+            config_digest="b" * 64,
+            bank_digest="c" * 64,
+            task_digest="d" * 64,
+            campaign_id=f"planar_2r_p05a_v1/{run_id}",
+        ),
+        status="completed",
+        manifest_sha256="e" * 64,
+        ledger_sha256="f" * 64,
+        shards=(),
+        missing_shard_ids=(),
+        spent_cpu_microseconds=0,
+        protected_locks=36,
+        retained_bytes=0,
+        interrupted_final_link=False,
+        published_by=(),
+        metered_attempts=(),
     )
-    manifest = "e" * 64
-    package = SealedPackage(
-        tmp_path,
-        identity,
-        "completed",
-        manifest,
-        "f" * 64,
-        (),
-        (),
-        0,
-        36,
-        0,
-        False,
-        (),
-        (),
-    )
+
+
+@pytest.mark.parametrize("run_id", [TIMING_ID, SUCCESSOR_ID])
+def test_readback_receipt_rejects_truncation_fewer_proofs_and_wrong_seal(
+    tmp_path, run_id
+):
+    package = _package(tmp_path, run_id)
+    identity, manifest = package.identity, package.manifest_sha256
     digests = dict.fromkeys(PHASES, "f" * 64)
     config = {
         "sealed_verification": {"cpu_seconds": 5, "wall_seconds": 6, "max_attempts": 1},
@@ -124,7 +149,14 @@ def test_readback_receipt_rejects_truncation_fewer_proofs_and_wrong_seal(tmp_pat
     _check_readback(receipt, package, digests, config)
     fewer = copy.deepcopy(receipt)
     fewer["measurement"]["proof_events_by_phase"]["generation"] = 11
-    for invalid in ({}, fewer, receipt | {"manifest_sha256": "0" * 64}):
+    foreign_run = TIMING_ID if run_id == SUCCESSOR_ID else SUCCESSOR_ID
+    foreign = asdict(_package(tmp_path, foreign_run).identity)
+    for invalid in (
+        {},
+        fewer,
+        receipt | {"manifest_sha256": "0" * 64},
+        receipt | {"identity": foreign},
+    ):
         with pytest.raises(ValueError, match="reader receipt differs"):
             _check_readback(invalid, package, digests, config)
     for field, value in (
@@ -159,3 +191,91 @@ def test_measured_censorship_keeps_actual_spending_above_limit():
     assert readback_measurement_valid(measured, limits)
     assert not readback_measurement_valid(measured | {"status": "completed"}, limits)
     assert not readback_measurement_valid(measured | {"cpu_microseconds": -1}, limits)
+
+
+def test_successor_offline_monitor_requires_both_exact_phase_charges(tmp_path):
+    requests = tuple(
+        AttemptRequest(f"attempt_{index:04d}", phase[0] * 64, 200, phase)
+        for index, phase in enumerate(PHASES, start=1)
+    )
+    receipts = tuple(
+        MeterReceipt(
+            request.attempt_id,
+            request.binding_sha256,
+            "completed",
+            100,
+            30,
+            20,
+            50,
+            100,
+            "f" * 64,
+        )
+        for request in requests
+    )
+    package = replace(
+        _package(tmp_path, SUCCESSOR_ID),
+        attempt_requests=requests,
+        metered_attempts=receipts,
+    )
+    report = {
+        "phases": [
+            {
+                "role": phase,
+                "charged_microseconds": receipt.cpu_microseconds,
+                "charge_sha256": _digest(asdict(receipt)),
+            }
+            for phase, receipt in zip(PHASES, receipts, strict=True)
+        ]
+        + [{"role": "verify"}]
+    }
+    _check_monitored_charges(package, report, 100)
+    modified = copy.deepcopy(report)
+    modified["phases"][0]["charged_microseconds"] += 1
+    with pytest.raises(ValueError, match="phase charges differ"):
+        _check_monitored_charges(package, modified, 100)
+    modified = copy.deepcopy(report)
+    modified["phases"][0]["charge_sha256"] = report["phases"][1]["charge_sha256"]
+    with pytest.raises(ValueError, match="phase charges differ"):
+        _check_monitored_charges(package, modified, 100)
+
+
+def test_successor_scope_refuses_a_predecessor_worker_ticket(tmp_path):
+    with pytest.raises(RunAdmissionError, match="live supervisor ticket"):
+        _worker_monitor(
+            tmp_path,
+            SUCCESSOR_ID,
+            {"resource_mode": MODE},
+            {"resource_mode": MODE, "run_id": TIMING_ID},
+            False,
+        )
+
+
+def test_review_summary_preserves_all_five_outcomes_and_unresolved_status():
+    protocol = load_p05a_protocol(REPO)
+    primary = _rows(protocol, "objective", ("travel", "load", "loss"))
+    timed = _rows(protocol, "policy", ("with_waits", "no_waits"))
+    for row in primary:
+        row.update(status="completed", value=1.0)
+    for row in timed:
+        row.update(status="unresolved", loss=None, optimistic_loss=0.5)
+    obs = {"route_results": primary, "timed_results": timed}
+    _check_roster(protocol, obs)
+    summary = _summarize_by_arm_domain(obs)
+    assert len(summary) == 6
+    assert len({(row["arm_id"], row["domain"]) for row in summary}) == 6
+    for item in summary:
+        assert set(item) == {
+            "arm_id",
+            "domain",
+            "travel",
+            "load",
+            "loss",
+            "timed_loss_with_waits",
+            "timed_loss_no_waits",
+        }
+        assert item["timed_loss_no_waits"] == {
+            "status": "unresolved",
+            "value": None,
+            "optimistic_loss": 0.5,
+            "reachability": None,
+        }

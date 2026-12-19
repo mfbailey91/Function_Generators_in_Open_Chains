@@ -12,9 +12,9 @@ from inequality_mechanisms.audits.p05a_calibration import (
 )
 from inequality_mechanisms.audits.p05a_memory_monitored import MONITORED_MEMORY_SCHEMA
 from inequality_mechanisms.audits.p05a_monitored_admission import (
-    MEMORY,
     MODE,
-    TIMING_ID,
+    TIMING_IDS,
+    memory_path,
     monitored_registry,
 )
 from inequality_mechanisms.audits.planar_p05a import (
@@ -54,22 +54,30 @@ from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
 from inequality_mechanisms.search.timed_paths_streaming import streaming_memory
 
 
-def _timing_root_present(repo: Path, monitored: bool) -> bool:
-    """Allow only the admitted timing directory, regardless of its progress."""
+def _timing_roots_present(
+    repo: Path, admitted_timings: frozenset[str]
+) -> dict[str, bool]:
+    """Allow only exact admitted timing directories, including the spent one."""
+    if not admitted_timings.issubset(TIMING_IDS):
+        raise ValueError("P05A has an unknown timing admission")
     parent = repo / P05A_RESULT_PARENT
-    timing = parent / TIMING_ID
-    _assert_no_symlink_components(repo, timing, label="P05A timing destination")
+    _assert_no_symlink_components(repo, parent, label="P05A results parent")
+    for run_id in admitted_timings:
+        _assert_no_symlink_components(
+            repo, parent / run_id, label="P05A timing destination"
+        )
     if not parent.exists():
-        return False
+        return dict.fromkeys(admitted_timings, False)
     if (
-        not monitored
+        not admitted_timings
         or not parent.is_dir()
         or any(
-            entry.name != TIMING_ID or not entry.is_dir() for entry in parent.iterdir()
+            entry.name not in admitted_timings or not entry.is_dir()
+            for entry in parent.iterdir()
         )
     ):
         raise ValueError("P05A has an unexpected scientific output")
-    return timing.is_dir()
+    return {run_id: (parent / run_id).is_dir() for run_id in sorted(admitted_timings)}
 
 
 def verify_candidate(repo: Path) -> dict[str, object]:
@@ -83,22 +91,22 @@ def verify_candidate(repo: Path) -> dict[str, object]:
     monitored = monitored_registry(registry)
     if not monitored and registry.get("launch_authorization") != "software_only":
         raise ValueError("P05A has an unexpected scientific authorization")
-    occupied = _timing_root_present(repo, monitored)
+    admitted_timings: set[str] = set()
     statuses = {}
     for root in mission.result_roots:
         run = inspect_p05a_run(repo, Path(root).name)
         statuses[run.run_id] = run.status
-        if monitored and run.run_id == TIMING_ID:
+        if monitored and run.run_id in TIMING_IDS and run.status == "admitted":
             _, config, _ = _verify_admitted_contract(repo, run, read_only=True)
             pin = _input_lock(config["memory_preflight"], label="monitored record")
-            if pin.path != MEMORY.as_posix():
+            if pin.path != memory_path(run.run_id).as_posix():
                 raise ValueError("P05A monitored memory record has the wrong path")
             record = _duplicate_safe_json(_verified_input_file(repo, pin))
             if (
                 record.get("schema_version") != MONITORED_MEMORY_SCHEMA
                 or record.get("resource_mode") != MODE
                 or record.get("static_v3_qualified") is not False
-                or record.get("run_id") != TIMING_ID
+                or record.get("run_id") != run.run_id
                 or record.get("protocol_sha256") != protocol.digest
                 or record["design"]["settings"] != config["settings"]
                 or record["design"]["source_revision"]
@@ -109,6 +117,7 @@ def verify_candidate(repo: Path) -> dict[str, object]:
                 != diagnostic_workload_digest(config, run.expected_shards)
             ):
                 raise ValueError("P05A monitored record differs from the admission")
+            admitted_timings.add(run.run_id)
             continue
         if run.status != "reserved" or (repo / root).exists():
             raise ValueError("P05A has an unexpected open scientific scope")
@@ -119,6 +128,7 @@ def verify_candidate(repo: Path) -> dict[str, object]:
                 raise
         else:
             raise ValueError("P05A reserved root passed generation preflight")
+    occupied = _timing_roots_present(repo, frozenset(admitted_timings))
     calibration = build_resource_workload(protocol.config, scope="calibration")
     deterministic = build_resource_workload(
         protocol.config,
@@ -159,9 +169,10 @@ def verify_candidate(repo: Path) -> dict[str, object]:
             len(key.attempts) for key in deterministic
         ),
         "check_scope": "software_and_registry_only",
-        "timing_root_present": occupied,
+        "timing_root_present": any(occupied.values()),
+        "timing_roots_present": occupied,
         "timing_resource_mode": MODE if monitored else None,
-        "verified_probe_rows": None if occupied else 0,
+        "verified_probe_rows": None if any(occupied.values()) else 0,
         "verified_calibration_attempts": 0,
         "verified_deterministic_attempts": 0,
         "numerical_gate": inventory["status"],
