@@ -505,3 +505,21 @@ checks, a disposable double-delay test, a true observer-loss test and a
 30-row reduced readback. All 3,122 tests on the launched source are
 accounted for in the [validation record](timing_v3/verification/validation-final.json).
 The live v3 checkout remains pinned to its failed attempt. No retry occurred.
+
+## 2026-12-19 · Fourth 65/32/512 timing attempt
+
+The owner separately authorized one full-size timing attempt after the
+independent driver monitor repair at `f3c40e1a726560fa227dfb0e424777854f2966e3`.
+The attached v3 package and incremental bundle passed their checksums and
+Git ancestry check. Its repair patch matches the exact commit. The v1
+interruption and v2/v3 generation failures retain their original archives,
+claims and charges. V4 uses a separate clean execution checkout.
+
+The v4 reservation inherits the frozen task, graph, 512-tick physical
+deadline, modeled workload and archive limits. The measured-memory policy
+allows an observed RSS stop at 1,792 MiB with a two-second sample-gap
+limit. The combined cap is 64,800 CPU seconds and 86,400 elapsed seconds
+across one generation, one independent replay and one sealed readback.
+There are zero numerical retries. The reservation provides zero verified
+scientific rows until all three phases and the offline seal checks pass.
+Spatial, calibration and deterministic campaigns remain reserved.

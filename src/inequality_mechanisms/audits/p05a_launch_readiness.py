@@ -12,6 +12,7 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     SUCCESSOR_ID,
     TIMING_ID,
     V3_ID,
+    V4_ID,
     monitored_registry,
 )
 from inequality_mechanisms.audits.p05a_qualification import DIAGNOSTIC_SHAPES, digest
@@ -28,6 +29,7 @@ from inequality_mechanisms.audits.v4_production_guard import (
     P05A_MISSION_REL,
     MissionRegistryError,
     ProductionPathError,
+    ProductionResumeError,
     ProductionSourceError,
     _assert_no_symlink_components,
     _duplicate_safe_json,
@@ -105,10 +107,10 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
             "historical_interruption",
             "The original timing attempt is retained for custody.",
         )
-    elif monitored and run_id == SUCCESSOR_ID:
+    elif monitored and run_id in (SUCCESSOR_ID, V3_ID):
         add(
             "historical_failure",
-            "The failed second timing attempt has spent its only generation start.",
+            "This failed timing attempt has spent its only generation start.",
         )
     try:
         _assert_no_symlink_components(repo, root, label="P05A registered root")
@@ -122,7 +124,7 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
                 p05a_bounded_timing,
             )
 
-            if run_id == V3_ID:
+            if run_id == V4_ID:
                 if os.path.lexists(p05a_bounded_timing.job_path(run_id)):
                     add(
                         "existing_authority",
@@ -173,13 +175,14 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
     else:
         try:
             verify_p05a_admitted_inputs(
-                repo, run, read_only=run_id in (TIMING_ID, SUCCESSOR_ID)
+                repo, run, read_only=run_id in (TIMING_ID, SUCCESSOR_ID, V3_ID)
             )
         except (
             OSError,
             MissionRegistryError,
             ProductionSourceError,
             ProductionPathError,
+            ProductionResumeError,
         ) as exc:
             add("admitted_inputs", str(exc))
     if shape is None:
@@ -193,7 +196,7 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
         "verified_predecessor_locks": lock_count,
         "processor": environment.get("processor"),
         **({"resource_mode": MODE, "static_v3_qualified": False} if monitored else {}),
-        **({"live_monitor": live_monitor} if monitored and run_id == V3_ID else {}),
+        **({"live_monitor": live_monitor} if monitored and run_id == V4_ID else {}),
         "shape": shape,
         "execution_adapter": "diagnostic" if shape is not None else None,
         "decision": "held" if blockers else "ready",

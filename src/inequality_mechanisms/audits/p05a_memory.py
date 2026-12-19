@@ -106,7 +106,11 @@ def verified_historical_dimensions(repo: Path, run_id: str) -> VerifiedGraphDime
     The amended clock leaves grid, edge order, physical case and task unchanged.
     The old timing resource measurements are not bounds on the new run.
     """
-    if run_id in ("p05a_probe_timing_v2", "p05a_probe_timing_v3"):
+    if run_id in (
+        "p05a_probe_timing_v2",
+        "p05a_probe_timing_v3",
+        "p05a_probe_timing_v4",
+    ):
         run_id = "p05a_probe_timing_v1"
     try:
         historical_id, digest, settings = _HISTORICAL[run_id]

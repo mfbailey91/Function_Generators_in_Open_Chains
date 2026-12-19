@@ -16,6 +16,7 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     SUCCESSOR_ID,
     TIMING_ID,
     V3_ID,
+    V4_ID,
 )
 from inequality_mechanisms.audits.p05a_qualification import PHASES
 from inequality_mechanisms.audits.planar_paths import RunAdmissionError
@@ -194,7 +195,7 @@ def test_measured_censorship_keeps_actual_spending_above_limit():
     assert not readback_measurement_valid(measured | {"cpu_microseconds": -1}, limits)
 
 
-@pytest.mark.parametrize("run_id", [SUCCESSOR_ID, V3_ID])
+@pytest.mark.parametrize("run_id", [SUCCESSOR_ID, V3_ID, V4_ID])
 def test_successor_offline_monitor_requires_both_exact_phase_charges(tmp_path, run_id):
     requests = tuple(
         AttemptRequest(f"attempt_{index:04d}", phase[0] * 64, 200, phase)
@@ -243,7 +244,14 @@ def test_successor_offline_monitor_requires_both_exact_phase_charges(tmp_path, r
 
 @pytest.mark.parametrize(
     "old_id,new_id",
-    [(TIMING_ID, SUCCESSOR_ID), (TIMING_ID, V3_ID), (SUCCESSOR_ID, V3_ID)],
+    [
+        (TIMING_ID, SUCCESSOR_ID),
+        (TIMING_ID, V3_ID),
+        (SUCCESSOR_ID, V3_ID),
+        (TIMING_ID, V4_ID),
+        (SUCCESSOR_ID, V4_ID),
+        (V3_ID, V4_ID),
+    ],
 )
 def test_successor_scope_refuses_a_predecessor_worker_ticket(tmp_path, old_id, new_id):
     with pytest.raises(RunAdmissionError, match="live supervisor ticket"):

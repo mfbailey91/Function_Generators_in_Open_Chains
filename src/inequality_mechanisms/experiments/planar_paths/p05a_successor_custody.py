@@ -1,4 +1,4 @@
-"""Read-only authentication of both settled P05A timing attempts."""
+"""Read-only authentication of the settled P05A timing attempts."""
 
 from __future__ import annotations
 
@@ -12,14 +12,19 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     SUCCESSOR_ID,
     TIMING_ID,
     V2_ADMISSION,
+    V3_ADMISSION,
+    V3_ID,
     V3_PREDECESSOR,
     V3_PREDECESSOR_SHA256,
+    V4_PREDECESSOR,
+    V4_PREDECESSOR_SHA256,
     pointer,
 )
 from inequality_mechanisms.audits.planar_p05a import inspect_p05a_run
 from inequality_mechanisms.audits.planar_paths import RunInput, _verified_input_file
 from inequality_mechanisms.audits.v4_production_guard import (
     P05A_MISSION_REL,
+    P05A_RESULT_PARENT,
     ProductionResumeError,
     _assert_no_symlink_components,
     _duplicate_safe_json,
@@ -31,7 +36,10 @@ from inequality_mechanisms.experiments.planar_paths.p05a_execution import (
     _saved_diagnostic,
     recover_diagnostic_receipt,
 )
-from inequality_mechanisms.experiments.planar_paths.p05a_meter import DurableSupervisor
+from inequality_mechanisms.experiments.planar_paths.p05a_meter import (
+    DurableSupervisor,
+    MeterUnavailable,
+)
 from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
     _admitted_recovery_limits,
     _check_accounting,
@@ -68,20 +76,83 @@ def failed_predecessor(repo: Path) -> dict[str, Any]:
     return second
 
 
-def _settled_predecessor(repo: Path, run_id: str) -> dict[str, Any]:
-    """Match one original signed reservation, settlement and unsealed archive."""
+def v3_failed_predecessor(repo: Path) -> dict[str, Any]:
+    """Authenticate all three spent attempts without modifying their checkouts."""
+    _verified_input_file(
+        repo, RunInput(V3_PREDECESSOR.as_posix(), V3_PREDECESSOR_SHA256)
+    )
+    failed_predecessor(repo)
+    third = _settled_predecessor(repo, V3_ID)
+    if pointer(V4_PREDECESSOR, third)["sha256"] != V4_PREDECESSOR_SHA256:
+        raise ProductionResumeError("P05A third timing custody record changed")
+    return third
+
+
+def _predecessor_contract(run_id: str) -> tuple[str, str, int]:
+    if run_id == TIMING_ID:
+        return ORIGINAL_ADMISSION, "interrupted", 505_667_569
+    if run_id == SUCCESSOR_ID:
+        return V2_ADMISSION, "failed", 124_809_852
+    if run_id == V3_ID:
+        return V3_ADMISSION, "failed", 165_218_479
+    raise ProductionResumeError("P05A unknown timing predecessor")
+
+
+def _authenticate_predecessor(
+    run_id: str,
+) -> tuple[Path, DurableSupervisor, dict[str, Any]]:
+    """Resolve the original physical archive from its signed terminal status."""
     from .p05a_bounded_timing import _read, _read_secret, job_path
 
-    if run_id == TIMING_ID:
-        revision, outcome, charge = ORIGINAL_ADMISSION, "interrupted", 505_667_569
-    elif run_id == SUCCESSOR_ID:
-        revision, outcome, charge = V2_ADMISSION, "failed", 124_809_852
-    else:
-        raise ProductionResumeError("P05A unknown timing predecessor")
-
-    repo = repo.resolve(strict=True)
+    revision, _, _ = _predecessor_contract(run_id)
     folder = job_path(run_id)
+    _assert_no_symlink_components(folder.parent, folder, label="P05A timing authority")
     authority = DurableSupervisor(folder / "authority.json", _read_secret(folder))
+    _require_single_link(folder / "status.json")
+    try:
+        status = _read(folder / "status.json")
+        with authority._transaction() as state:
+            signed = state.get("bounded_timing_v1")
+    except (ValueError, MeterUnavailable) as exc:
+        raise ProductionResumeError(
+            "P05A predecessor monitor could not authenticate"
+        ) from exc
+    if status != signed:
+        raise ProductionResumeError("P05A predecessor monitor record differs")
+    if (
+        status.get("run_id") != run_id
+        or status.get("root") != (P05A_RESULT_PARENT / run_id).as_posix()
+        or status.get("source_revision") != revision
+        or status.get("role") != "generation"
+        or status.get("state") != "failed"
+        or not isinstance(status.get("phases"), list)
+        or len(status["phases"]) != 1
+        or not isinstance(status.get("repo"), str)
+    ):
+        raise ProductionResumeError(
+            "P05A predecessor lacks its terminal generation status"
+        )
+    checkout = Path(status["repo"])
+    if (
+        not checkout.is_absolute()
+        or checkout.resolve(strict=True).as_posix() != status["repo"]
+        or not checkout.is_dir()
+    ):
+        raise ProductionResumeError("P05A predecessor checkout is not physical")
+    return checkout, authority, status
+
+
+def historical_timing_repo(run_id: str) -> Path:
+    """Return the verified host checkout that retains this run's original files."""
+    checkout, _, _ = _authenticate_predecessor(run_id)
+    return checkout
+
+
+def _settled_predecessor(repo: Path, run_id: str) -> dict[str, Any]:
+    """Match one original signed reservation, settlement and unsealed archive."""
+    revision, outcome, charge = _predecessor_contract(run_id)
+    checkout, authority, status = _authenticate_predecessor(run_id)
+    repo = repo.resolve(strict=True)
     run = inspect_p05a_run(repo, run_id)
     saved = _saved_diagnostic(repo, run_id, authority)
     if run.config is None or saved is None:
@@ -97,10 +168,14 @@ def _settled_predecessor(repo: Path, run_id: str) -> dict[str, Any]:
         limits,
         caps,
     )
-    if identity.source_revision != revision or _supervisor_key(genesis) != key:
+    if (
+        identity.source_revision != revision
+        or _supervisor_key(genesis) != key
+        or status["root"] != run.registered_root
+    ):
         raise ProductionResumeError("P05A predecessor admission differs")
-    root = repo / run.registered_root
-    _assert_no_symlink_components(repo, root, label="P05A settled predecessor")
+    root = checkout / run.registered_root
+    _assert_no_symlink_components(checkout, root, label="P05A settled predecessor")
     ledger_path = root / "resume.json"
     _require_single_link(ledger_path)
     ledger = _duplicate_safe_json(ledger_path)
@@ -135,32 +210,26 @@ def _settled_predecessor(repo: Path, run_id: str) -> dict[str, Any]:
         raise ProductionResumeError(
             "P05A predecessor differs from its single settled generation"
         )
-    _require_single_link(folder / "status.json")
-    status = _read(folder / "status.json")
-    with authority._transaction() as state:
-        if status != state.get("bounded_timing_v1"):
-            raise ProductionResumeError("P05A predecessor monitor record differs")
-    if (
-        status["run_id"] != run_id
-        or status["repo"] != str(repo)
-        or status["root"] != run.registered_root
-        or status["source_revision"] != identity.source_revision
-        or status["role"] != "generation"
-        or status["state"] != "failed"
-        or len(status["phases"]) != 1
-    ):
-        raise ProductionResumeError(
-            "P05A predecessor lacks its terminal generation status"
-        )
     phase = status["phases"][0]
+    progress = phase["worker_progress"]
     if run_id == TIMING_ID:
         if not status["reason"].startswith("KeyboardInterrupt"):
             raise ProductionResumeError("P05A operator interruption differs")
     elif (
         status["reason"] != "RunAdmissionError: Phase exited 1"
         or phase["returncode"] != 1
-        or phase["worker_progress"]["reason"]
-        != "P05A worker requires its live outer observer"
+        or (
+            run_id == SUCCESSOR_ID
+            and progress["reason"] != "P05A worker requires its live outer observer"
+        )
+        or (
+            run_id == V3_ID
+            and (
+                not progress["reason"].startswith("P05A observer expired heartbeat ")
+                or progress["stage"] != "stage_started"
+                or not progress["stage_id"].endswith("/65.32.512/cold_lattice")
+            )
+        )
     ):
         raise ProductionResumeError("P05A predecessor observer failure differs")
     return {
@@ -181,5 +250,5 @@ def _settled_predecessor(repo: Path, run_id: str) -> dict[str, Any]:
         "outer_cpu_seconds": status["total_cpu_seconds"],
         "outer_wall_seconds": status["total_wall_seconds"],
         "observed_tree_rss_bytes": phase["peak_tree_rss_bytes"],
-        "last_worker_progress": phase["worker_progress"],
+        "last_worker_progress": progress,
     }

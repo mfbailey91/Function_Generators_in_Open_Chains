@@ -1,9 +1,11 @@
 # P05A planar 2R timing diagnostic
 
 The [third timing attempt](timing_v3/REVIEW.md) stopped in generation
-with **0/30 verified rows**. All three timing starts are spent. The
-driver monitor repair has passed disposable checks only. It does not
-reopen a registered result root or authorize another start.
+with **0/30 verified rows**. Those three starts remain spent. After the
+driver monitor repair, the owner authorized one new full-size timing
+attempt at the same caps. V4 requires its own clean-source admission,
+fresh result root and host claim. Follow its [progress](progress.json)
+and [run log](RUN_LOG.md).
 
 
 Implementation follows the owner’s P05A request on the existing draft

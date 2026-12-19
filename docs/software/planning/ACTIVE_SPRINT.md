@@ -31,9 +31,11 @@ The v2 worker stopped at its observer check with zero verified rows.
 On 2026-12-19 the owner approved one fresh v3 run under the same limits
 after the observer repair. The [third run](codex/PLANAR_P05A/timing_v3/REVIEW.md)
 also stopped in generation. All three starts are spent. The follow-up
-driver repair has been exercised only in software controls.
-Spatial, calibration, deterministic and review IDs retain their dependency
-and resource gates.
+driver repair passed the software controls. The owner then authorized one
+fresh 65/32/512 v4 attempt under the same observed-memory, CPU and wall caps,
+with zero numerical retries. Its separate registry, archive and authority
+must authenticate the three settled predecessors. Spatial, calibration,
+deterministic and review IDs retain their dependency and resource gates.
 
 ## Separate V4.8 mission
 

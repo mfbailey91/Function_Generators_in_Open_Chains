@@ -14,6 +14,7 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     TIMING_ID,
     TIMING_IDS,
     V3_ID,
+    V4_ID,
 )
 from inequality_mechanisms.audits.planar_p05a import (
     _candidate_shards,
@@ -94,6 +95,7 @@ def test_timing_output_presence_requires_each_exact_admission(tmp_path):
     timing = parent / TIMING_ID
     original = frozenset({TIMING_ID})
     both = original | {SUCCESSOR_ID}
+    through_v3 = both | {V3_ID}
     assert _timing_roots_present(tmp_path, original) == {TIMING_ID: False}
     assert not parent.exists()
     timing.mkdir(parents=True)
@@ -116,10 +118,17 @@ def test_timing_output_presence_requires_each_exact_admission(tmp_path):
         TIMING_ID: True,
         SUCCESSOR_ID: True,
         V3_ID: False,
+        V4_ID: False,
     }
     (parent / V3_ID).mkdir()
     with pytest.raises(ValueError, match="unexpected"):
         _timing_roots_present(tmp_path, both)
+    assert _timing_roots_present(tmp_path, through_v3) == dict.fromkeys(
+        through_v3, True
+    )
+    (parent / V4_ID).mkdir()
+    with pytest.raises(ValueError, match="unexpected"):
+        _timing_roots_present(tmp_path, through_v3)
     assert _timing_roots_present(tmp_path, TIMING_IDS) == dict.fromkeys(
         TIMING_IDS, True
     )
@@ -128,7 +137,7 @@ def test_timing_output_presence_requires_each_exact_admission(tmp_path):
         _timing_roots_present(tmp_path, TIMING_IDS)
 
 
-@pytest.mark.parametrize("run_id", [TIMING_ID, SUCCESSOR_ID, V3_ID])
+@pytest.mark.parametrize("run_id", [TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID])
 def test_timing_output_alias_is_rejected_even_if_admitted(tmp_path, run_id):
     parent = tmp_path / P05A_RESULT_PARENT
     parent.mkdir(parents=True)

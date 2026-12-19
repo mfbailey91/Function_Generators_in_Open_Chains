@@ -12,6 +12,7 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     SUCCESSOR_ID,
     TIMING_ID,
     V3_ID,
+    V4_ID,
 )
 from inequality_mechanisms.audits.planar_paths import RunAdmissionError
 from inequality_mechanisms.experiments.planar_paths import p05a_bounded_timing as timing
@@ -30,7 +31,14 @@ def test_duplicate_job_preserves_existing_authority(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "old_id,new_id",
-    [(TIMING_ID, SUCCESSOR_ID), (TIMING_ID, V3_ID), (SUCCESSOR_ID, V3_ID)],
+    [
+        (TIMING_ID, SUCCESSOR_ID),
+        (TIMING_ID, V3_ID),
+        (TIMING_ID, V4_ID),
+        (SUCCESSOR_ID, V3_ID),
+        (SUCCESSOR_ID, V4_ID),
+        (V3_ID, V4_ID),
+    ],
 )
 def test_successor_status_is_distinct_and_read_only(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, old_id: str, new_id: str
@@ -50,7 +58,7 @@ def test_successor_status_is_distinct_and_read_only(
         timing.status(new_id)
 
 
-@pytest.mark.parametrize("run_id", [TIMING_ID, SUCCESSOR_ID])
+@pytest.mark.parametrize("run_id", [TIMING_ID, SUCCESSOR_ID, V3_ID])
 def test_historical_run_has_no_launch_entry(tmp_path: Path, run_id: str) -> None:
     with pytest.raises(RunAdmissionError, match="exact successor"):
         timing.launch(tmp_path, run_id)

@@ -12,6 +12,7 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     TIMING_ID,
     TIMING_IDS,
     V3_ID,
+    V4_ID,
 )
 from inequality_mechanisms.audits.planar_p05a import inspect_p05a_run
 from inequality_mechanisms.audits.v4_production_guard import (
@@ -38,10 +39,11 @@ def _outputs() -> tuple[bool, ...]:
         (parent / SPATIAL).exists(),
         (parent / SUCCESSOR_ID).exists(),
         (parent / V3_ID).exists(),
+        (parent / V4_ID).exists(),
     )
 
 
-@pytest.mark.parametrize("run_id", [SPATIAL, TIMING_ID, SUCCESSOR_ID, V3_ID])
+@pytest.mark.parametrize("run_id", [SPATIAL, TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID])
 def test_diagnostic_readiness_respects_the_registered_stage(run_id):
     before = _outputs()
     run = inspect_p05a_run(REPO, run_id)
@@ -65,9 +67,9 @@ def test_diagnostic_readiness_respects_the_registered_stage(run_id):
             REPO / run.registered_root
         ).exists()
         assert ("historical_interruption" in blockers) == (run_id == TIMING_ID)
-        assert ("historical_failure" in blockers) == (run_id == SUCCESSOR_ID)
-        assert ("live_monitor" in report) == (run_id == V3_ID)
-        if run_id in (TIMING_ID, SUCCESSOR_ID):
+        assert ("historical_failure" in blockers) == (run_id in (SUCCESSOR_ID, V3_ID))
+        assert ("live_monitor" in report) == (run_id == V4_ID)
+        if run_id in (TIMING_ID, SUCCESSOR_ID, V3_ID):
             assert report["decision"] == "held"
 
 
@@ -76,7 +78,7 @@ def test_unknown_readiness_request_cannot_choose_an_output_path():
         launch_readiness(REPO, "../planar_2r_v1")
 
 
-@pytest.mark.parametrize("run_id", [SPATIAL, TIMING_ID, SUCCESSOR_ID, V3_ID])
+@pytest.mark.parametrize("run_id", [SPATIAL, TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID])
 def test_failed_identity_checks_keep_other_blockers_visible(monkeypatch, run_id):
     def invalid_protocol(_repo):
         raise FileNotFoundError("missing protocol")
