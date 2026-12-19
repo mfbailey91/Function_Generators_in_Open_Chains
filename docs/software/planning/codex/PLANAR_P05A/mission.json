@@ -146,6 +146,25 @@
         "sha256": "1d13ae60f1642bdf3692d10a9e63753da09fcc5ffb14c97408f3974129974158"
       },
       "resource_mode": "monitored_timing_once_v1"
+    },
+    "p05a_probe_timing_v4": {
+      "authorization": {
+        "path": "docs/software/planning/codex/PLANAR_P05A/admissions/p05a_probe_timing_v4_authorization.json",
+        "sha256": "c7eabce5f226a68a9c22174c08b11bdb9c8f07e757326434fd7a56a3549446f5"
+      },
+      "bounded_attempt": {
+        "path": "docs/software/planning/codex/PLANAR_P05A/bounded_attempt.json",
+        "sha256": "4a628b3e74c5d072b922b2c959b2e08f91b59b5d547c0a6fa75a56fcf5d77596"
+      },
+      "memory_preflight": {
+        "path": "docs/software/planning/codex/PLANAR_P05A/admissions/p05a_probe_timing_v4_memory.json",
+        "sha256": "d4d8f959e8f9fd0313d16bbb75e6c4a12906363aace63b212d74a24708ca83b8"
+      },
+      "predecessor": {
+        "path": "docs/software/planning/codex/PLANAR_P05A/admissions/p05a_probe_timing_v4_predecessor.json",
+        "sha256": "b03afe8377f9ec3cae8c5829d5eff6601c62dc39757afea91abf5099b3b1830f"
+      },
+      "resource_mode": "monitored_timing_once_v1"
     }
   },
   "owner_review": "pending",
@@ -299,8 +318,28 @@
       "status": "admitted"
     },
     "p05a_probe_timing_v4": {
-      "reason": "One separately authorized full-size timing attempt pending a clean-source admission after the driver heartbeat repair.",
-      "status": "reserved"
+      "expected_shards": {
+        "generation/primary": "batches/generation/primary.json",
+        "generation/timed": "batches/generation/timed.json",
+        "independent_replay/primary": "batches/independent_replay/primary.json",
+        "independent_replay/timed": "batches/independent_replay/timed.json"
+      },
+      "inputs": {
+        "bank": {
+          "path": "results/v3_review/v3_6d_span_corpus/registry.json",
+          "sha256": "f9441830305ffb02e5e233d25f8f3c1bd73cf3960bcb5b4c1737c2bcef85f59e"
+        },
+        "config": {
+          "path": "configs/planar_paths_p05a/p05a_probe_timing_v4.json",
+          "sha256": "d6076238e806bcf3cd366c10afa555d90d46cf3471717a3975b39657b46c3e03"
+        },
+        "task": {
+          "path": "configs/v4/integrated_task_bank_v1.json",
+          "sha256": "fe52833119900220ac2ca45b2ff23149fe9f5307bf34659799cb11d2071de432"
+        }
+      },
+      "reason": "One 65/32/512 timing attempt after v3 with the driver heartbeat repair and zero retries.",
+      "status": "admitted"
     },
     "p05a_review_v1": {
       "reason": "Corrected derived evidence requires a positive admission. Software review uses isolated fixtures.",

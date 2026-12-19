@@ -523,3 +523,14 @@ across one generation, one independent replay and one sealed readback.
 There are zero numerical retries. The reservation provides zero verified
 scientific rows until all three phases and the offline seal checks pass.
 Spatial, calibration and deterministic campaigns remain reserved.
+
+### V4 registration
+
+Clean source `80ee79a9445f398b816cc7a013eb941553bae1e9` produced seven
+separate admission files. Read-only verification against the original host
+authority stores authenticated the v1 interruption and both prior failures.
+The v3 custody receipt is pinned as
+`b03afe8377f9ec3cae8c5829d5eff6601c62dc39757afea91abf5099b3b1830f`.
+An independent comparison confirmed all inherited capacities and scientific
+work fields match the previous timing admission. Exact-source software gates
+are running on a separate checkout. The v4 host claim and archive are fresh.
