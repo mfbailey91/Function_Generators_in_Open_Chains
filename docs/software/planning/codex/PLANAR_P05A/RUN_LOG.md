@@ -488,3 +488,11 @@ regressions ran independently. No timing row was credited at launch.
 Follow the [launch record](timing_v3/verification/launch.json) and the
 [check results](timing_v3/verification/launch-checks.json). The one start
 is spent. Never restart this ID, including after a terminal failure.
+
+### V3 terminal settlement
+
+The worker rejected an expired second heartbeat during cold lattice
+construction. The signed charge was 165.218479 CPU seconds for generation,
+included in 188.097511 total CPU seconds over 216.238282 elapsed seconds.
+Two offline inspections agree on zero of 30 verified rows. The one start
+is spent. See the [run review and receipts](timing_v3/REVIEW.md).
