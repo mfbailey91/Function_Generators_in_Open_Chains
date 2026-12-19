@@ -460,3 +460,19 @@ remains verified timing evidence from generation, independent replay and
 sealed readback. All other scientific runs remain reserved. The v1 original
 interruption and both live authority stores were preserved.
 [Terminal review and exact receipts](timing_successor/REVIEW.md)
+
+## 2026-12-19 · Third 65/32/512 timing attempt
+
+The owner authorized one local generation, one independent replay and one
+sealed numerical readback under the existing 18 aggregate CPU-hour and
+24 elapsed-hour limits. Sampled memory can miss transient peaks. No numerical
+retries are authorized. V1 and v2 remain spent with their original charges.
+
+In an isolated worker, a 2.25 s delay reproduced a stale heartbeat while
+the publisher continued to run. The guard now reopens the status file once
+when the snapshot aged during evaluation. A new reading must still satisfy
+the same two-second limit and identify the same job. The exact v2 predicate
+remains unknown. A separate freeze stopped the patched worker with exit 75
+and retained stage and counters. The disposable 5/4/16 software run verified
+30 rows through generation, independent replay and sealed readback. It gives
+zero credit for the 65/32/512 diagnostic. V3 awaits its own admission.

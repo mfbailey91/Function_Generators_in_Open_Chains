@@ -11,6 +11,7 @@ import pytest
 from inequality_mechanisms.audits.p05a_monitored_admission import (
     SUCCESSOR_ID,
     TIMING_ID,
+    V3_ID,
 )
 from inequality_mechanisms.audits.planar_paths import RunAdmissionError
 from inequality_mechanisms.experiments.planar_paths import p05a_bounded_timing as timing
@@ -27,27 +28,32 @@ def test_duplicate_job_preserves_existing_authority(tmp_path: Path) -> None:
     assert first.path.read_bytes() == before
 
 
+@pytest.mark.parametrize(
+    "old_id,new_id",
+    [(TIMING_ID, SUCCESSOR_ID), (TIMING_ID, V3_ID), (SUCCESSOR_ID, V3_ID)],
+)
 def test_successor_status_is_distinct_and_read_only(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, old_id: str, new_id: str
 ) -> None:
-    original = tmp_path / TIMING_ID
+    original = tmp_path / old_id
     original.mkdir()
-    payload = {"run_id": TIMING_ID, "state": "failed"}
+    payload = {"run_id": old_id, "state": "failed"}
     timing._write(original / "status.json", payload)
     monkeypatch.setattr(timing, "job_path", lambda run_id: tmp_path / run_id)
-    assert timing.status(TIMING_ID) == payload
-    assert timing.status(SUCCESSOR_ID)["state"] == "not_started"
+    assert timing.status(old_id) == payload
+    assert timing.status(new_id)["state"] == "not_started"
     assert set(tmp_path.iterdir()) == {original}
-    successor = tmp_path / SUCCESSOR_ID
+    successor = tmp_path / new_id
     successor.mkdir()
     timing._write(successor / "status.json", payload)
     with pytest.raises(RunAdmissionError, match="different run"):
-        timing.status(SUCCESSOR_ID)
+        timing.status(new_id)
 
 
-def test_original_run_has_no_launch_entry(tmp_path: Path) -> None:
+@pytest.mark.parametrize("run_id", [TIMING_ID, SUCCESSOR_ID])
+def test_historical_run_has_no_launch_entry(tmp_path: Path, run_id: str) -> None:
     with pytest.raises(RunAdmissionError, match="exact successor"):
-        timing.launch(tmp_path, TIMING_ID)
+        timing.launch(tmp_path, run_id)
     assert list(tmp_path.iterdir()) == []
 
 

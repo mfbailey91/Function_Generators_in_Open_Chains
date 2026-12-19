@@ -178,10 +178,11 @@ def test_successor_preserves_budget_and_requires_its_own_receipt_pin(contract):
         config_body(spec, spec["baseline"])
 
 
-def test_original_timing_writer_is_always_retired(tmp_path):
+@pytest.mark.parametrize("run_id", [TIMING_ID, SUCCESSOR_ID])
+def test_historical_timing_writer_is_always_retired(tmp_path, run_id):
     run = PlanarRunAdmission(
-        TIMING_ID,
-        (P05A_RESULT_PARENT / TIMING_ID).as_posix(),
+        run_id,
+        (P05A_RESULT_PARENT / run_id).as_posix(),
         "admitted",
         "historical",
         config=RunInput("config", "a" * 64),

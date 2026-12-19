@@ -173,6 +173,8 @@ def test_verified_independent_phase_live_bounds_are_required() -> None:
     [
         ("p05a_probe_spatial_v1", "p05_probe_spatial_fine_v1", (88211, 636592)),
         ("p05a_probe_timing_v1", "p05_probe_timing_fine_v1", (22203, 159456)),
+        ("p05a_probe_timing_v2", "p05_probe_timing_fine_v1", (22203, 159456)),
+        ("p05a_probe_timing_v3", "p05_probe_timing_fine_v1", (22203, 159456)),
     ],
 )
 def test_historical_graph_dimensions_require_original_journal_bytes(

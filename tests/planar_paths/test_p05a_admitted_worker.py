@@ -16,6 +16,8 @@ from inequality_mechanisms.experiments.planar_paths.p05a_meter import DurableSup
 REPO = Path(__file__).resolve().parents[2]
 RESERVED = (
     "p05a_probe_timing_v1",
+    "p05a_probe_timing_v2",
+    "p05a_probe_timing_v3",
     "p05a_probe_spatial_v1",
     "p05a_calibration_v1",
     "p05a_deterministic_v1",

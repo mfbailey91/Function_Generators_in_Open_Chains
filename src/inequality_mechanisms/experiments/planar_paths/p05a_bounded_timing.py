@@ -32,6 +32,7 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     SUCCESSOR_ID,
     TIMING_ID,
     TIMING_IDS,
+    V3_ID,
     budget,
 )
 from inequality_mechanisms.audits.planar_paths import RunAdmissionError
@@ -270,8 +271,9 @@ def drive_phase() -> None:
     _CURRENT = (authority, role, run)
     require_active_supervisor(authority, role, run)
     worker_source_revision(repo, job["source_revision"])
-    if run == SUCCESSOR_ID and role == "generation":
-        _verify_original_interruption(repo)
+    _check(run not in TIMING_IDS or run == V3_ID, "Historical timing dispatch")
+    if run == V3_ID and role == "generation":
+        _verify_previous_attempts(repo)
     identity = saved_diagnostic_identity(repo, run, authority)
     _check((role == "generation") == (identity is None), "Wrong identity handoff")
     if role == "verify":
@@ -653,7 +655,7 @@ def _supervise(
 
     _check(
         (
-            run_id == SUCCESSOR_ID
+            run_id == V3_ID
             and folder == job_path(run_id)
             and prepared is not None
             and prepared.path.parent == folder
@@ -773,7 +775,7 @@ def _coordinator_limits() -> None:
 def coordinate(lock_fd: int) -> None:
     """Enter the signed starting claim only with the inherited host lock."""
     repo = Path.cwd().resolve(strict=True)
-    folder = job_path(SUCCESSOR_ID)
+    folder = job_path(V3_ID)
     try:
         _lock_host(lock_fd)
         _check(
@@ -788,7 +790,7 @@ def coordinate(lock_fd: int) -> None:
         _check(
             initial["state"] == "starting"
             and initial["repo"] == str(repo)
-            and initial["run_id"] == SUCCESSOR_ID
+            and initial["run_id"] == V3_ID
             and not os.path.lexists(repo / initial["root"]),
             "The detached coordinator lost its fresh successor claim",
         )
@@ -807,7 +809,7 @@ def coordinate(lock_fd: int) -> None:
         _supervise(
             repo,
             folder,
-            SUCCESSOR_ID,
+            V3_ID,
             initial["source_revision"],
             initial["start"],
             prepared=authority,
@@ -819,12 +821,12 @@ def coordinate(lock_fd: int) -> None:
 def _ready_successor(repo: Path) -> Json:
     from inequality_mechanisms.audits.p05a_launch_readiness import launch_readiness
 
-    spec = budget(repo, SUCCESSOR_ID)
-    ready = launch_readiness(repo, SUCCESSOR_ID)
+    spec = budget(repo, V3_ID)
+    ready = launch_readiness(repo, V3_ID)
     _check(
         ready["decision"] == "ready"
         and not ready["blockers"]
-        and ready.get("run_id") == SUCCESSOR_ID
+        and ready.get("run_id") == V3_ID
         and ready.get("resource_mode") == MODE
         and ready["registry_status"] == "admitted"
         and ready["verified_predecessor_locks"] == 36
@@ -836,7 +838,7 @@ def _ready_successor(repo: Path) -> Json:
     return ready
 
 
-def _verify_original_interruption(repo: Path) -> None:
+def _verify_previous_attempts(repo: Path) -> None:
     from inequality_mechanisms.audits.p05a_monitored_admission import (
         _predecessor_input,
     )
@@ -844,26 +846,26 @@ def _verify_original_interruption(repo: Path) -> None:
     from inequality_mechanisms.audits.planar_paths import _verified_input_file
     from inequality_mechanisms.audits.v4_production_guard import _duplicate_safe_json
 
-    from .p05a_successor_custody import interrupted_predecessor
+    from .p05a_successor_custody import failed_predecessor
 
-    _, config = load_p05a_diagnostic_admission(repo, SUCCESSOR_ID)
-    locked = _predecessor_input(config["predecessor"])
+    _, config = load_p05a_diagnostic_admission(repo, V3_ID)
+    locked = _predecessor_input(config["predecessor"], V3_ID)
     submitted = _duplicate_safe_json(_verified_input_file(repo, locked))
     _check(
-        submitted == interrupted_predecessor(repo),
-        "Live authenticated interruption differs from the successor pin",
+        submitted["run_id"] == SUCCESSOR_ID and submitted == failed_predecessor(repo),
+        "Live timing failure differs from the v3 predecessor pin",
     )
 
 
 def launch(repo: Path, run_id: str) -> Json:
     """Start the single committed successor in a detached process."""
-    _check(run_id == SUCCESSOR_ID, "Only the exact successor may be launched")
+    _check(run_id == V3_ID, "Only the exact successor may be launched")
     _check(sys.flags.isolated and sys.dont_write_bytecode, "Use isolated -I -B")
     folder = job_path(run_id)
     with _host_lock() as fd:
         _check(not os.path.lexists(folder), "This host has a successor claim already")
         ready = _ready_successor(repo)
-        _verify_original_interruption(repo)
+        _verify_previous_attempts(repo)
         probe_monitor()
         initial = {
             "run_id": run_id,

@@ -15,9 +15,9 @@ def main() -> None:
         raise SystemExit("Run in the registered repository root")
     sys.path[:0] = [str(repo / "src"), str(repo / "scripts")]
     from inequality_mechanisms.audits.p05a_monitored_admission import (
-        SUCCESSOR_ID,
         TIMING_ID,
         TIMING_IDS,
+        V3_ID,
     )
     from inequality_mechanisms.experiments.planar_paths.p05a_bounded_timing import (
         launch,
@@ -36,9 +36,9 @@ def main() -> None:
     elif args.status:
         report = status(args.run_id or TIMING_ID)
     else:
-        if args.run_id != SUCCESSOR_ID:
+        if args.run_id != V3_ID:
             parser.error(
-                f"Launch requires --run-id {SUCCESSOR_ID}. Use --status to inspect v1."
+                f"Launch requires --run-id {V3_ID}. Use --status for earlier runs."
             )
         report = launch(repo, args.run_id)
     print(json.dumps(report, indent=2, allow_nan=False))

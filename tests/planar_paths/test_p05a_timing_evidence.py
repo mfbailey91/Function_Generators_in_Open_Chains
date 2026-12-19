@@ -15,6 +15,7 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     MODE,
     SUCCESSOR_ID,
     TIMING_ID,
+    V3_ID,
 )
 from inequality_mechanisms.audits.p05a_qualification import PHASES
 from inequality_mechanisms.audits.planar_paths import RunAdmissionError
@@ -112,7 +113,7 @@ def _package(tmp_path, run_id):
     )
 
 
-@pytest.mark.parametrize("run_id", [TIMING_ID, SUCCESSOR_ID])
+@pytest.mark.parametrize("run_id", [TIMING_ID, SUCCESSOR_ID, V3_ID])
 def test_readback_receipt_rejects_truncation_fewer_proofs_and_wrong_seal(
     tmp_path, run_id
 ):
@@ -193,7 +194,8 @@ def test_measured_censorship_keeps_actual_spending_above_limit():
     assert not readback_measurement_valid(measured | {"cpu_microseconds": -1}, limits)
 
 
-def test_successor_offline_monitor_requires_both_exact_phase_charges(tmp_path):
+@pytest.mark.parametrize("run_id", [SUCCESSOR_ID, V3_ID])
+def test_successor_offline_monitor_requires_both_exact_phase_charges(tmp_path, run_id):
     requests = tuple(
         AttemptRequest(f"attempt_{index:04d}", phase[0] * 64, 200, phase)
         for index, phase in enumerate(PHASES, start=1)
@@ -213,7 +215,7 @@ def test_successor_offline_monitor_requires_both_exact_phase_charges(tmp_path):
         for request in requests
     )
     package = replace(
-        _package(tmp_path, SUCCESSOR_ID),
+        _package(tmp_path, run_id),
         attempt_requests=requests,
         metered_attempts=receipts,
     )
@@ -239,13 +241,17 @@ def test_successor_offline_monitor_requires_both_exact_phase_charges(tmp_path):
         _check_monitored_charges(package, modified, 100)
 
 
-def test_successor_scope_refuses_a_predecessor_worker_ticket(tmp_path):
+@pytest.mark.parametrize(
+    "old_id,new_id",
+    [(TIMING_ID, SUCCESSOR_ID), (TIMING_ID, V3_ID), (SUCCESSOR_ID, V3_ID)],
+)
+def test_successor_scope_refuses_a_predecessor_worker_ticket(tmp_path, old_id, new_id):
     with pytest.raises(RunAdmissionError, match="live supervisor ticket"):
         _worker_monitor(
             tmp_path,
-            SUCCESSOR_ID,
+            new_id,
             {"resource_mode": MODE},
-            {"resource_mode": MODE, "run_id": TIMING_ID},
+            {"resource_mode": MODE, "run_id": old_id},
             False,
         )
 

@@ -11,6 +11,7 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     MODE,
     SUCCESSOR_ID,
     TIMING_ID,
+    V3_ID,
     monitored_registry,
 )
 from inequality_mechanisms.audits.p05a_qualification import DIAGNOSTIC_SHAPES, digest
@@ -104,6 +105,11 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
             "historical_interruption",
             "The original timing attempt is retained for custody.",
         )
+    elif monitored and run_id == SUCCESSOR_ID:
+        add(
+            "historical_failure",
+            "The failed second timing attempt has spent its only generation start.",
+        )
     try:
         _assert_no_symlink_components(repo, root, label="P05A registered root")
         if root.exists():
@@ -116,7 +122,7 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
                 p05a_bounded_timing,
             )
 
-            if run_id == SUCCESSOR_ID:
+            if run_id == V3_ID:
                 if os.path.lexists(p05a_bounded_timing.job_path(run_id)):
                     add(
                         "existing_authority",
@@ -166,7 +172,9 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
             add(requirement, "This prerequisite has no admitted verification receipt.")
     else:
         try:
-            verify_p05a_admitted_inputs(repo, run, read_only=run_id == TIMING_ID)
+            verify_p05a_admitted_inputs(
+                repo, run, read_only=run_id in (TIMING_ID, SUCCESSOR_ID)
+            )
         except (
             OSError,
             MissionRegistryError,
@@ -185,11 +193,7 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
         "verified_predecessor_locks": lock_count,
         "processor": environment.get("processor"),
         **({"resource_mode": MODE, "static_v3_qualified": False} if monitored else {}),
-        **(
-            {"live_monitor": live_monitor}
-            if monitored and run_id == SUCCESSOR_ID
-            else {}
-        ),
+        **({"live_monitor": live_monitor} if monitored and run_id == V3_ID else {}),
         "shape": shape,
         "execution_adapter": "diagnostic" if shape is not None else None,
         "decision": "held" if blockers else "ready",

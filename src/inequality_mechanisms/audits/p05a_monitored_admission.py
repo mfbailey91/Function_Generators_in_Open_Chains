@@ -1,4 +1,4 @@
-"""Scope the observed-memory exception to one exact P05A timing diagnostic."""
+"""Preserve the timing attempt chain and admit only the approved v3 diagnostic."""
 
 from __future__ import annotations
 
@@ -31,7 +31,9 @@ from inequality_mechanisms.audits.v4_production_guard import (
 MODE = "monitored_timing_once_v1"
 TIMING_ID = "p05a_probe_timing_v1"
 SUCCESSOR_ID = "p05a_probe_timing_v2"
-TIMING_IDS = frozenset({TIMING_ID, SUCCESSOR_ID})
+V3_ID = "p05a_probe_timing_v3"
+TIMING_IDS = frozenset({TIMING_ID, SUCCESSOR_ID, V3_ID})
+V2_ADMISSION = "b22c871d881a84d0e2797224bbbd804cecf603d6"
 ORIGINAL_ADMISSION = "d82db1e473fd0c2796bbadc38c29266eb651db97"
 PLAN = P05A_MISSION_REL.parent
 ADMISSIONS = PLAN / "admissions"
@@ -43,6 +45,12 @@ CLOCK = ADMISSIONS / f"{TIMING_ID}_clock.json"
 MEMORY = ADMISSIONS / f"{TIMING_ID}_memory.json"
 AUTHORIZATION = ADMISSIONS / f"{TIMING_ID}_authorization.json"
 PREDECESSOR = ADMISSIONS / f"{SUCCESSOR_ID}_predecessor.json"
+V3_PREDECESSOR = ADMISSIONS / f"{V3_ID}_predecessor.json"
+# Reconstructed from the frozen timing_successor terminal status, archive
+# inventory and authority receipts. A new admission cannot rewrite that charge.
+V3_PREDECESSOR_SHA256 = (
+    "1d13ae60f1642bdf3692d10a9e63753da09fcc5ffb14c97408f3974129974158"
+)
 _CONFIG_KEYS = (
     "resource_mode",
     "allowance",
@@ -97,7 +105,7 @@ def budget(repo: Path, run_id: str = TIMING_ID) -> dict[str, Any]:
         or payload.get("resource_mode") != MODE
     ):
         raise RunAdmissionError("P05A monitored proposal differs")
-    if run_id == SUCCESSOR_ID:
+    if run_id in (SUCCESSOR_ID, V3_ID):
         payload["run"]["run_id"] = run_id
         payload["destination"] = (P05A_RESULT_PARENT / run_id).as_posix()
         payload["clock_record_on_adoption"]["run_id"] = run_id
@@ -111,12 +119,18 @@ def authorization(
     predecessor: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Keep the owner's instruction distinct from the scope applied here."""
-    if run_id == SUCCESSOR_ID:
-        locked = _predecessor_input(predecessor)
+    if run_id in (SUCCESSOR_ID, V3_ID):
+        locked = _predecessor_input(predecessor, run_id)
         return {
             "schema_version": "planar.paths.p05a.timing_authorization.v1",
-            "owner_instruction": "Authorize the one bounded successor run",
-            "instruction_date": "2026-12-18",
+            "owner_instruction": (
+                "Fix and launch one new local attempt here. I approve the same "
+                "18 CPU-hour / 24 elapsed-hour limits, sampled memory monitoring "
+                "and zero retries."
+                if run_id == V3_ID
+                else "Authorize the one bounded successor run"
+            ),
+            "instruction_date": "2026-12-19" if run_id == V3_ID else "2026-12-18",
             "provenance": (
                 "Owner confirmation in Codex of one new 65/32/512 timing diagnostic "
                 "on the local Mac, 18 aggregate CPU-hours, 24 wall-hours, "
@@ -124,7 +138,11 @@ def authorization(
                 "transient peaks."
             ),
             "applied_scope": (
-                "Only the separate successor after the interrupted original attempt. "
+                "Only the separate v3 timing attempt after the failed v2 generation. "
+                "One generation, one independent replay, one sealed readback."
+                if run_id == V3_ID
+                else "Only the separate successor after the interrupted original "
+                "attempt. "
                 "One generation, one independent replay, one sealed readback."
             ),
             "run_id": run_id,
@@ -163,7 +181,7 @@ def is_monitored(config: Mapping[str, Any]) -> bool:
 
 
 def monitored_registry(mission: Mapping[str, Any]) -> bool:
-    """Keep the original pin for custody, admitting at most its exact successor."""
+    """Permit only a contiguous chain of explicitly registered timing attempts."""
     if "monitored_admissions" not in mission:
         return False
     selection = mission["monitored_admissions"]
@@ -173,7 +191,7 @@ def monitored_registry(mission: Mapping[str, Any]) -> bool:
         or "memory_qualifications" in mission
         or not isinstance(roster, Mapping)
         or not isinstance(selection, Mapping)
-        or set(selection) not in ({TIMING_ID}, TIMING_IDS)
+        or set(selection) not in ({TIMING_ID}, {TIMING_ID, SUCCESSOR_ID}, TIMING_IDS)
         or any(
             not isinstance(pin, Mapping)
             or set(pin) != set(_pin_keys(run_id))
@@ -196,8 +214,9 @@ def monitored_registry(mission: Mapping[str, Any]) -> bool:
         raise RunAdmissionError(
             "P05A requires a positively pinned monitored timing admission"
         )
-    if SUCCESSOR_ID in selection:
-        _predecessor_input(selection[SUCCESSOR_ID]["predecessor"])
+    for run_id in (SUCCESSOR_ID, V3_ID):
+        if run_id in selection:
+            _predecessor_input(selection[run_id]["predecessor"], run_id)
     return True
 
 
@@ -221,7 +240,7 @@ def config_body(
             authorization(source, run_id, predecessor=predecessor),
         ),
         "clock_adoption": pointer(clock_path(run_id), spec["clock_record_on_adoption"]),
-        **({"predecessor": predecessor} if run_id == SUCCESSOR_ID else {}),
+        **({"predecessor": predecessor} if run_id in (SUCCESSOR_ID, V3_ID) else {}),
         **{name: spec[name] for name in _CONFIG_KEYS},
         "timing_work": {
             phase: {
@@ -241,7 +260,7 @@ def config_body(
 
 
 def _pin_keys(run_id: str) -> tuple[str, ...]:
-    return (*_PIN_KEYS, "predecessor") if run_id == SUCCESSOR_ID else _PIN_KEYS
+    return (*_PIN_KEYS, "predecessor") if run_id in (SUCCESSOR_ID, V3_ID) else _PIN_KEYS
 
 
 def mission_pin(config: Mapping[str, Any]) -> dict[str, Any]:
@@ -293,56 +312,77 @@ def validate_workload(config: Mapping[str, Any], spec: Mapping[str, Any]) -> str
     return source
 
 
-def _predecessor_input(value: object) -> RunInput:
+def _predecessor_input(value: object, run_id: str = SUCCESSOR_ID) -> RunInput:
+    path = V3_PREDECESSOR if run_id == V3_ID else PREDECESSOR
     if (
-        not isinstance(value, Mapping)
+        run_id not in (SUCCESSOR_ID, V3_ID)
+        or not isinstance(value, Mapping)
         or set(value) != {"path", "sha256"}
-        or value["path"] != PREDECESSOR.as_posix()
+        or value["path"] != path.as_posix()
         or not isinstance(value["sha256"], str)
         or re.fullmatch(r"[0-9a-f]{64}", value["sha256"]) is None
     ):
         raise RunAdmissionError("P05A successor must pin its exact predecessor receipt")
-    return RunInput(PREDECESSOR.as_posix(), value["sha256"])
+    if run_id == V3_ID and value["sha256"] != V3_PREDECESSOR_SHA256:
+        raise RunAdmissionError("P05A failed predecessor receipt digest differs")
+    return RunInput(path.as_posix(), value["sha256"])
+
+
+def _admission_at(repo: Path, revision: str) -> dict[str, Any]:
+    """Read an immutable admission from its exact ancestral commit."""
+    if _git(repo, "merge-base", revision, "HEAD").strip() != revision:
+        raise RunAdmissionError("P05A timing admission is outside review ancestry")
+    original = json.loads(_git(repo, "show", f"{revision}:{P05A_MISSION_REL}"))
+    if not isinstance(original, dict):
+        raise RunAdmissionError("P05A timing registry is invalid")
+    return original
 
 
 def original_admission(repo: Path) -> dict[str, Any]:
-    """Read the original admission from its exact ancestral commit."""
-    if (
-        _git(repo, "merge-base", ORIGINAL_ADMISSION, "HEAD").strip()
-        != ORIGINAL_ADMISSION
-    ):
-        raise RunAdmissionError(
-            "P05A original timing admission is outside review ancestry"
-        )
-    original = json.loads(
-        _git(repo, "show", f"{ORIGINAL_ADMISSION}:{P05A_MISSION_REL}")
-    )
-    if not isinstance(original, dict):
-        raise RunAdmissionError("P05A original timing registry is invalid")
-    return original
+    return _admission_at(repo, ORIGINAL_ADMISSION)
+
+
+def v2_admission(repo: Path) -> dict[str, Any]:
+    return _admission_at(repo, V2_ADMISSION)
 
 
 def verify_successor_predecessor(
     repo: Path, predecessor: object, *, check_archive: bool = True
 ) -> None:
-    """Check the retained custody record and, for live work, its exact local files."""
-    locked = _predecessor_input(predecessor)
+    """Check the settled v1 interruption retained by v2."""
+    _verify_predecessor(repo, predecessor, SUCCESSOR_ID, check_archive)
+
+
+def verify_failed_predecessor(
+    repo: Path, predecessor: object, *, check_archive: bool = True
+) -> None:
+    """Check the settled v2 failure retained by v3."""
+    _verify_predecessor(repo, predecessor, V3_ID, check_archive)
+
+
+def _verify_predecessor(
+    repo: Path, predecessor: object, run_id: str, check_archive: bool
+) -> None:
+    locked = _predecessor_input(predecessor, run_id)
+    failed = run_id == V3_ID
     record = _duplicate_safe_json(_verified_input_file(repo, locked))
-    original = original_admission(repo)
-    inputs = original["run_admissions"][TIMING_ID]["inputs"]
+    original = v2_admission(repo) if failed else original_admission(repo)
+    prior = SUCCESSOR_ID if failed else TIMING_ID
+    status = "failed" if failed else "interrupted"
+    inputs = original["run_admissions"][prior]["inputs"]
     expected = {
-        "schema_version": "planar.paths.p05a.interrupted_predecessor.v1",
-        "run_id": TIMING_ID,
+        "schema_version": f"planar.paths.p05a.{status}_predecessor.v1",
+        "run_id": prior,
         "identity": {
-            "source_revision": ORIGINAL_ADMISSION,
-            "campaign_id": f"{P05A_RESULT_PARENT.name}/{TIMING_ID}",
+            "source_revision": V2_ADMISSION if failed else ORIGINAL_ADMISSION,
+            "campaign_id": f"{P05A_RESULT_PARENT.name}/{prior}",
             "config_digest": inputs["config"]["sha256"],
             "bank_digest": inputs["bank"]["sha256"],
             "task_digest": inputs["task"]["sha256"],
         },
         "attempt_id": "attempt_0001",
-        "status": "interrupted",
-        "cpu_microseconds": 505_667_569,
+        "status": status,
+        "cpu_microseconds": 124_809_852 if failed else 505_667_569,
         "published_shards": 0,
         "replay_attempts": 0,
         "sealed_readbacks": 0,
@@ -360,30 +400,53 @@ def verify_successor_predecessor(
             for field in files.values()
         )
     ):
-        raise RunAdmissionError("P05A original interrupted custody record differs")
+        raise RunAdmissionError("P05A predecessor custody record differs")
     if not check_archive:
         return
-    root = repo / P05A_RESULT_PARENT / TIMING_ID
-    _assert_no_symlink_components(repo, root, label="P05A original timing archive")
+    root = repo / P05A_RESULT_PARENT / prior
+    _assert_no_symlink_components(repo, root, label="P05A historical timing archive")
     if not root.is_dir() or os.path.lexists(root / "manifest.json"):
         raise RunAdmissionError(
-            "P05A original archive differs from its interrupted state"
+            "P05A predecessor archive differs from its settled state"
         )
     for name, field in files.items():
         path = root / name
-        _assert_no_symlink_components(repo, path, label="P05A original timing custody")
+        _assert_no_symlink_components(
+            repo, path, label="P05A historical timing custody"
+        )
         if (
             not path.is_file()
             or path.stat().st_nlink != 1
             or sha256_file(path, max_bytes=MAX_PRODUCTION_METADATA_BYTES)
             != record[field]
         ):
-            raise RunAdmissionError("P05A original interrupted custody bytes differ")
+            raise RunAdmissionError("P05A predecessor custody bytes differ")
     if any(
         os.path.lexists(root / path)
-        for path in original["run_admissions"][TIMING_ID]["expected_shards"].values()
+        for path in original["run_admissions"][prior]["expected_shards"].values()
     ):
-        raise RunAdmissionError("P05A original archive has unexpected published shards")
+        raise RunAdmissionError(
+            "P05A predecessor archive has unexpected published shards"
+        )
+
+
+def _check_historical_admission(
+    repo: Path, mission: Mapping[str, Any], run_id: str, original: Mapping[str, Any]
+) -> None:
+    for field in ("run_admissions", "monitored_admissions"):
+        if mission[field].get(run_id) != original[field][run_id]:
+            raise RunAdmissionError("P05A historical timing admission or pin differs")
+    inputs = original["run_admissions"][run_id]["inputs"]
+    pin = original["monitored_admissions"][run_id]
+    prior = _duplicate_safe_json(
+        _verified_input_file(repo, RunInput(**inputs["config"]))
+    )
+    for item in (
+        pin["authorization"],
+        pin["memory_preflight"],
+        prior["clock_adoption"],
+    ):
+        _verified_input_file(repo, RunInput(**item))
 
 
 def verify_monitored_scope(
@@ -395,19 +458,21 @@ def verify_monitored_scope(
 ) -> None:
     if validate_selector(mission, config):
         run_id = config["run_id"]
-        if run_id == TIMING_ID:
-            if not read_only:
-                raise RunAdmissionError(
-                    "P05A original timing is historical and cannot restart"
-                )
-            original = original_admission(repo)
-            if any(
-                mission[field][TIMING_ID] != original[field][TIMING_ID]
-                for field in ("run_admissions", "monitored_admissions")
-            ):
-                raise RunAdmissionError("P05A original timing admission or pin differs")
-        else:
+        if run_id != V3_ID and not read_only:
+            raise RunAdmissionError(
+                "P05A previous timing is historical and cannot restart"
+            )
+        _check_historical_admission(repo, mission, TIMING_ID, original_admission(repo))
+        if run_id in (SUCCESSOR_ID, V3_ID):
+            previous = v2_admission(repo)
+            _check_historical_admission(repo, mission, SUCCESSOR_ID, previous)
             verify_successor_predecessor(
+                repo,
+                previous["monitored_admissions"][SUCCESSOR_ID]["predecessor"],
+                check_archive=not read_only,
+            )
+        if run_id == V3_ID:
+            verify_failed_predecessor(
                 repo, config.get("predecessor"), check_archive=not read_only
             )
         source = validate_workload(config, budget(repo, run_id))

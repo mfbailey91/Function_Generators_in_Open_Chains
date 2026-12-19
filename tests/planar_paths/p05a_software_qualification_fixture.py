@@ -14,6 +14,7 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     SUCCESSOR_ID,
     TIMING_ID,
     TIMING_IDS,
+    V3_ID,
 )
 from inequality_mechanisms.audits.planar_p05a import (
     P05A_CONFIG_SCHEMA,
@@ -71,11 +72,12 @@ def reserved_test_repo(source: Path, scratch: Path, run_id: str) -> Path:
     manifest = repo / P05A_MISSION_REL
     manifest.parent.mkdir(parents=True)
     payload = json.loads(_git(source, "show", f"{_RESERVED}:{P05A_MISSION_REL}"))
-    if run_id == SUCCESSOR_ID:
+    order = (TIMING_ID, SUCCESSOR_ID, V3_ID)
+    for successor in order[1 : order.index(run_id) + 1]:
         payload["stages"][0]["result_roots"].append(
-            (P05A_RESULT_PARENT / SUCCESSOR_ID).as_posix()
+            (P05A_RESULT_PARENT / successor).as_posix()
         )
-        payload["run_admissions"][SUCCESSOR_ID] = {
+        payload["run_admissions"][successor] = {
             "status": "reserved",
             "reason": "Successor is reserved in this software control",
         }
@@ -102,8 +104,10 @@ def _clone_database(source: Path, destination: Path) -> None:
             str(P05A_MISSION_REL),
             str(P05A_MISSION_REL.parent / "resource_plan.json"),
             str(P05A_MISSION_REL.parent / "admissions"),
-            str(P05A_PROTOCOL_REL.parent / f"{TIMING_ID}.json"),
-            str(P05A_PROTOCOL_REL.parent / f"{SUCCESSOR_ID}.json"),
+            *(
+                str(P05A_PROTOCOL_REL.parent / f"{run}.json")
+                for run in sorted(TIMING_IDS)
+            ),
             str(P05A_RESULT_PARENT),
         )
         _git(

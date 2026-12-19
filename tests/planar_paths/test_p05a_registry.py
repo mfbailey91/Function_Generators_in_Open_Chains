@@ -12,6 +12,8 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     MODE,
     SUCCESSOR_ID,
     TIMING_ID,
+    TIMING_IDS,
+    V3_ID,
 )
 from inequality_mechanisms.audits.planar_p05a import (
     _candidate_shards,
@@ -78,9 +80,7 @@ def test_live_candidate_preserves_all_holds_except_explicit_timing() -> None:
     assert report["runs"] == expected
     assert report["scientific_status"] == "incomplete_execution"
     assert report["verified_probe_rows"] == (
-        None
-        if any((parent / run_id).exists() for run_id in (TIMING_ID, SUCCESSOR_ID))
-        else 0
+        None if any((parent / run_id).exists() for run_id in TIMING_IDS) else 0
     )
     with pytest.raises(RunAdmissionError, match="reserved"):
         preflight_p05a_fresh(REPO, PROBE)
@@ -112,18 +112,29 @@ def test_timing_output_presence_requires_each_exact_admission(tmp_path):
         TIMING_ID: True,
         SUCCESSOR_ID: True,
     }
-    (parent / PROBE).mkdir()
+    assert _timing_roots_present(tmp_path, TIMING_IDS) == {
+        TIMING_ID: True,
+        SUCCESSOR_ID: True,
+        V3_ID: False,
+    }
+    (parent / V3_ID).mkdir()
     with pytest.raises(ValueError, match="unexpected"):
         _timing_roots_present(tmp_path, both)
+    assert _timing_roots_present(tmp_path, TIMING_IDS) == dict.fromkeys(
+        TIMING_IDS, True
+    )
+    (parent / PROBE).mkdir()
+    with pytest.raises(ValueError, match="unexpected"):
+        _timing_roots_present(tmp_path, TIMING_IDS)
 
 
-@pytest.mark.parametrize("run_id", [TIMING_ID, SUCCESSOR_ID])
+@pytest.mark.parametrize("run_id", [TIMING_ID, SUCCESSOR_ID, V3_ID])
 def test_timing_output_alias_is_rejected_even_if_admitted(tmp_path, run_id):
     parent = tmp_path / P05A_RESULT_PARENT
     parent.mkdir(parents=True)
     (parent / run_id).symlink_to(tmp_path, target_is_directory=True)
     with pytest.raises(ProductionPathError, match="symlink"):
-        _timing_roots_present(tmp_path, frozenset({TIMING_ID, SUCCESSOR_ID}))
+        _timing_roots_present(tmp_path, TIMING_IDS)
 
 
 @pytest.mark.parametrize("version", ["planar.paths.mission.v1", "unknown"])

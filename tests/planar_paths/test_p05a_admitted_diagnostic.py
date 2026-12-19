@@ -16,7 +16,15 @@ from inequality_mechanisms.experiments.planar_paths.p05a_diagnostic import (
 )
 
 
-@pytest.mark.parametrize("run_id", ["p05a_probe_spatial_v1", "p05a_probe_timing_v1"])
+@pytest.mark.parametrize(
+    "run_id",
+    [
+        "p05a_probe_spatial_v1",
+        "p05a_probe_timing_v1",
+        "p05a_probe_timing_v2",
+        "p05a_probe_timing_v3",
+    ],
+)
 def test_reserved_diagnostics_cannot_load_worker_or_reader_scope(
     run_id, tmp_path
 ) -> None:

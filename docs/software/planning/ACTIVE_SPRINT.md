@@ -27,6 +27,9 @@ the operator's request. Its authenticated charge is retained. The owner
 then authorized one [separately registered successor](codex/PLANAR_P05A/README.md)
 under the monitored one-attempt contract. Its allowance covers generation,
 independent replay and one sealed readback with zero numerical retries.
+The v2 worker stopped at its observer check with zero verified rows.
+On 2026-12-19 the owner approved one fresh v3 run under the same limits
+after the observer repair. Both previous timing attempts remain spent.
 Spatial, calibration, deterministic and review IDs retain their dependency
 and resource gates.
 

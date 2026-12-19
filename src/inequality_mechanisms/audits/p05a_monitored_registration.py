@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 from dataclasses import asdict
 from pathlib import Path
@@ -13,16 +12,15 @@ from inequality_mechanisms.audits.p05a_memory_monitored import (
     verify_monitored_record,
 )
 from inequality_mechanisms.audits.p05a_monitored_admission import (
-    AUTHORIZATION,
+    ADMISSIONS,
     BUDGET,
-    CLOCK,
-    MEMORY,
     MODE,
-    ORIGINAL_ADMISSION,
     PLAN,
-    PREDECESSOR,
     SUCCESSOR_ID,
     TIMING_ID,
+    V2_ADMISSION,
+    V3_ID,
+    V3_PREDECESSOR,
     authorization,
     authorization_path,
     budget,
@@ -31,6 +29,7 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     memory_path,
     mission_pin,
     pointer,
+    v2_admission,
     validate_selector,
     validate_workload,
 )
@@ -62,19 +61,13 @@ from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
     P05A_PROTOCOL_REL,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_successor_custody import (
-    interrupted_predecessor,
+    failed_predecessor,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_worker import (
     worker_source_revision,
 )
-from inequality_mechanisms.experiments.planar_paths.protocol import PLANAR_PROTOCOL_REL
-from inequality_mechanisms.experiments.v4.integrated_task_bank import BANK_REL
 from inequality_mechanisms.experiments.v4.population_phase_b_limits import PhaseBBudget
-from inequality_mechanisms.experiments.v4.span_controlled_atlas_config import (
-    FROZEN_V3_6D_REGISTRY_REL,
-)
 
-CONFIG = P05A_PROTOCOL_REL.parent / f"{TIMING_ID}.json"
 RESOURCE_PLAN = PLAN / "resource_plan.json"
 
 
@@ -117,64 +110,8 @@ def _source(
 
 
 def registration_files(repo: Path) -> dict[Path, dict[str, Any]]:
-    """Derive prospective files on clean source S, without creating a destination."""
-    repo = repo.resolve(strict=True)
-    spec = budget(repo)
-    source = _source(
-        repo,
-        spec["baseline"],
-        spec["destination"],
-        TIMING_ID,
-        (CLOCK, AUTHORIZATION, MEMORY),
-    )
-    mission = _duplicate_safe_json(_committed_file(repo, P05A_MISSION_REL.as_posix()))
-    original = _duplicate_safe_json(_committed_file(repo, CONFIG.as_posix()))
-    if (
-        mission.get("launch_authorization") != "software_only"
-        or "monitored_admissions" in mission
-        or any(
-            row.get("status") != "reserved"
-            for row in mission["run_admissions"].values()
-        )
-        or set(mission["run_admissions"])
-        != {TIMING_ID, *spec["other_run_ids_must_stay_reserved"]}
-        or original.get("status") != "proposed"
-        or any(original.get(k) != v for k, v in spec["run"].items())
-        or spec["expected_shards"] != P05A_DIAGNOSTIC_SHARDS
-    ):
-        raise RunAdmissionError(
-            "P05A source has a prior admission or differs from the proposal"
-        )
-
-    config, memory, shards = _derive_workload(repo, spec, source, MEMORY)
-    upstream = _duplicate_safe_json(
-        _committed_file(repo, PLANAR_PROTOCOL_REL.as_posix())
-    )["upstream"]["file_sha256"]
-    inputs = {"config": pointer(CONFIG, config)}
-    for role, path in (("bank", FROZEN_V3_6D_REGISTRY_REL), ("task", BANK_REL)):
-        lock = RunInput(path.as_posix(), upstream[path.as_posix()])
-        _verified_input_file(repo, lock)
-        inputs[role] = asdict(lock)
-
-    mission["launch_authorization"] = "explicit_registered_admissions"
-    mission["monitored_admissions"] = {TIMING_ID: mission_pin(config)}
-    mission["run_admissions"][TIMING_ID] = {
-        "status": "admitted",
-        "reason": "One local monitored run at 65/32/512 with no retries.",
-        "inputs": inputs,
-        "expected_shards": dict(shards),
-    }
-    validate_selector(mission, config)
-    resources = _registered_resources(repo, config, inputs["config"])
-    _check_unchanged_source(repo, source)
-    return {
-        P05A_MISSION_REL: mission,
-        RESOURCE_PLAN: resources,
-        CONFIG: config,
-        CLOCK: spec["clock_record_on_adoption"],
-        AUTHORIZATION: authorization(source),
-        MEMORY: memory,
-    }
+    """Keep historical callers from preparing a spent timing registration."""
+    raise RunAdmissionError("P05A original timing registration is retired")
 
 
 def _derive_workload(
@@ -182,9 +119,9 @@ def _derive_workload(
     spec: dict[str, Any],
     source: str,
     memory_file: Path,
-    predecessor: dict[str, str] | None = None,
+    predecessor: dict[str, str],
 ) -> tuple[dict[str, Any], dict[str, Any], tuple[tuple[str, str], ...]]:
-    """Share exact execution fingerprints across both prospective admissions."""
+    """Recompute the execution fingerprint and monitored memory record on source S."""
     shards = _candidate_shards(spec["expected_shards"])
     config = config_body(spec, source, predecessor=predecessor)
     _verify_diagnostic_capacity(
@@ -215,18 +152,13 @@ def _registered_resources(
     if not isinstance(resources, dict):
         raise RunAdmissionError("P05A resource plan is malformed")
     run_id = config["run_id"]
-    if run_id == SUCCESSOR_ID:
-        resources["original_spent_timing_registration"] = resources["registered_budget"]
-        resources["proposed_probes"].append(
-            {
-                **next(
-                    row
-                    for row in resources["proposed_probes"]
-                    if row["run_id"] == TIMING_ID
-                ),
-                "run_id": SUCCESSOR_ID,
-            }
-        )
+    if run_id != V3_ID or resources["registered_budget"]["run_id"] != SUCCESSOR_ID:
+        raise RunAdmissionError("P05A requires the spent v2 timing registration")
+    resources["successor_spent_timing_registration"] = resources["registered_budget"]
+    predecessor = next(
+        row for row in resources["proposed_probes"] if row["run_id"] == SUCCESSOR_ID
+    )
+    resources["proposed_probes"].append({**predecessor, "run_id": run_id})
     resources.update(
         authorization="explicit_registered_admissions",
         registered_budget={
@@ -257,9 +189,9 @@ def _check_unchanged_source(repo: Path, source: str) -> None:
 
 
 def successor_registration_files(repo: Path) -> dict[Path, dict[str, Any]]:
-    """Prepare the one successor from the original authenticated interrupted run."""
+    """Prepare v3 once both spent predecessors and their inputs authenticate."""
     repo = repo.resolve(strict=True)
-    run_id = SUCCESSOR_ID
+    run_id = V3_ID
     spec = budget(repo, run_id)
     config_file = P05A_PROTOCOL_REL.parent / f"{run_id}.json"
     clock_file, auth_file, memory_file = (
@@ -269,54 +201,62 @@ def successor_registration_files(repo: Path) -> dict[Path, dict[str, Any]]:
     )
     source = _source(
         repo,
-        ORIGINAL_ADMISSION,
+        V2_ADMISSION,
         spec["destination"],
         run_id,
-        (config_file, clock_file, auth_file, memory_file, PREDECESSOR),
+        (config_file, clock_file, auth_file, memory_file, V3_PREDECESSOR),
     )
     mission = _duplicate_safe_json(_committed_file(repo, P05A_MISSION_REL.as_posix()))
-    original = json.loads(
-        _git(repo, "show", f"{ORIGINAL_ADMISSION}:{P05A_MISSION_REL}")
-    )
+    previous = v2_admission(repo)
     if (
-        mission["monitored_admissions"] != original["monitored_admissions"]
+        mission["monitored_admissions"] != previous["monitored_admissions"]
         or {
             name: row
             for name, row in mission["run_admissions"].items()
             if name != run_id
         }
-        != original["run_admissions"]
+        != previous["run_admissions"]
         or spec["expected_shards"] != P05A_DIAGNOSTIC_SHARDS
     ):
-        raise RunAdmissionError("P05A successor source changed its original admission")
+        raise RunAdmissionError("P05A source changed previously registered admissions")
+    # The reservation belongs in the mission alone. No new config, admission
+    # receipt or budget may be present at S, and all historical pins must stand.
+    for path in (
+        ADMISSIONS,
+        RESOURCE_PLAN,
+        P05A_PROTOCOL_REL.parent / f"{TIMING_ID}.json",
+        P05A_PROTOCOL_REL.parent / f"{SUCCESSOR_ID}.json",
+    ):
+        if _git(repo, "rev-parse", f"{source}:{path}") != _git(
+            repo, "rev-parse", f"{V2_ADMISSION}:{path}"
+        ):
+            raise RunAdmissionError(f"P05A predecessor inputs changed at {path}")
 
-    predecessor = interrupted_predecessor(repo)
-    predecessor_input = pointer(PREDECESSOR, predecessor)
+    predecessor = failed_predecessor(repo)
+    predecessor_input = pointer(V3_PREDECESSOR, predecessor)
     config, memory, shards = _derive_workload(
         repo, spec, source, memory_file, predecessor_input
     )
-    original_inputs = original["run_admissions"][TIMING_ID]["inputs"]
+    previous_inputs = previous["run_admissions"][SUCCESSOR_ID]["inputs"]
     inputs = {
         "config": pointer(config_file, config),
-        "bank": original_inputs["bank"],
-        "task": original_inputs["task"],
+        "bank": previous_inputs["bank"],
+        "task": previous_inputs["task"],
     }
     for role in ("bank", "task"):
         _verified_input_file(repo, RunInput(**inputs[role]))
     mission["monitored_admissions"][run_id] = mission_pin(config)
     mission["run_admissions"][run_id] = {
         "status": "admitted",
-        "reason": "One authorized successor timing attempt with no numerical retries.",
+        "reason": "One 65/32/512 timing attempt after v2 with zero retries.",
         "inputs": inputs,
         "expected_shards": dict(shards),
     }
     validate_selector(mission, config)
     resources = _registered_resources(repo, config, inputs["config"])
+    if failed_predecessor(repo) != predecessor:
+        raise RunAdmissionError("P05A predecessor changed during registration")
     _check_unchanged_source(repo, source)
-    if interrupted_predecessor(repo) != predecessor:
-        raise RunAdmissionError(
-            "P05A interrupted predecessor changed during registration"
-        )
     return {
         P05A_MISSION_REL: mission,
         RESOURCE_PLAN: resources,
@@ -324,5 +264,5 @@ def successor_registration_files(repo: Path) -> dict[Path, dict[str, Any]]:
         clock_file: spec["clock_record_on_adoption"],
         auth_file: authorization(source, run_id, predecessor=predecessor_input),
         memory_file: memory,
-        PREDECESSOR: predecessor,
+        V3_PREDECESSOR: predecessor,
     }
