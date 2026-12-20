@@ -619,3 +619,14 @@ All other scientific campaigns remain reserved.
 [Launch](timing_v5/verification/launch.json) ·
 [Checks](timing_v5/verification/launch-checks.json) ·
 [Readiness](timing_v5/verification/preflight-A.json)
+
+### V5 generation settlement
+
+Generation completed from the original admission and published both
+shards. The enclosing phase measured 51,591.839316 aggregate
+CPU seconds and 51,498.392347 elapsed seconds. The phase
+meter, coordinator charge digest and both on-disk shard hashes agree.
+Independent replay has its separate initial reservation and is running.
+Verified scientific credit remains zero until replay, sealed readback
+and offline verification agree.
+[Generation checkpoint](timing_v5/verification/generation-checkpoint.json)
