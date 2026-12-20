@@ -110,6 +110,7 @@ def verified_historical_dimensions(repo: Path, run_id: str) -> VerifiedGraphDime
         "p05a_probe_timing_v2",
         "p05a_probe_timing_v3",
         "p05a_probe_timing_v4",
+        "p05a_probe_timing_v5",
     ):
         run_id = "p05a_probe_timing_v1"
     try:

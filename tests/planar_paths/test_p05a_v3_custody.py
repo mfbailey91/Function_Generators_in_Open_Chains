@@ -12,6 +12,7 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     TIMING_ID,
     V3_ADMISSION,
     V3_ID,
+    V4_ADMISSION,
     V4_ID,
 )
 from inequality_mechanisms.audits.v4_production_guard import (
@@ -25,11 +26,12 @@ from inequality_mechanisms.experiments.planar_paths import (
     p05a_successor_custody as custody,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_meter import DurableSupervisor
+from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import V5_ID
 
 REPO = Path(__file__).resolve().parents[2]
 
 
-def _published_failure(review="timing_successor") -> dict:
+def _published_terminal(review="timing_successor") -> dict:
     archived = REPO / PLAN / review / "verification"
     status = json.loads((archived / "terminal-status.json").read_bytes())
     files = json.loads((archived / "terminal-archive-inventory.json").read_bytes())
@@ -37,8 +39,8 @@ def _published_failure(review="timing_successor") -> dict:
     generation = receipts["generation"]
     meter = generation["meter"]
     (phase,) = status["phases"]
-    return {
-        "schema_version": "planar.paths.p05a.failed_predecessor.v1",
+    result = {
+        "schema_version": f"planar.paths.p05a.{status['state']}_predecessor.v1",
         "run_id": status["run_id"],
         "identity": generation["identity"],
         "attempt_id": generation["attempt"]["attempt_id"],
@@ -57,6 +59,9 @@ def _published_failure(review="timing_successor") -> dict:
         "observed_tree_rss_bytes": phase["peak_tree_rss_bytes"],
         "last_worker_progress": phase["worker_progress"],
     }
+    if status["state"] == "censored":
+        result.update(outer_status=status["state"], outer_stop=phase["stop"])
+    return result
 
 
 @pytest.mark.parametrize("run_id", [TIMING_ID, SUCCESSOR_ID])
@@ -66,7 +71,7 @@ def _published_failure(review="timing_successor") -> dict:
 def test_both_predecessors_must_match_published_records(monkeypatch, run_id, field):
     records = {
         TIMING_ID: json.loads((REPO / PREDECESSOR).read_bytes()),
-        SUCCESSOR_ID: _published_failure(),
+        SUCCESSOR_ID: _published_terminal(),
     }
     calls = []
 
@@ -85,14 +90,14 @@ def test_both_predecessors_must_match_published_records(monkeypatch, run_id, fie
 
 def test_current_attempt_cannot_be_its_own_predecessor(tmp_path):
     with pytest.raises(ProductionResumeError, match="unknown timing predecessor"):
-        custody._settled_predecessor(tmp_path, V4_ID)
+        custody._settled_predecessor(tmp_path, V5_ID)
 
 
 def test_third_predecessor_must_match_all_three_records(monkeypatch):
     records = {
         TIMING_ID: json.loads((REPO / PREDECESSOR).read_bytes()),
-        SUCCESSOR_ID: _published_failure(),
-        V3_ID: _published_failure("timing_v3"),
+        SUCCESSOR_ID: _published_terminal(),
+        V3_ID: _published_terminal("timing_v3"),
     }
     calls = []
 
@@ -111,7 +116,40 @@ def test_third_predecessor_must_match_all_three_records(monkeypatch):
         custody.v3_failed_predecessor(REPO)
 
 
-def test_historical_path_comes_from_authenticated_status(monkeypatch, tmp_path):
+@pytest.mark.parametrize("field", ["status", "outer_stop", "cpu_microseconds"])
+def test_fourth_predecessor_must_match_outer_censor_and_inner_debit(monkeypatch, field):
+    records = {
+        TIMING_ID: json.loads((REPO / PREDECESSOR).read_bytes()),
+        SUCCESSOR_ID: _published_terminal(),
+        V3_ID: _published_terminal("timing_v3"),
+        V4_ID: _published_terminal("timing_v4"),
+    }
+    calls = []
+
+    def prior(repo, name):
+        assert repo == REPO
+        calls.append(name)
+        return records[name]
+
+    monkeypatch.setattr(custody, "_settled_predecessor", prior)
+    result = custody.v4_censored_predecessor(REPO)
+    assert result["status"] == "interrupted"
+    assert result["outer_status"] == "censored"
+    assert result["outer_stop"] == "worker_cpu"
+    assert calls == [TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID]
+    records[V4_ID][field] = None
+    with pytest.raises(
+        ProductionResumeError, match="fourth timing custody record changed"
+    ):
+        custody.v4_censored_predecessor(REPO)
+
+
+@pytest.mark.parametrize(
+    "run_id,revision", [(V3_ID, V3_ADMISSION), (V4_ID, V4_ADMISSION)]
+)
+def test_historical_path_comes_from_authenticated_status(
+    monkeypatch, tmp_path, run_id, revision
+):
     historical = (tmp_path / "historical").resolve()
     historical.mkdir()
     folder = tmp_path / "authority"
@@ -122,25 +160,48 @@ def test_historical_path_comes_from_authenticated_status(monkeypatch, tmp_path):
     key.write_bytes(secret)
     authority = DurableSupervisor.provision(folder / "authority.json", secret)
     record = {
-        "run_id": V3_ID,
-        "source_revision": V3_ADMISSION,
+        "run_id": run_id,
+        "source_revision": revision,
         "repo": str(historical),
-        "root": str(P05A_RESULT_PARENT / V3_ID),
+        "root": str(P05A_RESULT_PARENT / run_id),
         "role": "generation",
         "state": "failed",
         "phases": [{}],
     }
+    if run_id == V4_ID:
+        record.update(
+            state="censored",
+            reason="TimeoutError: worker_cpu",
+            total_cpu_seconds=18_156.8,
+            phases=[
+                {
+                    "role": "generation",
+                    "stop": "worker_cpu",
+                    "returncode": 1,
+                    "archive_bytes": 0,
+                    "worker_seconds": 18_000.2,
+                }
+            ],
+        )
     status = folder / "status.json"
     with authority._transaction(write=True) as state:
         state["bounded_timing_v1"] = record
     status.write_text(json.dumps(record))
     monkeypatch.setattr(timing, "job_path", lambda run: folder)
-    assert custody.historical_timing_repo(V3_ID) == historical
+    assert custody.historical_timing_repo(run_id) == historical
 
     public_only = dict(record, repo=str(tmp_path.resolve()))
     status.write_text(json.dumps(public_only))
     with pytest.raises(ProductionResumeError, match="monitor record differs"):
-        custody.historical_timing_repo(V3_ID)
+        custody.historical_timing_repo(run_id)
+
+    if run_id == V4_ID:
+        wrong_censor = dict(record, reason="TimeoutError: wall_limit")
+        with authority._transaction(write=True) as state:
+            state["bounded_timing_v1"] = wrong_censor
+        status.write_text(json.dumps(wrong_censor))
+        with pytest.raises(ProductionResumeError, match="CPU censor differs"):
+            custody.historical_timing_repo(run_id)
 
     alias = historical.with_name("alias")
     alias.symlink_to(historical, target_is_directory=True)
@@ -149,8 +210,8 @@ def test_historical_path_comes_from_authenticated_status(monkeypatch, tmp_path):
         state["bounded_timing_v1"] = aliased
     status.write_text(json.dumps(aliased))
     with pytest.raises(ProductionResumeError, match="checkout is not physical"):
-        custody.historical_timing_repo(V3_ID)
+        custody.historical_timing_repo(run_id)
 
     authority.path.write_bytes(b"{}")
     with pytest.raises(ProductionResumeError, match="monitor could not authenticate"):
-        custody.historical_timing_repo(V3_ID)
+        custody.historical_timing_repo(run_id)

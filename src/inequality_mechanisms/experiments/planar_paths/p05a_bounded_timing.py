@@ -32,17 +32,23 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     MODE,
     TIMING_ID,
     TIMING_IDS,
-    V3_ID,
     V4_ID,
     budget,
 )
 from inequality_mechanisms.audits.p05a_monitored_admission import (
     SUCCESSOR_ID as SUCCESSOR_ID,
 )
+from inequality_mechanisms.audits.p05a_monitored_admission import (
+    V3_ID as V3_ID,
+)
 from inequality_mechanisms.audits.planar_paths import RunAdmissionError
 from inequality_mechanisms.audits.v4_production_guard import ProductionIdentity
 from inequality_mechanisms.experiments.planar_paths.p05a_meter import (
     DurableSupervisor,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    V5_ID,
+    monitored_timing_caps,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_tree import (
     still_observed,
@@ -51,6 +57,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_tree import (
 from inequality_mechanisms.experiments.v4.population_phase_b_limits import _cpu
 
 _ROLES = ("generation", "independent_replay", "verify")
+_WALL_TERMINATION_RESERVE = 12
 _KEY = "bounded_timing_v1"
 _PROGRESS: tuple[Path, dict[str, Any]] | None = None
 _CURRENT: tuple[DurableSupervisor, str, str] | None = None
@@ -342,8 +349,8 @@ def drive_phase() -> None:
     _CURRENT = (authority, role, run)
     require_active_supervisor(authority, role, run)
     worker_source_revision(repo, job["source_revision"])
-    _check(run not in TIMING_IDS or run == V4_ID, "Historical timing dispatch")
-    if run == V4_ID and role == "generation":
+    _check(run not in TIMING_IDS or run == V5_ID, "Historical timing dispatch")
+    if run == V5_ID and role == "generation":
         _verify_previous_attempts(repo)
     identity = saved_diagnostic_identity(repo, run, authority)
     _check((role == "generation") == (identity is None), "Wrong identity handoff")
@@ -376,20 +383,42 @@ def _total_cpu() -> float:
     return time.process_time() + _cpu(resource.getrusage(resource.RUSAGE_CHILDREN))
 
 
-def _watch_limits(row: Json) -> str | None:
+def _watch_limits(row: Json, run_id: str = TIMING_ID) -> str | None:
+    caps = monitored_timing_caps(run_id)
+    phase = caps.phase(row["role"])
+    # The one-shot numerical lifecycle cannot spend the allowance approved
+    # for offline verification and handoff. Keep time to stop and reap.
+    wall_reserve = _WALL_TERMINATION_RESERVE if run_id == V5_ID else 0
     if row["peak_tree_rss_bytes"] > 1792 * 1024**2:
         return "observed_rss"
     if row["max_gap_seconds"] > 2:
         return "observer_gap"
-    if row["wall_seconds"] >= 28800 or row["total_wall_seconds"] >= 86400:
+    if (
+        row["wall_seconds"] >= phase.wall_seconds - wall_reserve
+        or row["total_wall_seconds"]
+        >= caps.wall_seconds - caps.handoff_wall_seconds - wall_reserve
+    ):
         return "wall_limit"
-    if row["supervision_seconds"] >= 3000:
+    if row["supervision_seconds"] >= phase.supervisor_cpu_seconds:
         return "supervisor_cpu"
-    if row["worker_seconds"] >= 18000:
+    if row["worker_seconds"] >= phase.worker_cpu_seconds:
         return "worker_cpu"
-    if row["cpu_seconds"] >= 21000 or row["total_cpu_seconds"] >= 64200:
+    if (
+        row["cpu_seconds"]
+        >= phase.aggregate_cpu_seconds - phase.termination_margin_seconds
+        or row["total_cpu_seconds"]
+        >= caps.aggregate_cpu_seconds
+        - caps.handoff_cpu_seconds
+        - phase.termination_margin_seconds
+    ):
         return "cpu_reserve"
     return None
+
+
+def _stop_if_limited(row: Json, run_id: str) -> None:
+    if reason := _watch_limits(row, run_id):
+        row["stop"] = reason
+        raise TimeoutError(reason)
 
 
 def _sample(
@@ -509,6 +538,7 @@ def _observe(
     known: set[int] = set()
     last, heartbeat = phase_start, -math.inf
     real = time.time()
+    run_id = job.get("run_id", TIMING_ID)
     try:
         while True:
             done = driver.poll() is not None
@@ -530,10 +560,7 @@ def _observe(
             row["max_gap_seconds"] = max(row["max_gap_seconds"], civil - real)
             real = civil
             last = now
-            reason = _watch_limits(row)
-            if reason is not None:
-                row["stop"] = reason
-                raise TimeoutError(reason)
+            _stop_if_limited(row, run_id)
             if not done and driver.pid not in known and driver.poll() is None:
                 raise OSError("Live phase driver disappeared from observation")
             if done:
@@ -568,8 +595,10 @@ def _observe(
         row["cpu_seconds"] = row["total_cpu_seconds"] - baseline
         row["wall_seconds"] = time.monotonic() - phase_start
         row["total_wall_seconds"] = time.monotonic() - job["start"]
+    if run_id == V5_ID:
+        _stop_if_limited(row, run_id)
     _check(driver.returncode == 0, f"Phase exited {driver.returncode}")
-    _check(_watch_limits(row) is None, "Late resource stop")
+    _check(_watch_limits(row, run_id) is None, "Late resource stop")
 
 
 def _phase(
@@ -629,6 +658,23 @@ def _phase(
     )
     row["charge_sha256"] = _digest(charge)
     row["charged_microseconds"] = charge["cpu_microseconds"]
+    run_id = job["run_id"]
+    if run_id == V5_ID:
+        # Include the final receipt checks and custody read in this phase.
+        now = time.monotonic()
+        total_cpu = max(row["total_cpu_seconds"], _total_cpu())
+        row.update(
+            cpu_seconds=total_cpu - baseline,
+            total_cpu_seconds=total_cpu,
+            wall_seconds=now - phase_start,
+            total_wall_seconds=now - job["start"],
+        )
+        _stop_if_limited(row, run_id)
+        cap = monitored_timing_caps(run_id).phase(role).aggregate_cpu_seconds
+        _check(
+            0 < row["charged_microseconds"] <= cap * 10**6,
+            "Phase charged outside its approved CPU allowance",
+        )
 
 
 def verified_monitor_report(
@@ -639,7 +685,10 @@ def verified_monitor_report(
 
     with authority._transaction() as state:
         job = state[_KEY]
-    run_id = job.get("run_id")
+    run_id = job["run_id"]
+    caps = monitored_timing_caps(run_id)
+    online_cpu = caps.aggregate_cpu_seconds - caps.handoff_cpu_seconds
+    online_wall = caps.wall_seconds - caps.handoff_wall_seconds
     _check(
         job["state"] == "completed"
         and job["resource_mode"] == MODE
@@ -648,19 +697,22 @@ def verified_monitor_report(
         and job["identity"] == asdict(identity)
         and job["source_revision"] == identity.source_revision
         and [r["role"] for r in job["phases"]] == list(_ROLES)
-        and 0 < job["total_cpu_seconds"] <= 64800
-        and 0 < job["total_wall_seconds"] <= 86400,
+        and 0 < job["total_cpu_seconds"] <= online_cpu
+        and 0 < job["total_wall_seconds"] <= online_wall
+        and (run_id != V5_ID or job.get("approved_caps") == asdict(caps)),
         "Outer monitor did not certify a completed bounded job",
     )
     for row in job["phases"]:
+        phase = caps.phase(row["role"])
         _check(
             row["samples"] > 0
             and row["returncode"] == 0
             and 0 < row["peak_tree_rss_bytes"] <= 1792 * 1024**2
             and not row["observed_ceiling_breach"]
             and not row.get("stop")
-            and _watch_limits(row) is None
-            and 0 <= row["charged_microseconds"] <= 21600 * 10**6,
+            and _watch_limits(row, run_id) is None
+            and (0 < row["charged_microseconds"] or run_id != V5_ID)
+            and 0 <= row["charged_microseconds"] <= phase.aggregate_cpu_seconds * 10**6,
             "A monitored phase failed resource settlement",
         )
     record = authority.readback_reservation(_readback_key(job["run_id"], identity))
@@ -670,7 +722,7 @@ def verified_monitor_report(
         and record["receipt"]["science_sha256"] == job["science_sha256"],
         "Observed and sealed reader charges differ",
     )
-    return {
+    report = {
         k: job[k]
         for k in (
             "resource_mode",
@@ -682,6 +734,9 @@ def verified_monitor_report(
             "limitations",
         )
     }
+    if run_id == V5_ID:
+        report["approved_caps"] = job["approved_caps"]
+    return report
 
 
 def probe_monitor() -> Json:
@@ -729,7 +784,7 @@ def _supervise(
 
     _check(
         (
-            run_id == V4_ID
+            run_id == V5_ID
             and folder == job_path(run_id)
             and prepared is not None
             and prepared.path.parent == folder
@@ -737,6 +792,7 @@ def _supervise(
         or (run_id == P05A_SOFTWARE_QUALIFICATION_ID and prepared is None),
         "Wrong job identity or external location",
     )
+    caps = monitored_timing_caps(run_id)
     authority = prepared if prepared is not None else _provision(folder)
     job: Json = dict(
         pid=os.getpid(),
@@ -754,6 +810,8 @@ def _supervise(
             "CPU split is sampled. Total includes reaped children."
         ),
     )
+    if run_id == V5_ID:
+        job["approved_caps"] = asdict(caps)
     if prepared is not None:
         with authority._transaction(write=True) as state:
             initial = state[_KEY]
@@ -789,7 +847,11 @@ def _supervise(
         job.pop("token", None)
         job["total_cpu_seconds"] = _total_cpu()
         job["total_wall_seconds"] = time.monotonic() - start
-        if job["total_cpu_seconds"] > 64800 or job["total_wall_seconds"] > 86400:
+        if (
+            job["total_cpu_seconds"]
+            > caps.aggregate_cpu_seconds - caps.handoff_cpu_seconds
+            or job["total_wall_seconds"] > caps.wall_seconds - caps.handoff_wall_seconds
+        ):
             job.update(state="censored", reason="Aggregate lifecycle limit")
         _save(authority, job)
         _write(folder / "status.json", job)
@@ -831,11 +893,13 @@ def _host_lock() -> Iterator[int]:
         os.close(fd)
 
 
-def _coordinator_limits() -> None:
-    # Each fresh driver inherits file and CPU limits. The numerical worker
-    # sets its tighter dedicated limits before consuming its ticket.
+def _coordinator_limits(run_id: str, *, apply: bool = True) -> None:
+    # Each fresh driver inherits file and CPU limits. Its worker needs to
+    # inherit enough for the largest admitted role before applying its own cap.
+    caps = monitored_timing_caps(run_id)
+    inherited_cpu = max(caps.phase(role).aggregate_cpu_seconds for role in _ROLES)
     for which, cap in (
-        (resource.RLIMIT_CPU, 21600),
+        (resource.RLIMIT_CPU, inherited_cpu),
         (resource.RLIMIT_FSIZE, 32 * 1024**2 + 4100),
     ):
         soft, hard = resource.getrlimit(which)
@@ -843,13 +907,14 @@ def _coordinator_limits() -> None:
             all(n == resource.RLIM_INFINITY or n >= cap for n in (soft, hard)),
             "Insufficient inherited resource limits",
         )
-        resource.setrlimit(which, (cap, cap))
+        if apply:
+            resource.setrlimit(which, (cap, cap))
 
 
 def coordinate(lock_fd: int) -> None:
     """Enter the signed starting claim only with the inherited host lock."""
     repo = Path.cwd().resolve(strict=True)
-    folder = job_path(V4_ID)
+    folder = job_path(V5_ID)
     try:
         _lock_host(lock_fd)
         _check(
@@ -864,13 +929,13 @@ def coordinate(lock_fd: int) -> None:
         _check(
             initial["state"] == "starting"
             and initial["repo"] == str(repo)
-            and initial["run_id"] == V4_ID
+            and initial["run_id"] == V5_ID
             and not os.path.lexists(repo / initial["root"]),
             "The detached coordinator lost its fresh successor claim",
         )
         _write(folder / "status.json", dict(initial, pid=os.getpid()))
         try:
-            _coordinator_limits()
+            _coordinator_limits(V5_ID)
         except BaseException as exc:
             failed = dict(
                 initial, state="failed", reason=f"{type(exc).__name__}: {exc}"[:500]
@@ -883,7 +948,7 @@ def coordinate(lock_fd: int) -> None:
         _supervise(
             repo,
             folder,
-            V4_ID,
+            V5_ID,
             initial["source_revision"],
             initial["start"],
             prepared=authority,
@@ -895,12 +960,12 @@ def coordinate(lock_fd: int) -> None:
 def _ready_successor(repo: Path) -> Json:
     from inequality_mechanisms.audits.p05a_launch_readiness import launch_readiness
 
-    spec = budget(repo, V4_ID)
-    ready = launch_readiness(repo, V4_ID)
+    spec = budget(repo, V5_ID)
+    ready = launch_readiness(repo, V5_ID)
     _check(
         ready["decision"] == "ready"
         and not ready["blockers"]
-        and ready.get("run_id") == V4_ID
+        and ready.get("run_id") == V5_ID
         and ready.get("resource_mode") == MODE
         and ready["registry_status"] == "admitted"
         and ready["verified_predecessor_locks"] == 36
@@ -909,6 +974,7 @@ def _ready_successor(repo: Path) -> Json:
         and not os.path.lexists(repo / spec["destination"]),
         f"Admission held: {ready}",
     )
+    _coordinator_limits(V5_ID, apply=False)
     return ready
 
 
@@ -920,20 +986,20 @@ def _verify_previous_attempts(repo: Path) -> None:
     from inequality_mechanisms.audits.planar_paths import _verified_input_file
     from inequality_mechanisms.audits.v4_production_guard import _duplicate_safe_json
 
-    from .p05a_successor_custody import v3_failed_predecessor
+    from .p05a_successor_custody import v4_censored_predecessor
 
-    _, config = load_p05a_diagnostic_admission(repo, V4_ID)
-    locked = _predecessor_input(config["predecessor"], V4_ID)
+    _, config = load_p05a_diagnostic_admission(repo, V5_ID)
+    locked = _predecessor_input(config["predecessor"], V5_ID)
     submitted = _duplicate_safe_json(_verified_input_file(repo, locked))
     _check(
-        submitted["run_id"] == V3_ID and submitted == v3_failed_predecessor(repo),
-        "Live timing failure differs from the v4 predecessor pin",
+        submitted["run_id"] == V4_ID and submitted == v4_censored_predecessor(repo),
+        "Live timing stop differs from the v5 predecessor pin",
     )
 
 
 def launch(repo: Path, run_id: str) -> Json:
     """Start the single committed successor in a detached process."""
-    _check(run_id == V4_ID, "Only the exact successor may be launched")
+    _check(run_id == V5_ID, "Only the exact successor may be launched")
     _check(sys.flags.isolated and sys.dont_write_bytecode, "Use isolated -I -B")
     folder = job_path(run_id)
     with _host_lock() as fd:

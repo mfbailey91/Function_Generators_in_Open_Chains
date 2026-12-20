@@ -17,6 +17,7 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     TIMING_ID,
     V3_ID,
     V4_ID,
+    V5_ID,
 )
 from inequality_mechanisms.audits.p05a_qualification import PHASES
 from inequality_mechanisms.audits.planar_paths import RunAdmissionError
@@ -114,7 +115,7 @@ def _package(tmp_path, run_id):
     )
 
 
-@pytest.mark.parametrize("run_id", [TIMING_ID, SUCCESSOR_ID, V3_ID])
+@pytest.mark.parametrize("run_id", [TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID])
 def test_readback_receipt_rejects_truncation_fewer_proofs_and_wrong_seal(
     tmp_path, run_id
 ):
@@ -195,7 +196,7 @@ def test_measured_censorship_keeps_actual_spending_above_limit():
     assert not readback_measurement_valid(measured | {"cpu_microseconds": -1}, limits)
 
 
-@pytest.mark.parametrize("run_id", [SUCCESSOR_ID, V3_ID, V4_ID])
+@pytest.mark.parametrize("run_id", [SUCCESSOR_ID, V3_ID, V4_ID, V5_ID])
 def test_successor_offline_monitor_requires_both_exact_phase_charges(tmp_path, run_id):
     requests = tuple(
         AttemptRequest(f"attempt_{index:04d}", phase[0] * 64, 200, phase)
@@ -251,6 +252,10 @@ def test_successor_offline_monitor_requires_both_exact_phase_charges(tmp_path, r
         (TIMING_ID, V4_ID),
         (SUCCESSOR_ID, V4_ID),
         (V3_ID, V4_ID),
+        (TIMING_ID, V5_ID),
+        (SUCCESSOR_ID, V5_ID),
+        (V3_ID, V5_ID),
+        (V4_ID, V5_ID),
     ],
 )
 def test_successor_scope_refuses_a_predecessor_worker_ticket(tmp_path, old_id, new_id):

@@ -40,6 +40,10 @@ from inequality_mechanisms.experiments.planar_paths.p05a_meter import (
     effective_rss_stop,
     numerical_worker_environment,
 )
+from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    V5_ID,
+    monitored_timing_caps,
+)
 from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
     _MANIFEST,
     AttemptRequest,
@@ -731,7 +735,12 @@ def _prepare_readback(
         raise ProductionResumeError("P05A sealed verification lacks staging allowance")
     worker_cpu = config["sealed_verification"]["cpu_seconds"]
     if is_monitored(config):
-        worker_cpu = min(worker_cpu, config["limits"]["worker_cpu_seconds"])
+        role_cpu = (
+            monitored_timing_caps(run_id).verify.worker_cpu_seconds
+            if run_id == V5_ID
+            else config["limits"]["worker_cpu_seconds"]
+        )
+        worker_cpu = min(worker_cpu, role_cpu)
     ticket = _ticket(
         "readback",
         run_id,

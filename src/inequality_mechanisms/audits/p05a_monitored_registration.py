@@ -18,10 +18,11 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     PLAN,
     SUCCESSOR_ID,
     TIMING_ID,
-    V3_ADMISSION,
     V3_ID,
+    V4_ADMISSION,
     V4_ID,
-    V4_PREDECESSOR,
+    V5_ID,
+    V5_PREDECESSOR,
     authorization,
     authorization_path,
     budget,
@@ -30,7 +31,7 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     memory_path,
     mission_pin,
     pointer,
-    v3_admission,
+    v4_admission,
     validate_selector,
     validate_workload,
 )
@@ -62,7 +63,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
     P05A_PROTOCOL_REL,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_successor_custody import (
-    v3_failed_predecessor,
+    v4_censored_predecessor,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_worker import (
     worker_source_revision,
@@ -154,11 +155,11 @@ def _registered_resources(
     if not isinstance(resources, dict):
         raise RunAdmissionError("P05A resource plan is malformed")
     run_id = config["run_id"]
-    if run_id != V4_ID or resources["registered_budget"]["run_id"] != V3_ID:
-        raise RunAdmissionError("P05A requires the spent v3 timing registration")
-    resources["v3_spent_timing_registration"] = resources["registered_budget"]
+    if run_id != V5_ID or resources["registered_budget"]["run_id"] != V4_ID:
+        raise RunAdmissionError("P05A requires the spent v4 timing registration")
+    resources["v4_spent_timing_registration"] = resources["registered_budget"]
     predecessor = next(
-        row for row in resources["proposed_probes"] if row["run_id"] == V3_ID
+        row for row in resources["proposed_probes"] if row["run_id"] == V4_ID
     )
     resources["proposed_probes"].append({**predecessor, "run_id": run_id})
     resources.update(
@@ -191,9 +192,9 @@ def _check_unchanged_source(repo: Path, source: str) -> None:
 
 
 def successor_registration_files(repo: Path) -> dict[Path, dict[str, Any]]:
-    """Prepare v4 after all three spent predecessors and their inputs authenticate."""
+    """Prepare v5 after all four spent predecessors and their inputs authenticate."""
     repo = repo.resolve(strict=True)
-    run_id = V4_ID
+    run_id = V5_ID
     spec = budget(repo, run_id)
     config_file = P05A_PROTOCOL_REL.parent / f"{run_id}.json"
     clock_file, auth_file, memory_file = (
@@ -206,10 +207,10 @@ def successor_registration_files(repo: Path) -> dict[Path, dict[str, Any]]:
         _DRIVER_OBSERVER_REPAIR,
         spec["destination"],
         run_id,
-        (config_file, clock_file, auth_file, memory_file, V4_PREDECESSOR),
+        (config_file, clock_file, auth_file, memory_file, V5_PREDECESSOR),
     )
     mission = _duplicate_safe_json(_committed_file(repo, P05A_MISSION_REL.as_posix()))
-    previous = v3_admission(repo)
+    previous = v4_admission(repo)
     if (
         mission["monitored_admissions"] != previous["monitored_admissions"]
         or {
@@ -229,18 +230,19 @@ def successor_registration_files(repo: Path) -> dict[Path, dict[str, Any]]:
         P05A_PROTOCOL_REL.parent / f"{TIMING_ID}.json",
         P05A_PROTOCOL_REL.parent / f"{SUCCESSOR_ID}.json",
         P05A_PROTOCOL_REL.parent / f"{V3_ID}.json",
+        P05A_PROTOCOL_REL.parent / f"{V4_ID}.json",
     ):
         if _git(repo, "rev-parse", f"{source}:{path}") != _git(
-            repo, "rev-parse", f"{V3_ADMISSION}:{path}"
+            repo, "rev-parse", f"{V4_ADMISSION}:{path}"
         ):
             raise RunAdmissionError(f"P05A predecessor inputs changed at {path}")
 
-    predecessor = v3_failed_predecessor(repo)
-    predecessor_input = pointer(V4_PREDECESSOR, predecessor)
+    predecessor = v4_censored_predecessor(repo)
+    predecessor_input = pointer(V5_PREDECESSOR, predecessor)
     config, memory, shards = _derive_workload(
         repo, spec, source, memory_file, predecessor_input
     )
-    previous_inputs = previous["run_admissions"][V3_ID]["inputs"]
+    previous_inputs = previous["run_admissions"][V4_ID]["inputs"]
     inputs = {
         "config": pointer(config_file, config),
         "bank": previous_inputs["bank"],
@@ -252,15 +254,15 @@ def successor_registration_files(repo: Path) -> dict[Path, dict[str, Any]]:
     mission["run_admissions"][run_id] = {
         "status": "admitted",
         "reason": (
-            "One 65/32/512 timing attempt after v3 with the driver heartbeat "
-            "repair and zero retries."
+            "One 65/32/512 timing attempt after the v4 worker CPU censor with "
+            "64 CPU-hours, 80 wall-hours and zero retries."
         ),
         "inputs": inputs,
         "expected_shards": dict(shards),
     }
     validate_selector(mission, config)
     resources = _registered_resources(repo, config, inputs["config"])
-    if v3_failed_predecessor(repo) != predecessor:
+    if v4_censored_predecessor(repo) != predecessor:
         raise RunAdmissionError("P05A predecessor changed during registration")
     _check_unchanged_source(repo, source)
     return {
@@ -270,5 +272,5 @@ def successor_registration_files(repo: Path) -> dict[Path, dict[str, Any]]:
         clock_file: spec["clock_record_on_adoption"],
         auth_file: authorization(source, run_id, predecessor=predecessor_input),
         memory_file: memory,
-        V4_PREDECESSOR: predecessor,
+        V5_PREDECESSOR: predecessor,
     }

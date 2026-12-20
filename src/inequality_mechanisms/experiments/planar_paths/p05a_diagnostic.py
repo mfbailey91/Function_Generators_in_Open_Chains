@@ -48,6 +48,10 @@ from inequality_mechanisms.experiments.planar_paths.loss_study import (
     nominal_loss_model,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_graph import ExpectedGraphCache
+from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    V5_ID,
+    monitored_timing_caps,
+)
 from inequality_mechanisms.experiments.planar_paths.p05a_operands import (
     P05A_OBSERVATION_SCHEMA,
     canonical_bytes,
@@ -264,7 +268,12 @@ def _worker_monitor(
         or ticket.get("parent_pid") != os.getppid()
         or ticket.get("source_revision") != ticket.get("verifier_revision")
         or not isinstance(ticket.get("progress_path"), str)
-        or ticket.get("worker_cpu_seconds") != config["limits"]["worker_cpu_seconds"]
+        or ticket.get("worker_cpu_seconds")
+        != (
+            monitored_timing_caps(run_id).verify.worker_cpu_seconds
+            if read_only and run_id == V5_ID
+            else config["limits"]["worker_cpu_seconds"]
+        )
         or ticket.get("capture_bytes")
         != config["transport"]["max_captured_output_including_header_bytes"]
         or not sys.flags.isolated

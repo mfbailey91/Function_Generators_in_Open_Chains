@@ -44,6 +44,7 @@ DIAGNOSTIC_SHAPES = {
     "p05a_probe_timing_v2": (65, 32, 512),
     "p05a_probe_timing_v3": (65, 32, 512),
     "p05a_probe_timing_v4": (65, 32, 512),
+    "p05a_probe_timing_v5": (65, 32, 512),
     "p05a_probe_spatial_v1": (129, 32, 256),
 }
 

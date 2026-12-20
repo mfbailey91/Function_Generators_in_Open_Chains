@@ -564,3 +564,24 @@ check returned 1. No new numerical
 starts were authorized. The independent outcome, phase charges, archive
 hashes and last worker progress are recorded in the
 [terminal review](timing_v4/REVIEW.md).
+
+## 2026-12-20 UTC · V5 timing approval
+
+The owner separately approved one new 65/32/512 attempt on draft PR #35
+with the proposed limits of 64 aggregate CPU-hours and 80 wall-hours.
+Generation and independent replay each receive 19 aggregate CPU-hours,
+23 wall-hours, and 18 worker CPU-hours. Sealed numerical readback receives
+24 aggregate CPU-hours, 30 wall-hours, and 23 worker CPU-hours. Each
+numerical phase has a 3,000-second supervision allowance and a
+600-second CPU termination reserve. Two CPU-hours and four wall-hours
+are reserved for handoffs and offline verification, within the total.
+There are zero numerical retries.
+
+V4 spent 18,156.796251 enclosing CPU seconds over 18,019.947010 elapsed
+seconds and stopped during identity full paired with-waits. It measured
+a generation prefix. The following proof and archive work was unmeasured
+at full size. The new figures are admitted caps for one attempt.
+The same task, graph, loss model, proof requirements, memory observation
+policy, archive caps and scientific acceptance gates apply. All other
+scientific registrations remain reserved. V5 requires a fresh archive
+and host claim and the authentic v1 through v4 settlements.

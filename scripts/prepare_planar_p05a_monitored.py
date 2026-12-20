@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare seven v4 admission files in a new external directory on clean S."""
+"""Prepare seven v5 admission files in a new external directory on clean S."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def main() -> None:
         parser.error("Run qualified Python -I -B in the registered repository root")
     sys.path[:0] = [str(repo / "src"), str(repo / "scripts")]
     from inequality_mechanisms.audits.p05a_monitored_admission import (
-        V4_ID,
+        V5_ID,
         encoded,
         pointer,
     )
@@ -29,8 +29,8 @@ def main() -> None:
         successor_registration_files,
     )
 
-    if args.run_id != V4_ID:
-        parser.error(f"Prepare only the separately authorized {V4_ID}")
+    if args.run_id != V5_ID:
+        parser.error(f"Prepare only the separately authorized {V5_ID}")
     output = args.output_dir.expanduser().absolute()
     if output.is_symlink() or output.exists() or output.resolve().is_relative_to(repo):
         parser.error("A fresh staging directory outside the repository is required")

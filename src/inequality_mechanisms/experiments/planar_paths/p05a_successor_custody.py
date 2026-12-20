@@ -16,8 +16,12 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     V3_ID,
     V3_PREDECESSOR,
     V3_PREDECESSOR_SHA256,
+    V4_ADMISSION,
+    V4_ID,
     V4_PREDECESSOR,
     V4_PREDECESSOR_SHA256,
+    V5_PREDECESSOR,
+    V5_PREDECESSOR_SHA256,
     pointer,
 )
 from inequality_mechanisms.audits.planar_p05a import inspect_p05a_run
@@ -88,6 +92,18 @@ def v3_failed_predecessor(repo: Path) -> dict[str, Any]:
     return third
 
 
+def v4_censored_predecessor(repo: Path) -> dict[str, Any]:
+    """Authenticate the prior failures and v4's budget-limited settlement."""
+    _verified_input_file(
+        repo, RunInput(V4_PREDECESSOR.as_posix(), V4_PREDECESSOR_SHA256)
+    )
+    v3_failed_predecessor(repo)
+    fourth = _settled_predecessor(repo, V4_ID)
+    if pointer(V5_PREDECESSOR, fourth)["sha256"] != V5_PREDECESSOR_SHA256:
+        raise ProductionResumeError("P05A fourth timing custody record changed")
+    return fourth
+
+
 def _predecessor_contract(run_id: str) -> tuple[str, str, int]:
     if run_id == TIMING_ID:
         return ORIGINAL_ADMISSION, "interrupted", 505_667_569
@@ -95,6 +111,8 @@ def _predecessor_contract(run_id: str) -> tuple[str, str, int]:
         return V2_ADMISSION, "failed", 124_809_852
     if run_id == V3_ID:
         return V3_ADMISSION, "failed", 165_218_479
+    if run_id == V4_ID:
+        return V4_ADMISSION, "interrupted", 18_116_816_865
     raise ProductionResumeError("P05A unknown timing predecessor")
 
 
@@ -124,7 +142,7 @@ def _authenticate_predecessor(
         or status.get("root") != (P05A_RESULT_PARENT / run_id).as_posix()
         or status.get("source_revision") != revision
         or status.get("role") != "generation"
-        or status.get("state") != "failed"
+        or status.get("state") != ("censored" if run_id == V4_ID else "failed")
         or not isinstance(status.get("phases"), list)
         or len(status["phases"]) != 1
         or not isinstance(status.get("repo"), str)
@@ -132,6 +150,19 @@ def _authenticate_predecessor(
         raise ProductionResumeError(
             "P05A predecessor lacks its terminal generation status"
         )
+    if run_id == V4_ID:
+        phase = status["phases"][0]
+        if (
+            not isinstance(phase, dict)
+            or status.get("reason") != "TimeoutError: worker_cpu"
+            or phase.get("role") != "generation"
+            or phase.get("stop") != "worker_cpu"
+            or phase.get("returncode") != 1
+            or phase.get("archive_bytes") != 0
+            or type(phase.get("worker_seconds")) not in (float, int)
+            or not 18_000 <= phase["worker_seconds"] <= status["total_cpu_seconds"]
+        ):
+            raise ProductionResumeError("P05A predecessor CPU censor differs")
     checkout = Path(status["repo"])
     if (
         not checkout.is_absolute()
@@ -215,7 +246,7 @@ def _settled_predecessor(repo: Path, run_id: str) -> dict[str, Any]:
     if run_id == TIMING_ID:
         if not status["reason"].startswith("KeyboardInterrupt"):
             raise ProductionResumeError("P05A operator interruption differs")
-    elif (
+    elif run_id != V4_ID and (
         status["reason"] != "RunAdmissionError: Phase exited 1"
         or phase["returncode"] != 1
         or (
@@ -232,8 +263,9 @@ def _settled_predecessor(repo: Path, run_id: str) -> dict[str, Any]:
         )
     ):
         raise ProductionResumeError("P05A predecessor observer failure differs")
-    return {
-        "schema_version": f"planar.paths.p05a.{outcome}_predecessor.v1",
+    disposition = "censored" if run_id == V4_ID else outcome
+    result = {
+        "schema_version": f"planar.paths.p05a.{disposition}_predecessor.v1",
         "run_id": run_id,
         "identity": asdict(identity),
         "attempt_id": attempt["attempt_id"],
@@ -252,3 +284,6 @@ def _settled_predecessor(repo: Path, run_id: str) -> dict[str, Any]:
         "observed_tree_rss_bytes": phase["peak_tree_rss_bytes"],
         "last_worker_progress": progress,
     }
+    if run_id == V4_ID:
+        result.update(outer_status=status["state"], outer_stop=phase["stop"])
+    return result

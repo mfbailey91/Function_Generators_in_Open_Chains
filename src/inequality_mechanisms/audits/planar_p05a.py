@@ -18,6 +18,7 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     TIMING_IDS,
     V3_ID,
     V4_ID,
+    V5_ID,
     clock_path,
     is_monitored,
     memory_path,
@@ -111,7 +112,7 @@ _RUNS = {
     "p05a_calibration_v1",
     "p05a_deterministic_v1",
     "p05a_review_v1",
-} - {SUCCESSOR_ID, V3_ID, V4_ID}
+} - {SUCCESSOR_ID, V3_ID, V4_ID, V5_ID}
 
 P05A_SOFTWARE_QUALIFICATION_ID = "p05a_software_qualification_v1"
 P05A_SOFTWARE_QUALIFICATION_SCOPE = "software_qualification"
@@ -159,7 +160,7 @@ def inspect_p05a_run(repo_root: Path, run_id: str) -> PlanarRunAdmission:
     monitored = monitored_registry(payload)
     # Historical manifests predate later successors. Later roots are
     # valid only in order, with a reservation or a registered monitor pin.
-    for successor in (SUCCESSOR_ID, V3_ID, V4_ID):
+    for successor in (SUCCESSOR_ID, V3_ID, V4_ID, V5_ID):
         if successor not in roots:
             break
         if not isinstance(admissions, Mapping) or not (
@@ -332,7 +333,7 @@ def _verify_admitted_contract(
     verify_monitored_scope(
         repo, _duplicate_safe_json(registry.mission_path), config, read_only=read_only
     )
-    if run.run_id in (SUCCESSOR_ID, V3_ID, V4_ID) and not is_monitored(config):
+    if run.run_id in (SUCCESSOR_ID, V3_ID, V4_ID, V5_ID) and not is_monitored(config):
         raise RunAdmissionError("P05A timing successor requires a monitored admission")
     admission = config.get("allowance")
     diagnostic = run.run_id in {*_PILOTS, P05A_SOFTWARE_QUALIFICATION_ID}

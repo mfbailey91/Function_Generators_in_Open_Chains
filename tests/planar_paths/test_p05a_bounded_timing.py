@@ -4,7 +4,10 @@ import os
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
+from dataclasses import asdict
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -15,7 +18,12 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     V4_ID,
 )
 from inequality_mechanisms.audits.planar_paths import RunAdmissionError
+from inequality_mechanisms.audits.v4_production_guard import ProductionIdentity
 from inequality_mechanisms.experiments.planar_paths import p05a_bounded_timing as timing
+from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    V5_ID,
+    monitored_timing_caps,
+)
 
 
 def test_duplicate_job_preserves_existing_authority(tmp_path: Path) -> None:
@@ -38,6 +46,7 @@ def test_duplicate_job_preserves_existing_authority(tmp_path: Path) -> None:
         (SUCCESSOR_ID, V3_ID),
         (SUCCESSOR_ID, V4_ID),
         (V3_ID, V4_ID),
+        (V4_ID, V5_ID),
     ],
 )
 def test_successor_status_is_distinct_and_read_only(
@@ -58,7 +67,7 @@ def test_successor_status_is_distinct_and_read_only(
         timing.status(new_id)
 
 
-@pytest.mark.parametrize("run_id", [TIMING_ID, SUCCESSOR_ID, V3_ID])
+@pytest.mark.parametrize("run_id", [TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID])
 def test_historical_run_has_no_launch_entry(tmp_path: Path, run_id: str) -> None:
     with pytest.raises(RunAdmissionError, match="exact successor"):
         timing.launch(tmp_path, run_id)
@@ -142,3 +151,111 @@ def test_outer_monitor_stops_dummy_on_failure(
             timing._observe(dummy, tmp_path, {"start": now}, row, 0.0, now)
         assert dummy.poll() is not None
         assert row["observed_ceiling_breach"] == (condition == "rss")
+
+
+@pytest.mark.parametrize(
+    "role,worker,aggregate,wall",
+    [
+        ("generation", 64_800, 68_400, 82_800),
+        ("independent_replay", 64_800, 68_400, 82_800),
+        ("verify", 82_800, 86_400, 108_000),
+    ],
+)
+def test_v5_observed_stops_hold_each_role_to_its_own_budget(
+    role: str, worker: int, aggregate: int, wall: int
+) -> None:
+    thresholds = (
+        ("worker_seconds", worker, "worker_cpu"),
+        ("cpu_seconds", aggregate - 600, "cpu_reserve"),
+        ("supervision_seconds", 3000, "supervisor_cpu"),
+        ("wall_seconds", wall - 12, "wall_limit"),
+        ("total_cpu_seconds", 230_400 - 7_200 - 600, "cpu_reserve"),
+        ("total_wall_seconds", 288_000 - 14_400 - 12, "wall_limit"),
+    )
+    for field, value, expected in thresholds:
+        row = timing._new_sample(role)
+        row[field] = value - 0.001
+        assert timing._watch_limits(row, V5_ID) is None
+        row[field] = value
+        with pytest.raises(TimeoutError, match=expected):
+            timing._stop_if_limited(row, V5_ID)
+        assert row["stop"] == expected
+
+
+def test_v5_coordinator_inherits_enough_cpu_for_reader(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    limits = {}
+    monkeypatch.setattr(
+        timing.resource, "getrlimit", lambda _: (timing.resource.RLIM_INFINITY,) * 2
+    )
+    monkeypatch.setattr(
+        timing.resource, "setrlimit", lambda which, pair: limits.update({which: pair})
+    )
+    timing._coordinator_limits(V5_ID, apply=False)
+    assert limits == {}
+    timing._coordinator_limits(V5_ID)
+    assert limits[timing.resource.RLIMIT_CPU] == (86_400, 86_400)
+    assert limits[timing.resource.RLIMIT_FSIZE] == (32 * 1024**2 + 4100,) * 2
+    monkeypatch.setattr(timing.resource, "getrlimit", lambda _: (86_399, 86_400))
+    with pytest.raises(RunAdmissionError, match="Insufficient inherited resource"):
+        timing._coordinator_limits(V5_ID, apply=False)
+
+
+@pytest.mark.parametrize("run_id", [V4_ID, V5_ID])
+def test_monitor_readback_uses_committed_run_and_role_limits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run_id: str
+) -> None:
+    identity = ProductionIdentity(
+        "1" * 40, "a" * 64, "b" * 64, "c" * 64, f"timing/{run_id}"
+    )
+    caps = monitored_timing_caps(run_id)
+    legacy = run_id == V4_ID
+    good_charges = (21_600, 21_600, 21_600) if legacy else (68_400, 68_400, 86_400)
+    rows = []
+    for role, charge in zip(timing._ROLES, good_charges, strict=True):
+        row = timing._new_sample(role)
+        row.update(
+            samples=1,
+            returncode=0,
+            peak_tree_rss_bytes=1200,
+            charged_microseconds=charge * 10**6,
+        )
+        rows.append(row)
+    readback = {"science_sha256": "f" * 64}
+    rows[-1]["charge_sha256"] = timing._digest(readback)
+    job = dict(
+        state="completed",
+        resource_mode=timing.MODE,
+        static_v3_qualified=False,
+        run_id=run_id,
+        identity=asdict(identity),
+        source_revision=identity.source_revision,
+        phases=rows,
+        total_cpu_seconds=caps.aggregate_cpu_seconds - caps.handoff_cpu_seconds,
+        total_wall_seconds=10,
+        science_sha256=readback["science_sha256"],
+        limitations="test monitor",
+    )
+    if not legacy:
+        job["approved_caps"] = asdict(caps)
+    monkeypatch.setattr(timing, "job_path", lambda _: tmp_path)
+    authority = SimpleNamespace(
+        path=tmp_path / "authority.json",
+        _transaction=lambda: nullcontext({timing._KEY: job}),
+        readback_reservation=lambda _: {"receipt": readback},
+    )
+    report = timing.verified_monitor_report(authority, identity)
+    assert ("approved_caps" in report) == (not legacy)
+
+    # An individually overcharged producer or reader cannot borrow from
+    # another phase, even when the signed lifecycle is under its cap.
+    for row in rows:
+        row["charged_microseconds"] += 1
+        with pytest.raises(RunAdmissionError, match="resource settlement"):
+            timing.verified_monitor_report(authority, identity)
+        row["charged_microseconds"] -= 1
+
+    job["total_cpu_seconds"] += 1
+    with pytest.raises(RunAdmissionError, match="completed bounded job"):
+        timing.verified_monitor_report(authority, identity)

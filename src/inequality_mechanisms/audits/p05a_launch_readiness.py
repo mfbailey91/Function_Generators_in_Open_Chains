@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import resource
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,8 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     TIMING_ID,
     V3_ID,
     V4_ID,
+    V5_ID,
+    _v5_budget_record,
     monitored_registry,
 )
 from inequality_mechanisms.audits.p05a_qualification import DIAGNOSTIC_SHAPES, digest
@@ -35,6 +38,9 @@ from inequality_mechanisms.audits.v4_production_guard import (
     _duplicate_safe_json,
     load_mission_registry,
     verify_mission_locks,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    monitored_timing_caps,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
     load_p05a_protocol,
@@ -112,6 +118,8 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
             "historical_failure",
             "This failed timing attempt has spent its only generation start.",
         )
+    elif monitored and run_id == V4_ID:
+        add("historical_censor", "The v4 timing attempt is retained for custody.")
     try:
         _assert_no_symlink_components(repo, root, label="P05A registered root")
         if root.exists():
@@ -124,7 +132,34 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
                 p05a_bounded_timing,
             )
 
-            if run_id == V4_ID:
+            if run_id == V5_ID:
+                from inequality_mechanisms.experiments.planar_paths.p05a_worker import (
+                    HEADER,
+                    MAX_CONTROL_BYTES,
+                    MAX_FRAME_BYTES,
+                )
+
+                caps = monitored_timing_caps(run_id)
+                for name, resource_id, minimum in (
+                    (
+                        "inherited_cpu_limit",
+                        resource.RLIMIT_CPU,
+                        caps.verify.aggregate_cpu_seconds,
+                    ),
+                    (
+                        "inherited_file_limit",
+                        resource.RLIMIT_FSIZE,
+                        MAX_FRAME_BYTES + MAX_CONTROL_BYTES + HEADER.size,
+                    ),
+                ):
+                    if any(
+                        limit != resource.RLIM_INFINITY and limit < minimum
+                        for limit in resource.getrlimit(resource_id)
+                    ):
+                        add(
+                            name,
+                            "An inherited host limit cannot fund the largest phase.",
+                        )
                 if os.path.lexists(p05a_bounded_timing.job_path(run_id)):
                     add(
                         "existing_authority",
@@ -175,7 +210,7 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
     else:
         try:
             verify_p05a_admitted_inputs(
-                repo, run, read_only=run_id in (TIMING_ID, SUCCESSOR_ID, V3_ID)
+                repo, run, read_only=run_id in (TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID)
             )
         except (
             OSError,
@@ -196,7 +231,11 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
         "verified_predecessor_locks": lock_count,
         "processor": environment.get("processor"),
         **({"resource_mode": MODE, "static_v3_qualified": False} if monitored else {}),
-        **({"live_monitor": live_monitor} if monitored and run_id == V4_ID else {}),
+        **(
+            {"live_monitor": live_monitor, "approved_budget": _v5_budget_record()}
+            if monitored and run_id == V5_ID
+            else {}
+        ),
         "shape": shape,
         "execution_adapter": "diagnostic" if shape is not None else None,
         "decision": "held" if blockers else "ready",

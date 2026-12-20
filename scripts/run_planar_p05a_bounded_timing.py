@@ -17,13 +17,13 @@ def main() -> None:
     from inequality_mechanisms.audits.p05a_monitored_admission import (
         TIMING_ID,
         TIMING_IDS,
-        V4_ID,
     )
     from inequality_mechanisms.experiments.planar_paths.p05a_bounded_timing import (
         launch,
         probe_monitor,
         status,
     )
+    from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import V5_ID
 
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -36,9 +36,9 @@ def main() -> None:
     elif args.status:
         report = status(args.run_id or TIMING_ID)
     else:
-        if args.run_id != V4_ID:
+        if args.run_id != V5_ID:
             parser.error(
-                f"Launch requires --run-id {V4_ID}. Use --status for earlier runs."
+                f"Launch requires --run-id {V5_ID}. Use --status for earlier runs."
             )
         report = launch(repo, args.run_id)
     print(json.dumps(report, indent=2, allow_nan=False))

@@ -1,4 +1,4 @@
-"""Preserve the timing attempt chain and admit only the approved v4 diagnostic."""
+"""Preserve the timing attempt chain and admit only the approved v5 diagnostic."""
 
 from __future__ import annotations
 
@@ -27,14 +27,21 @@ from inequality_mechanisms.audits.v4_production_guard import (
     _git,
     sha256_file,
 )
+from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    V5_ID as V5_ID,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    monitored_timing_caps,
+)
 
 MODE = "monitored_timing_once_v1"
 TIMING_ID = "p05a_probe_timing_v1"
 SUCCESSOR_ID = "p05a_probe_timing_v2"
 V3_ID = "p05a_probe_timing_v3"
 V4_ID = "p05a_probe_timing_v4"
-_TIMING_ORDER = (TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID)
+_TIMING_ORDER = (TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID)
 TIMING_IDS = frozenset(_TIMING_ORDER)
+V4_ADMISSION = "f449f27e061a93c9cca5c3406df31a441c50038f"
 V3_ADMISSION = "b1d50e123b5c1274f2988fa803aa2d6be65f16a6"
 V2_ADMISSION = "b22c871d881a84d0e2797224bbbd804cecf603d6"
 ORIGINAL_ADMISSION = "d82db1e473fd0c2796bbadc38c29266eb651db97"
@@ -50,6 +57,7 @@ AUTHORIZATION = ADMISSIONS / f"{TIMING_ID}_authorization.json"
 PREDECESSOR = ADMISSIONS / f"{SUCCESSOR_ID}_predecessor.json"
 V3_PREDECESSOR = ADMISSIONS / f"{V3_ID}_predecessor.json"
 V4_PREDECESSOR = ADMISSIONS / f"{V4_ID}_predecessor.json"
+V5_PREDECESSOR = ADMISSIONS / f"{V5_ID}_predecessor.json"
 # Reconstructed from the frozen timing_successor terminal status, archive
 # inventory and authority receipts. A new admission cannot rewrite that charge.
 V3_PREDECESSOR_SHA256 = (
@@ -57,6 +65,9 @@ V3_PREDECESSOR_SHA256 = (
 )
 V4_PREDECESSOR_SHA256 = (
     "b03afe8377f9ec3cae8c5829d5eff6601c62dc39757afea91abf5099b3b1830f"
+)
+V5_PREDECESSOR_SHA256 = (
+    "003ea946e57f934a43ed30cf41593e5ade761cefa5012eaf3b3432f6baa53018"
 )
 _PREDECESSOR_PINS = {
     SUCCESSOR_ID: (PREDECESSOR, None, TIMING_ID, ORIGINAL_ADMISSION, 505_667_569),
@@ -68,6 +79,13 @@ _PREDECESSOR_PINS = {
         124_809_852,
     ),
     V4_ID: (V4_PREDECESSOR, V4_PREDECESSOR_SHA256, V3_ID, V3_ADMISSION, 165_218_479),
+    V5_ID: (
+        V5_PREDECESSOR,
+        V5_PREDECESSOR_SHA256,
+        V4_ID,
+        V4_ADMISSION,
+        18_116_816_865,
+    ),
 }
 _CONFIG_KEYS = (
     "resource_mode",
@@ -114,6 +132,54 @@ def pointer(path: Path, document: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
+def _v5_budget_record() -> dict[str, Any]:
+    caps = monitored_timing_caps(V5_ID)
+    return {
+        "max_cpu_seconds": caps.aggregate_cpu_seconds,
+        "max_wall_seconds": caps.wall_seconds,
+        "max_total_seconds_including_handoffs": caps.wall_seconds,
+        "phase_budgets": {
+            role: asdict(caps.phase(role)) for role in (*PHASES, "verify")
+        },
+        "handoff_cpu_seconds": caps.handoff_cpu_seconds,
+        "handoff_wall_seconds": caps.handoff_wall_seconds,
+    }
+
+
+def _apply_v5_budget(payload: dict[str, Any]) -> None:
+    caps = monitored_timing_caps(V5_ID)
+    write = caps.generation
+    payload["allowance"].update(
+        generation_cpu_seconds=write.aggregate_cpu_seconds,
+        replay_cpu_seconds=caps.independent_replay.aggregate_cpu_seconds,
+    )
+    payload["limits"].update(
+        aggregate_cpu_seconds=write.aggregate_cpu_seconds,
+        worker_cpu_seconds=write.worker_cpu_seconds,
+        supervisor_cpu_seconds=write.supervisor_cpu_seconds,
+        termination_margin_seconds=write.termination_margin_seconds,
+    )
+    payload["recovery_limits"]["cpu_microseconds"] = (
+        write.aggregate_cpu_seconds + caps.independent_replay.aggregate_cpu_seconds
+    ) * 1_000_000
+    payload["worker_wall_seconds"] = {
+        role: caps.phase(role).wall_seconds for role in PHASES
+    }
+    payload["sealed_verification"].update(
+        cpu_seconds=caps.verify.aggregate_cpu_seconds,
+        wall_seconds=caps.verify.wall_seconds,
+    )
+    lifecycle = payload["lifecycle"]
+    for legacy in (
+        "phase_wall_seconds",
+        "per_invocation_worker_cpu_seconds",
+        "per_invocation_supervision_cpu_seconds",
+        "per_invocation_termination_reserve_cpu_seconds",
+    ):
+        del lifecycle[legacy]
+    lifecycle.update(_v5_budget_record())
+
+
 def budget(repo: Path, run_id: str = TIMING_ID) -> dict[str, Any]:
     """The supplied proposal is immutable and confers no authority on its own."""
     payload = _duplicate_safe_json(_verified_input_file(repo, BUDGET))
@@ -127,6 +193,8 @@ def budget(repo: Path, run_id: str = TIMING_ID) -> dict[str, Any]:
         payload["run"]["run_id"] = run_id
         payload["destination"] = (P05A_RESULT_PARENT / run_id).as_posix()
         payload["clock_record_on_adoption"]["run_id"] = run_id
+    if run_id == V5_ID:
+        _apply_v5_budget(payload)
     return payload
 
 
@@ -139,6 +207,34 @@ def authorization(
     """Keep the owner's instruction distinct from the scope applied here."""
     if run_id in _PREDECESSOR_PINS:
         locked = _predecessor_input(predecessor, run_id)
+        if run_id == V5_ID:
+            return {
+                "schema_version": "planar.paths.p05a.timing_authorization.v1",
+                "owner_instruction": (
+                    "Approved. Run one fresh P05A 65/32/512 attempt on PR #35 with "
+                    "the proposed phase limits, 64 CPU-hours, 80 wall-hours, and zero "
+                    "retries. Monitor through verified readback or a documented stop. "
+                    "Keep all other scientific runs reserved."
+                ),
+                "instruction_date": "2026-12-20",
+                "provenance": (
+                    "Owner confirmation in Codex after review of the v4 measurements "
+                    "and the per-phase budget proposal."
+                ),
+                "applied_scope": (
+                    "One fresh 65/32/512 attempt after the v4 worker CPU censor. One "
+                    "generation, one independent replay and one sealed readback. Zero "
+                    "retries. Original observed-memory and scientific limits."
+                ),
+                "run_id": run_id,
+                "source_revision": source,
+                "resource_mode": MODE,
+                "bounded_attempt": asdict(BUDGET),
+                "predecessor": asdict(locked),
+                "static_v3_qualified": False,
+                "selected_ticks": 512,
+                "approved_budget": _v5_budget_record(),
+            }
         if run_id == V4_ID:
             return {
                 "schema_version": "planar.paths.p05a.timing_authorization.v1",
@@ -397,6 +493,10 @@ def v3_admission(repo: Path) -> dict[str, Any]:
     return _admission_at(repo, V3_ADMISSION)
 
 
+def v4_admission(repo: Path) -> dict[str, Any]:
+    return _admission_at(repo, V4_ADMISSION)
+
+
 def verify_successor_predecessor(
     repo: Path, predecessor: object, *, check_archive: bool = True
 ) -> None:
@@ -426,12 +526,14 @@ def _verify_predecessor(
         TIMING_ID: original_admission,
         SUCCESSOR_ID: v2_admission,
         V3_ID: v3_admission,
+        V4_ID: v4_admission,
     }
     original = read_admission[prior](repo)
-    status = "interrupted" if prior == TIMING_ID else "failed"
+    status = "interrupted" if prior in (TIMING_ID, V4_ID) else "failed"
+    disposition = "censored" if prior == V4_ID else status
     inputs = original["run_admissions"][prior]["inputs"]
     expected = {
-        "schema_version": f"planar.paths.p05a.{status}_predecessor.v1",
+        "schema_version": f"planar.paths.p05a.{disposition}_predecessor.v1",
         "run_id": prior,
         "identity": {
             "source_revision": revision,
@@ -447,6 +549,8 @@ def _verify_predecessor(
         "replay_attempts": 0,
         "sealed_readbacks": 0,
     }
+    if prior == V4_ID:
+        expected.update(outer_status="censored", outer_stop="worker_cpu")
     files = {
         "resume.json": "ledger_sha256",
         P05A_ATTEMPT_JOURNAL: "attempt_journal_sha256",
@@ -527,7 +631,7 @@ def verify_monitored_scope(
 ) -> None:
     if validate_selector(mission, config):
         run_id = config["run_id"]
-        if run_id != V4_ID and not read_only:
+        if run_id != V5_ID and not read_only:
             raise RunAdmissionError(
                 "P05A previous timing is historical and cannot restart"
             )
@@ -542,12 +646,16 @@ def verify_monitored_scope(
                 _check_historical_admission(
                     repo, mission, successor, v3_admission(repo)
                 )
+            elif successor == V4_ID:
+                _check_historical_admission(
+                    repo, mission, successor, v4_admission(repo)
+                )
             _verify_predecessor(
                 repo,
                 pin["predecessor"],
                 successor,
                 check_archive=not read_only,
-                separate_custody=run_id == V4_ID,
+                separate_custody=run_id == V5_ID,
             )
         source = validate_workload(config, budget(repo, run_id))
         _verified_input_file(
