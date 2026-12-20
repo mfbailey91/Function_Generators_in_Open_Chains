@@ -597,3 +597,25 @@ three phases. The task, proof work, loss model, graph, memory observation
 policy and transport caps match v4. The committed admission has no
 scientific credit. Exact-source regression and the disposable sealed
 rehearsal run in a separate checkout.
+
+### V5 launch
+
+The exact software candidate passed 288 focused and
+56 external cases after reconciliation. All
+3,202 project regression cases are accounted for in the
+launch checks. A 5/4/16 software rehearsal verified 30 rows through
+generation, independent replay, and sealed readback. The exact admission
+passed 36 predecessor locks, confirmed the fresh destination and
+observed a live disposable child on the local M4 Max. Git's nested
+alternate-object refusal was reproduced in the disposable clones.
+The exact-source test checkout was made self-contained, and the
+affected partitions and reduced rehearsal passed on the same S.
+
+The one approved v4 coordinator launched from `236e76badcb8cc2d2e41a5fdab44beec85c29c9a`
+at 2026-12-20T03:15:35.878125+00:00 with PID 47721. The monitor reads
+`/private/tmp/planar-501-p05a_probe_timing_v5/status.json`. Scientific credit remains 0/30 until independent
+replay, the one-use sealed readback, and offline verification agree.
+All other scientific campaigns remain reserved.
+[Launch](timing_v5/verification/launch.json) ·
+[Checks](timing_v5/verification/launch-checks.json) ·
+[Readiness](timing_v5/verification/preflight-A.json)
