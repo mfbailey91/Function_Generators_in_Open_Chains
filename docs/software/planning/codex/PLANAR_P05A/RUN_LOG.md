@@ -585,3 +585,15 @@ The same task, graph, loss model, proof requirements, memory observation
 policy, archive caps and scientific acceptance gates apply. All other
 scientific registrations remain reserved. V5 requires a fresh archive
 and host claim and the authentic v1 through v4 settlements.
+
+### V5 registration
+
+Clean source `072e549f9a88a2eb75038c50b8a26350d3c9f9f2` derived the seven admission
+records from the four authenticated predecessor settlements. The v4
+predecessor digest is
+`003ea946e57f934a43ed30cf41593e5ade761cefa5012eaf3b3432f6baa53018`.
+The effective worker and aggregate caps were checked separately for all
+three phases. The task, proof work, loss model, graph, memory observation
+policy and transport caps match v4. The committed admission has no
+scientific credit. Exact-source regression and the disposable sealed
+rehearsal run in a separate checkout.

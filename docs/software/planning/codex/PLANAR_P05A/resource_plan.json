@@ -87,15 +87,22 @@
       "run_id": "p05a_probe_timing_v4",
       "ticks": 512,
       "verified_rows_required": 30
+    },
+    {
+      "edge_samples": 32,
+      "grid_n": 65,
+      "run_id": "p05a_probe_timing_v5",
+      "ticks": 512,
+      "verified_rows_required": 30
     }
   ],
   "registered_budget": {
     "allowance": {
-      "generation_cpu_seconds": 21600,
+      "generation_cpu_seconds": 68400,
       "numeric_threads": 1,
       "peak_combined_bytes": 268435456,
       "peak_rss_bytes": 2147483648,
-      "replay_cpu_seconds": 21600,
+      "replay_cpu_seconds": 68400,
       "retained_bytes": 134217728,
       "retry_cpu_seconds": 0,
       "workers": 1
@@ -105,42 +112,63 @@
       "sha256": "4a628b3e74c5d072b922b2c959b2e08f91b59b5d547c0a6fa75a56fcf5d77596"
     },
     "config": {
-      "path": "configs/planar_paths_p05a/p05a_probe_timing_v4.json",
-      "sha256": "d6076238e806bcf3cd366c10afa555d90d46cf3471717a3975b39657b46c3e03"
+      "path": "configs/planar_paths_p05a/p05a_probe_timing_v5.json",
+      "sha256": "a545d50d430be77b0842915788402a4bc0ce1b1d1e28c0b7463dc39345d755ba"
     },
     "lifecycle": {
       "generation_invocations": 1,
+      "handoff_cpu_seconds": 7200,
+      "handoff_wall_seconds": 14400,
       "independent_monitor_max_gap_ms": 2000,
       "independent_monitor_poll_target_ms": 200,
-      "max_cpu_seconds": 64800,
-      "max_total_seconds_including_handoffs": 86400,
-      "max_wall_seconds": 86400,
+      "max_cpu_seconds": 230400,
+      "max_total_seconds_including_handoffs": 288000,
+      "max_wall_seconds": 288000,
       "memory_assurance": "observed_only",
       "numerical_retries": 0,
       "observed_ceiling_bytes": 2147483648,
       "observed_early_stop_bytes": 1879048192,
-      "per_invocation_supervision_cpu_seconds": 3000,
-      "per_invocation_termination_reserve_cpu_seconds": 600,
-      "per_invocation_worker_cpu_seconds": 18000,
-      "phase_wall_seconds": 28800,
+      "phase_budgets": {
+        "generation": {
+          "aggregate_cpu_seconds": 68400,
+          "supervisor_cpu_seconds": 3000,
+          "termination_margin_seconds": 600,
+          "wall_seconds": 82800,
+          "worker_cpu_seconds": 64800
+        },
+        "independent_replay": {
+          "aggregate_cpu_seconds": 68400,
+          "supervisor_cpu_seconds": 3000,
+          "termination_margin_seconds": 600,
+          "wall_seconds": 82800,
+          "worker_cpu_seconds": 64800
+        },
+        "verify": {
+          "aggregate_cpu_seconds": 86400,
+          "supervisor_cpu_seconds": 3000,
+          "termination_margin_seconds": 600,
+          "wall_seconds": 108000,
+          "worker_cpu_seconds": 82800
+        }
+      },
       "progress_target_seconds": 60,
       "replay_invocations": 1,
       "reserve_bytes": 268435456,
       "sealed_readbacks": 1
     },
     "resource_mode": "monitored_timing_once_v1",
-    "run_id": "p05a_probe_timing_v4",
+    "run_id": "p05a_probe_timing_v5",
     "sealed_verification": {
-      "cpu_seconds": 21600,
+      "cpu_seconds": 86400,
       "max_attempts": 1,
-      "wall_seconds": 28800
+      "wall_seconds": 108000
     },
     "static_v3_qualified": false
   },
   "replay_and_retry_allowance": {
-    "replay_cpu_seconds": 21600,
+    "replay_cpu_seconds": 68400,
     "retry_cpu_seconds": 0,
-    "run_id": "p05a_probe_timing_v4"
+    "run_id": "p05a_probe_timing_v5"
   },
   "schema_version": "planar.paths.resources.p05a.v1",
   "successor_spent_timing_registration": {
@@ -233,6 +261,54 @@
     },
     "resource_mode": "monitored_timing_once_v1",
     "run_id": "p05a_probe_timing_v3",
+    "sealed_verification": {
+      "cpu_seconds": 21600,
+      "max_attempts": 1,
+      "wall_seconds": 28800
+    },
+    "static_v3_qualified": false
+  },
+  "v4_spent_timing_registration": {
+    "allowance": {
+      "generation_cpu_seconds": 21600,
+      "numeric_threads": 1,
+      "peak_combined_bytes": 268435456,
+      "peak_rss_bytes": 2147483648,
+      "replay_cpu_seconds": 21600,
+      "retained_bytes": 134217728,
+      "retry_cpu_seconds": 0,
+      "workers": 1
+    },
+    "bounded_attempt": {
+      "path": "docs/software/planning/codex/PLANAR_P05A/bounded_attempt.json",
+      "sha256": "4a628b3e74c5d072b922b2c959b2e08f91b59b5d547c0a6fa75a56fcf5d77596"
+    },
+    "config": {
+      "path": "configs/planar_paths_p05a/p05a_probe_timing_v4.json",
+      "sha256": "d6076238e806bcf3cd366c10afa555d90d46cf3471717a3975b39657b46c3e03"
+    },
+    "lifecycle": {
+      "generation_invocations": 1,
+      "independent_monitor_max_gap_ms": 2000,
+      "independent_monitor_poll_target_ms": 200,
+      "max_cpu_seconds": 64800,
+      "max_total_seconds_including_handoffs": 86400,
+      "max_wall_seconds": 86400,
+      "memory_assurance": "observed_only",
+      "numerical_retries": 0,
+      "observed_ceiling_bytes": 2147483648,
+      "observed_early_stop_bytes": 1879048192,
+      "per_invocation_supervision_cpu_seconds": 3000,
+      "per_invocation_termination_reserve_cpu_seconds": 600,
+      "per_invocation_worker_cpu_seconds": 18000,
+      "phase_wall_seconds": 28800,
+      "progress_target_seconds": 60,
+      "replay_invocations": 1,
+      "reserve_bytes": 268435456,
+      "sealed_readbacks": 1
+    },
+    "resource_mode": "monitored_timing_once_v1",
+    "run_id": "p05a_probe_timing_v4",
     "sealed_verification": {
       "cpu_seconds": 21600,
       "max_attempts": 1,

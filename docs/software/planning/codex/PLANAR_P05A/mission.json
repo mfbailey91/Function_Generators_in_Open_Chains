@@ -165,6 +165,25 @@
         "sha256": "b03afe8377f9ec3cae8c5829d5eff6601c62dc39757afea91abf5099b3b1830f"
       },
       "resource_mode": "monitored_timing_once_v1"
+    },
+    "p05a_probe_timing_v5": {
+      "authorization": {
+        "path": "docs/software/planning/codex/PLANAR_P05A/admissions/p05a_probe_timing_v5_authorization.json",
+        "sha256": "1aba94d8e94cc3eb801b2226bc4da441159640228984dfdf4ccc6fd69f02c7d1"
+      },
+      "bounded_attempt": {
+        "path": "docs/software/planning/codex/PLANAR_P05A/bounded_attempt.json",
+        "sha256": "4a628b3e74c5d072b922b2c959b2e08f91b59b5d547c0a6fa75a56fcf5d77596"
+      },
+      "memory_preflight": {
+        "path": "docs/software/planning/codex/PLANAR_P05A/admissions/p05a_probe_timing_v5_memory.json",
+        "sha256": "eaa3340afdce6fd39499aac9672fbe8289493ca8ab9a21894671729c202b6c15"
+      },
+      "predecessor": {
+        "path": "docs/software/planning/codex/PLANAR_P05A/admissions/p05a_probe_timing_v5_predecessor.json",
+        "sha256": "003ea946e57f934a43ed30cf41593e5ade761cefa5012eaf3b3432f6baa53018"
+      },
+      "resource_mode": "monitored_timing_once_v1"
     }
   },
   "owner_review": "pending",
@@ -342,8 +361,28 @@
       "status": "admitted"
     },
     "p05a_probe_timing_v5": {
-      "reason": "One separately approved 65/32/512 attempt after the v4 worker CPU censor. Clean source and phase-budget admission required.",
-      "status": "reserved"
+      "expected_shards": {
+        "generation/primary": "batches/generation/primary.json",
+        "generation/timed": "batches/generation/timed.json",
+        "independent_replay/primary": "batches/independent_replay/primary.json",
+        "independent_replay/timed": "batches/independent_replay/timed.json"
+      },
+      "inputs": {
+        "bank": {
+          "path": "results/v3_review/v3_6d_span_corpus/registry.json",
+          "sha256": "f9441830305ffb02e5e233d25f8f3c1bd73cf3960bcb5b4c1737c2bcef85f59e"
+        },
+        "config": {
+          "path": "configs/planar_paths_p05a/p05a_probe_timing_v5.json",
+          "sha256": "a545d50d430be77b0842915788402a4bc0ce1b1d1e28c0b7463dc39345d755ba"
+        },
+        "task": {
+          "path": "configs/v4/integrated_task_bank_v1.json",
+          "sha256": "fe52833119900220ac2ca45b2ff23149fe9f5307bf34659799cb11d2071de432"
+        }
+      },
+      "reason": "One 65/32/512 timing attempt after the v4 worker CPU censor with 64 CPU-hours, 80 wall-hours and zero retries.",
+      "status": "admitted"
     },
     "p05a_review_v1": {
       "reason": "Corrected derived evidence requires a positive admission. Software review uses isolated fixtures.",
