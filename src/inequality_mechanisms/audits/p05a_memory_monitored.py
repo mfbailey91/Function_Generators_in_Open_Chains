@@ -25,13 +25,23 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     MODE,
     TIMING_ID,
     TIMING_IDS,
+    V5_ID,
+    V6_ID,
+    v5_admission,
 )
 from inequality_mechanisms.audits.p05a_qualification import (
     DiagnosticDesign,
     component_reservations,
     digest,
 )
-from inequality_mechanisms.audits.v4_production_guard import P05A_RESULT_PARENT
+from inequality_mechanisms.audits.planar_paths import RunInput, _verified_input_file
+from inequality_mechanisms.audits.v4_production_guard import (
+    P05A_RESULT_PARENT,
+    _duplicate_safe_json,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    v6_sampling_policy,
+)
 from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
     P05A_PROTOCOL_SHA256,
     P05A_STUDY_ID,
@@ -140,7 +150,7 @@ def _deployment(design: DiagnosticDesign, repo: Path) -> dict[str, Any]:
         raise ValueError("P05A monitored runtime requires single-threaded pools")
     if digest(identity) != design.execution_sha256:
         raise ValueError("P05A monitored deployment differs from the timing work")
-    return {
+    observed = {
         "processor": env["processor"],
         "archive_storage_sha256": digest(env["storage"]),
         "python_executable_sha256": env["python_executable_sha256"],
@@ -148,6 +158,15 @@ def _deployment(design: DiagnosticDesign, repo: Path) -> dict[str, Any]:
         "packages": env["packages"],
         "rss_probe": "darwin_proc_pidinfo",
     }
+    if design.run_id == V6_ID:
+        # Admission must reproduce the original host and qualified runtime,
+        # including the interpreter, storage and single-threaded BLAS/LAPACK.
+        previous = v5_admission(repo)["monitored_admissions"][V5_ID]
+        lock = RunInput(**previous["memory_preflight"])
+        prior = _duplicate_safe_json(_verified_input_file(repo, lock))
+        if digest(observed) != digest(prior["deployment"]):
+            raise ValueError("P05A v6 requires the original v5 deployment")
+    return observed
 
 
 def derive_monitored_record(
@@ -178,8 +197,14 @@ def derive_monitored_record(
         "observed_early_stop_bytes": _STOP,
         "observed_ceiling_bytes": PROCESS_TREE_CEILING,
         "reserve_bytes": WATCHDOG_RESERVE,
-        "independent_monitor_poll_target_ms": 200,
-        "independent_monitor_max_gap_ms": 2000,
+        **(
+            v6_sampling_policy()
+            if design.run_id == V6_ID
+            else {
+                "independent_monitor_poll_target_ms": 200,
+                "independent_monitor_max_gap_ms": 2000,
+            }
+        ),
         "numerical_retries": 0,
     }
     if (

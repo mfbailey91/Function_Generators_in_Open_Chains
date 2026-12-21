@@ -22,6 +22,7 @@ from inequality_mechanisms.audits.v4_production_guard import ProductionIdentity
 from inequality_mechanisms.experiments.planar_paths import p05a_bounded_timing as timing
 from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
     V5_ID,
+    V6_ID,
     monitored_timing_caps,
 )
 
@@ -47,6 +48,7 @@ def test_duplicate_job_preserves_existing_authority(tmp_path: Path) -> None:
         (SUCCESSOR_ID, V4_ID),
         (V3_ID, V4_ID),
         (V4_ID, V5_ID),
+        (V5_ID, V6_ID),
     ],
 )
 def test_successor_status_is_distinct_and_read_only(
@@ -67,7 +69,7 @@ def test_successor_status_is_distinct_and_read_only(
         timing.status(new_id)
 
 
-@pytest.mark.parametrize("run_id", [TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID])
+@pytest.mark.parametrize("run_id", [TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID])
 def test_historical_run_has_no_launch_entry(tmp_path: Path, run_id: str) -> None:
     with pytest.raises(RunAdmissionError, match="exact successor"):
         timing.launch(tmp_path, run_id)
@@ -202,7 +204,7 @@ def test_v5_coordinator_inherits_enough_cpu_for_reader(
         timing._coordinator_limits(V5_ID, apply=False)
 
 
-@pytest.mark.parametrize("run_id", [V4_ID, V5_ID])
+@pytest.mark.parametrize("run_id", [V4_ID, V5_ID, V6_ID])
 def test_monitor_readback_uses_committed_run_and_role_limits(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run_id: str
 ) -> None:
@@ -211,19 +213,55 @@ def test_monitor_readback_uses_committed_run_and_role_limits(
     )
     caps = monitored_timing_caps(run_id)
     legacy = run_id == V4_ID
-    good_charges = (21_600, 21_600, 21_600) if legacy else (68_400, 68_400, 86_400)
+    from inequality_mechanisms.experiments.planar_paths import (
+        p05a_execution as execution,
+    )
+
+    science = "f" * 64
+    receipts = {}
     rows = []
-    for role, charge in zip(timing._ROLES, good_charges, strict=True):
+    for n, role in enumerate(timing._ROLES, 1):
         row = timing._new_sample(role)
+        charge = dict(cpu_microseconds=n * 1_000_000, status="completed")
+        receipt = dict(identity=asdict(identity), science_sha256=science)
+        if role == "verify":
+            charge.update(
+                science_sha256=science,
+                verifier_revision=identity.source_revision,
+                manifest_sha256="e" * 64,
+            )
+            receipt.update(
+                measurement=charge,
+                manifest_sha256="e" * 64,
+                accounting_key=execution._readback_key(run_id, identity),
+            )
+        else:
+            request = dict(attempt_id=f"attempt_{n:04d}", binding_sha256=str(n) * 64)
+            charge.update(request)
+            receipt.update(
+                attempt=request
+                | dict(phase=role, kind="initial", cpu_cap_microseconds=10_000_000),
+                meter=charge,
+            )
+        receipts[role] = receipt
+        timing.sampling.record_interval(row, 0.2, 0.2, 0.01, 0)
         row.update(
             samples=1,
+            reports=1,
+            max_reporting_seconds=0.2,
             returncode=0,
             peak_tree_rss_bytes=1200,
-            charged_microseconds=charge * 10**6,
+            charged_microseconds=n * 1_000_000,
+            charge_sha256=timing._digest(charge),
+            worker_pid=n,
+            worker_seconds=0.9,
+            supervision_seconds=3.1,
+            cpu_seconds=4.0,
+            wall_seconds=6.0,
+            total_cpu_seconds=4.0 * n,
+            total_wall_seconds=6.0 * n,
         )
         rows.append(row)
-    readback = {"science_sha256": "f" * 64}
-    rows[-1]["charge_sha256"] = timing._digest(readback)
     job = dict(
         state="completed",
         resource_mode=timing.MODE,
@@ -232,30 +270,48 @@ def test_monitor_readback_uses_committed_run_and_role_limits(
         identity=asdict(identity),
         source_revision=identity.source_revision,
         phases=rows,
-        total_cpu_seconds=caps.aggregate_cpu_seconds - caps.handoff_cpu_seconds,
-        total_wall_seconds=10,
-        science_sha256=readback["science_sha256"],
+        repo=str(tmp_path),
+        total_cpu_seconds=12.0,
+        total_wall_seconds=18.0,
+        science_sha256=science,
         limitations="test monitor",
+        degraded_sampling=False,
+        sampling_policy=timing.v6_sampling_policy(),
     )
     if not legacy:
         job["approved_caps"] = asdict(caps)
     monkeypatch.setattr(timing, "job_path", lambda _: tmp_path)
+    monkeypatch.setattr(
+        execution,
+        "recover_diagnostic_receipt",
+        lambda repo, run, auth, role: receipts[role],
+    )
+    monkeypatch.setattr(
+        execution,
+        "reaped_worker",
+        lambda auth, receipt: (list(receipts.values()).index(receipt) + 1, 0.9),
+    )
     authority = SimpleNamespace(
         path=tmp_path / "authority.json",
         _transaction=lambda: nullcontext({timing._KEY: job}),
-        readback_reservation=lambda _: {"receipt": readback},
     )
     report = timing.verified_monitor_report(authority, identity)
     assert ("approved_caps" in report) == (not legacy)
-
-    # An individually overcharged producer or reader cannot borrow from
-    # another phase, even when the signed lifecycle is under its cap.
     for row in rows:
-        row["charged_microseconds"] += 1
-        with pytest.raises(RunAdmissionError, match="resource settlement"):
-            timing.verified_monitor_report(authority, identity)
-        row["charged_microseconds"] -= 1
-
-    job["total_cpu_seconds"] += 1
+        for key, value in [
+            ("charged_microseconds", row["charged_microseconds"] + 1),
+            ("charged_microseconds", float(row["charged_microseconds"])),
+            ("charge_sha256", rows[(row["worker_pid"]) % 3]["charge_sha256"]),
+            ("cpu_seconds", 0.0),
+            ("wall_seconds", float("nan")),
+            ("total_cpu_seconds", 0.1),
+            ("total_wall_seconds", 0.1),
+        ]:
+            original = row[key]
+            row[key] = value
+            with pytest.raises(RunAdmissionError, match="resource settlement"):
+                timing.verified_monitor_report(authority, identity)
+            row[key] = original
+    job["total_cpu_seconds"] = caps.aggregate_cpu_seconds - caps.handoff_cpu_seconds + 1
     with pytest.raises(RunAdmissionError, match="completed bounded job"):
         timing.verified_monitor_report(authority, identity)

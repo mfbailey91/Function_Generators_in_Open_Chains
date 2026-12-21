@@ -19,6 +19,7 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     V3_ID,
     V4_ID,
     V5_ID,
+    V6_ID,
     clock_path,
     is_monitored,
     memory_path,
@@ -112,7 +113,7 @@ _RUNS = {
     "p05a_calibration_v1",
     "p05a_deterministic_v1",
     "p05a_review_v1",
-} - {SUCCESSOR_ID, V3_ID, V4_ID, V5_ID}
+} - {SUCCESSOR_ID, V3_ID, V4_ID, V5_ID, V6_ID}
 
 P05A_SOFTWARE_QUALIFICATION_ID = "p05a_software_qualification_v1"
 P05A_SOFTWARE_QUALIFICATION_SCOPE = "software_qualification"
@@ -160,7 +161,7 @@ def inspect_p05a_run(repo_root: Path, run_id: str) -> PlanarRunAdmission:
     monitored = monitored_registry(payload)
     # Historical manifests predate later successors. Later roots are
     # valid only in order, with a reservation or a registered monitor pin.
-    for successor in (SUCCESSOR_ID, V3_ID, V4_ID, V5_ID):
+    for successor in (SUCCESSOR_ID, V3_ID, V4_ID, V5_ID, V6_ID):
         if successor not in roots:
             break
         if not isinstance(admissions, Mapping) or not (
@@ -265,7 +266,9 @@ def verify_p05a_admitted_inputs(
 ) -> CampaignInputs:
     """Validate all admission inputs, including the live diagnostic deployment."""
     identity, config, limits = _verify_admitted_contract(repo, run, read_only=read_only)
-    if run.run_id in (TIMING_ID, SUCCESSOR_ID, V3_ID) and is_monitored(config):
+    if run.run_id in (TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID) and is_monitored(
+        config
+    ):
         # Historical captures retain the deployment fingerprint at admission.
         # They cannot qualify a new run on the current source or environment.
         pointer = _input_lock(
@@ -284,7 +287,7 @@ def _verify_admitted_contract(
 ) -> tuple[CampaignInputs, Mapping[str, Any], PhaseBBudget]:
     """Inspect static contracts only. This cannot authorize an output operation."""
     identity = _campaign_inputs(run)
-    if run.run_id in (TIMING_ID, SUCCESSOR_ID, V3_ID) and not read_only:
+    if run.run_id in (TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID) and not read_only:
         raise RunAdmissionError(f"P05A {run.run_id} is historical and cannot restart")
     assert run.config and run.bank and run.task
     _committed_file(repo, P05A_MISSION_REL.as_posix())
@@ -333,7 +336,9 @@ def _verify_admitted_contract(
     verify_monitored_scope(
         repo, _duplicate_safe_json(registry.mission_path), config, read_only=read_only
     )
-    if run.run_id in (SUCCESSOR_ID, V3_ID, V4_ID, V5_ID) and not is_monitored(config):
+    if run.run_id in (SUCCESSOR_ID, V3_ID, V4_ID, V5_ID, V6_ID) and not is_monitored(
+        config
+    ):
         raise RunAdmissionError("P05A timing successor requires a monitored admission")
     admission = config.get("allowance")
     diagnostic = run.run_id in {*_PILOTS, P05A_SOFTWARE_QUALIFICATION_ID}

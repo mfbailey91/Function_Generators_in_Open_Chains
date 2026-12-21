@@ -14,6 +14,7 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     V3_ID,
     V4_ID,
     V5_ID,
+    V6_ID,
 )
 from inequality_mechanisms.audits.planar_p05a import inspect_p05a_run
 from inequality_mechanisms.audits.v4_production_guard import (
@@ -42,11 +43,12 @@ def _outputs() -> tuple[bool, ...]:
         (parent / V3_ID).exists(),
         (parent / V4_ID).exists(),
         (parent / V5_ID).exists(),
+        (parent / V6_ID).exists(),
     )
 
 
 @pytest.mark.parametrize(
-    "run_id", [SPATIAL, TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID]
+    "run_id", [SPATIAL, TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID, V6_ID]
 )
 def test_diagnostic_readiness_respects_the_registered_stage(run_id):
     before = _outputs()
@@ -72,12 +74,13 @@ def test_diagnostic_readiness_respects_the_registered_stage(run_id):
         ).exists()
         assert ("historical_interruption" in blockers) == (run_id == TIMING_ID)
         assert ("historical_failure" in blockers) == (run_id in (SUCCESSOR_ID, V3_ID))
-        assert ("historical_censor" in blockers) == (run_id == V4_ID)
-        assert ("live_monitor" in report) == (run_id == V5_ID)
-        if run_id == V5_ID:
+        assert ("historical_censor" in blockers) == (run_id in (V4_ID, V5_ID))
+        assert ("live_monitor" in report) == (run_id == V6_ID)
+        if run_id == V6_ID:
             assert report["approved_budget"]["max_cpu_seconds"] == 230_400
             assert report["approved_budget"]["max_wall_seconds"] == 288_000
-        if run_id in (TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID):
+            assert report["approved_budget"]["independent_monitor_max_gap_ms"] == 5000
+        if run_id in (TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID):
             assert report["decision"] == "held"
 
 
@@ -87,7 +90,7 @@ def test_unknown_readiness_request_cannot_choose_an_output_path():
 
 
 @pytest.mark.parametrize(
-    "run_id", [SPATIAL, TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID]
+    "run_id", [SPATIAL, TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID, V6_ID]
 )
 def test_failed_identity_checks_keep_other_blockers_visible(monkeypatch, run_id):
     def invalid_protocol(_repo):

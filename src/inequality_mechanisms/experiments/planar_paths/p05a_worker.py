@@ -32,6 +32,10 @@ from inequality_mechanisms.experiments.planar_paths.p05a_diagnostic import (
     run_admitted_diagnostic,
     verify_admitted_diagnostic,
 )
+from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    V6_ID,
+    monitored_timing_caps,
+)
 from inequality_mechanisms.experiments.planar_paths.p05a_recovery import _bytes
 from inequality_mechanisms.search.timed_paths_streaming import timing_progress
 
@@ -280,7 +284,7 @@ def _supervised_lifetime(ticket: Mapping[str, Any]) -> Iterator[None]:
     if ticket.get("resource_mode") != MODE:
         yield
         return
-    from .p05a_bounded_timing import job_path, require_worker_monitor
+    from .p05a_bounded_timing import bind_progress, job_path, require_worker_monitor
 
     path = Path(ticket["progress_path"])
     run_id = ticket["run_id"]
@@ -290,6 +294,8 @@ def _supervised_lifetime(ticket: Mapping[str, Any]) -> Iterator[None]:
     role = "verify" if ticket["role"] == "readback" else ticket["attempt"]["phase"]
     if status["role"] != role or status["source_revision"] != ticket["source_revision"]:
         raise ValueError("P05A monitored worker dispatch differs")
+    if run_id == V6_ID:
+        bind_progress(path, run_id, expected=status)
     done = threading.Event()
 
     def check_parent() -> None:
@@ -341,10 +347,25 @@ def main() -> int:
     if role not in ("phase", "readback"):
         raise ValueError("P05A worker role is not admitted")
     budget, capture = ticket["worker_cpu_seconds"], ticket["capture_bytes"]
+    if ticket["run_id"] in TIMING_IDS:
+        if ticket["run_id"] != V6_ID or ticket.get("resource_mode") != MODE:
+            raise ValueError("P05A requires a fresh monitored v6 ticket")
+        phase = "verify" if role == "readback" else ticket["attempt"]["phase"]
+        if (role == "phase" and phase not in PHASES) or budget != monitored_timing_caps(
+            V6_ID
+        ).phase(phase).worker_cpu_seconds:
+            raise ValueError("P05A numerical worker CPU ticket differs from role")
     _cap(resource.RLIMIT_CPU, budget)
     _cap(resource.RLIMIT_FSIZE, capture)
     with _supervised_lifetime(ticket):
         return _run(repo, ticket, control)
+
+
+def _check_frame_monitor(scope: AdmittedDiagnosticScope) -> None:
+    if scope.monitor_path is not None:
+        from .p05a_bounded_timing import require_bound_progress
+
+        require_bound_progress(scope.monitor_path)
 
 
 def _run(repo: Path, ticket: Mapping[str, Any], control: BinaryIO) -> int:
@@ -376,11 +397,13 @@ def _run(repo: Path, ticket: Mapping[str, Any], control: BinaryIO) -> int:
             shards={key: data.decode("utf-8") for key, data in shards.items()},
         )
         stream.observe({"stage": "publishing"})
+        _check_frame_monitor(scope)
         _emit_frame(report, capture)
         # Remain a real metered child through publication. EOF means the
         # supervisor stopped before the phase could finish.
         if control.read(1) != CONTINUE:
             os.kill(os.getpid(), signal.SIGTERM)
+        _check_frame_monitor(scope)
         return 0
     supplied_size = HEADER.unpack(control.read(HEADER.size))[0]
     if not 0 < supplied_size == ticket["input_bytes"] <= MAX_FRAME_BYTES:
@@ -403,5 +426,6 @@ def _run(repo: Path, ticket: Mapping[str, Any], control: BinaryIO) -> int:
         )
         report["proof_events"][phase] = stream.events
     stream.observe({"stage": "reader_complete"})
+    _check_frame_monitor(scope)
     _emit_frame(report, capture)
     return 0

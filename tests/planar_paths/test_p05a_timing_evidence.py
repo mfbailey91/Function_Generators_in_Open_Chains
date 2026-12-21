@@ -18,6 +18,7 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     V3_ID,
     V4_ID,
     V5_ID,
+    V6_ID,
 )
 from inequality_mechanisms.audits.p05a_qualification import PHASES
 from inequality_mechanisms.audits.planar_paths import RunAdmissionError
@@ -115,7 +116,9 @@ def _package(tmp_path, run_id):
     )
 
 
-@pytest.mark.parametrize("run_id", [TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID])
+@pytest.mark.parametrize(
+    "run_id", [TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID, V6_ID]
+)
 def test_readback_receipt_rejects_truncation_fewer_proofs_and_wrong_seal(
     tmp_path, run_id
 ):
@@ -196,7 +199,7 @@ def test_measured_censorship_keeps_actual_spending_above_limit():
     assert not readback_measurement_valid(measured | {"cpu_microseconds": -1}, limits)
 
 
-@pytest.mark.parametrize("run_id", [SUCCESSOR_ID, V3_ID, V4_ID, V5_ID])
+@pytest.mark.parametrize("run_id", [SUCCESSOR_ID, V3_ID, V4_ID, V5_ID, V6_ID])
 def test_successor_offline_monitor_requires_both_exact_phase_charges(tmp_path, run_id):
     requests = tuple(
         AttemptRequest(f"attempt_{index:04d}", phase[0] * 64, 200, phase)
@@ -221,26 +224,62 @@ def test_successor_offline_monitor_requires_both_exact_phase_charges(tmp_path, r
         attempt_requests=requests,
         metered_attempts=receipts,
     )
+    from inequality_mechanisms.experiments.planar_paths.p05a_execution import (
+        _readback_key,
+    )
+
+    reader = {
+        "identity": asdict(package.identity),
+        "accounting_key": _readback_key(run_id, package.identity),
+        "manifest_sha256": package.manifest_sha256,
+        "science_sha256": "f" * 64,
+        "measurement": dict(
+            status="completed",
+            cpu_microseconds=200,
+            science_sha256="f" * 64,
+            manifest_sha256=package.manifest_sha256,
+            verifier_revision=package.identity.source_revision,
+        ),
+    }
     report = {
+        "science_sha256": "f" * 64,
         "phases": [
             {
                 "role": phase,
+                "cpu_seconds": 0.0002,
+                "wall_seconds": 0.0003,
                 "charged_microseconds": receipt.cpu_microseconds,
                 "charge_sha256": _digest(asdict(receipt)),
             }
             for phase, receipt in zip(PHASES, receipts, strict=True)
         ]
-        + [{"role": "verify"}]
+        + [
+            dict(
+                role="verify",
+                cpu_seconds=0.0004,
+                wall_seconds=0.0005,
+                charged_microseconds=200,
+                charge_sha256=_digest(reader["measurement"]),
+            )
+        ],
     }
-    _check_monitored_charges(package, report, 100)
+    _check_monitored_charges(package, report, 100, reader)
+    for role in range(3):
+        bad = copy.deepcopy(report)
+        bad["phases"][role]["charged_microseconds"] += 1
+        with pytest.raises(ValueError, match="phase charges differ"):
+            _check_monitored_charges(package, bad, 100, reader)
+    for bad_reader in ({}, reader | {"accounting_key": "wrong"}):
+        with pytest.raises(ValueError, match="phase charges differ"):
+            _check_monitored_charges(package, report, 100, bad_reader)
     modified = copy.deepcopy(report)
     modified["phases"][0]["charged_microseconds"] += 1
     with pytest.raises(ValueError, match="phase charges differ"):
-        _check_monitored_charges(package, modified, 100)
+        _check_monitored_charges(package, modified, 100, reader)
     modified = copy.deepcopy(report)
     modified["phases"][0]["charge_sha256"] = report["phases"][1]["charge_sha256"]
     with pytest.raises(ValueError, match="phase charges differ"):
-        _check_monitored_charges(package, modified, 100)
+        _check_monitored_charges(package, modified, 100, reader)
 
 
 @pytest.mark.parametrize(
@@ -256,6 +295,7 @@ def test_successor_offline_monitor_requires_both_exact_phase_charges(tmp_path, r
         (SUCCESSOR_ID, V5_ID),
         (V3_ID, V5_ID),
         (V4_ID, V5_ID),
+        (V5_ID, V6_ID),
     ],
 )
 def test_successor_scope_refuses_a_predecessor_worker_ticket(tmp_path, old_id, new_id):

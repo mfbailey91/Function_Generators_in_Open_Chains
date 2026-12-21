@@ -150,3 +150,22 @@ def tree_sample() -> dict[int, tuple[int, float]]:
 def still_observed(pid: int) -> bool:
     """Require the same live process as the latest sample before signaling."""
     return _observer(os.getpid()).still_observed(pid)
+
+
+def process_cpu(pid: int) -> tuple[int, float]:
+    """Return Mach birth ticks and direct CPU, excluding reaped children."""
+    tree = _observer(os.getpid())
+    row = tree._read(pid)
+    if row.exit:
+        raise ProcessLookupError(errno.ESRCH, "Exited P05A process", str(pid))
+    return int(row.start), float((row.user + row.system) * tree._seconds_per_tick)
+
+
+def process_start(pid: int) -> int:
+    """Bind observer checks to one process lifetime across PID reuse."""
+    return process_cpu(pid)[0]
+
+
+def observed_starts() -> dict[int, int]:
+    """Return identities captured by the last complete tree traversal."""
+    return _observer(os.getpid())._previous.copy()

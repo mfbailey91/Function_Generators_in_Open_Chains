@@ -49,7 +49,7 @@ from inequality_mechanisms.experiments.planar_paths.loss_study import (
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_graph import ExpectedGraphCache
 from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
-    V5_ID,
+    V6_ID,
     monitored_timing_caps,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_operands import (
@@ -260,20 +260,19 @@ def _worker_monitor(
         if ticket and ("resource_mode" in ticket or "progress_path" in ticket):
             raise RunAdmissionError("P05A unexpected monitored worker ticket")
         return None
+    caps = monitored_timing_caps(V6_ID)
     if (
-        ticket is None
+        run_id != V6_ID
+        or ticket is None
         or ticket.get("resource_mode") != config["resource_mode"]
         or ticket.get("run_id") != run_id
         or ticket.get("role") != ("readback" if read_only else "phase")
         or ticket.get("parent_pid") != os.getppid()
         or ticket.get("source_revision") != ticket.get("verifier_revision")
         or not isinstance(ticket.get("progress_path"), str)
+        or type(ticket.get("worker_cpu_seconds")) is not int
         or ticket.get("worker_cpu_seconds")
-        != (
-            monitored_timing_caps(run_id).verify.worker_cpu_seconds
-            if read_only and run_id == V5_ID
-            else config["limits"]["worker_cpu_seconds"]
-        )
+        != (caps.verify if read_only else caps.generation).worker_cpu_seconds
         or ticket.get("capture_bytes")
         != config["transport"]["max_captured_output_including_header_bytes"]
         or not sys.flags.isolated

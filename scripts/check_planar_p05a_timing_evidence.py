@@ -118,27 +118,37 @@ def _check_readback(
 
 
 def _check_monitored_charges(
-    package: SealedPackage, monitor: Mapping[str, Any], rss_limit: int
+    package: SealedPackage,
+    monitor: Mapping[str, Any],
+    rss_limit: int,
+    reader: Mapping[str, Any],
 ) -> None:
     from inequality_mechanisms.experiments.planar_paths.p05a_bounded_timing import (
-        _digest,
+        valid_charge,
     )
 
     samples = monitor["phases"]
+    science = monitor["science_sha256"]
     if (
         len(samples) != len(PHASES) + 1
         or len(package.attempt_requests) != len(PHASES)
         or len(package.metered_attempts) != len(PHASES)
+        or reader.get("manifest_sha256") != package.manifest_sha256
+        or not valid_charge(samples[-1], "verify", reader, package.identity, science)
         or any(
-            request.kind != "initial"
-            or request.phase != phase
-            or receipt.attempt_id != request.attempt_id
-            or receipt.binding_sha256 != request.binding_sha256
-            or receipt.status != "completed"
-            or receipt.rss_bytes > rss_limit
-            or sample["role"] != phase
-            or sample["charged_microseconds"] != receipt.cpu_microseconds
-            or sample["charge_sha256"] != _digest(asdict(receipt))
+            receipt.rss_bytes > rss_limit
+            or not valid_charge(
+                sample,
+                phase,
+                {
+                    "identity": asdict(package.identity),
+                    "attempt": asdict(request),
+                    "meter": asdict(receipt),
+                    "science_sha256": science,
+                },
+                package.identity,
+                science,
+            )
             for phase, request, receipt, sample in zip(
                 PHASES,
                 package.attempt_requests,
@@ -174,6 +184,11 @@ def _summarize_by_arm_domain(observation: Mapping[str, Any]) -> list[dict[str, A
         {"arm_id": arm, "domain": domain, **values}
         for (arm, domain), values in sorted(grouped.items())
     ]
+
+
+def _has_monitor(authority: DurableSupervisor) -> bool:
+    with authority._transaction() as state:
+        return "bounded_timing_v1" in state
 
 
 def inspect_timing_evidence(
@@ -284,7 +299,9 @@ def inspect_timing_evidence(
         observations[phase] = observation
         digests[phase] = science
     _check_readback(receipts, package, digests, config)
-    if is_monitored(config):
+    if is_monitored(config) or (
+        run_id == P05A_SOFTWARE_QUALIFICATION_ID and _has_monitor(authority)
+    ):
         from inequality_mechanisms.experiments.planar_paths.p05a_bounded_timing import (
             verified_monitor_report,
         )
@@ -294,6 +311,7 @@ def inspect_timing_evidence(
             package,
             monitor,
             effective_rss_stop(config["recovery_limits"]["rss_bytes"]),
+            receipts,
         )
         report["monitor"] = monitor
     generation = observations["generation"]

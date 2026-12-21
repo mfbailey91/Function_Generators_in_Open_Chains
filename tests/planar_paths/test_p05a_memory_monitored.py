@@ -122,3 +122,29 @@ def test_monitored_is_only_the_identical_diagnostic_layout(timing):
     config["run_id"] = "p05a_probe_spatial_v1"
     with pytest.raises(ValueError, match="exact timing design"):
         memory.derive_monitored_record(design, config, REPO)
+
+
+def test_v6_memory_record_binds_the_complete_gap_policy(timing, monkeypatch):
+    design, config, _ = timing
+    design = replace(design, run_id=memory.V6_ID)
+    config["run_id"] = memory.V6_ID
+    policy = memory.v6_sampling_policy()
+    config["lifecycle"].update(policy)
+    monkeypatch.setattr(memory, "_deployment", lambda *_: {"fixture": True})
+    record = memory.derive_monitored_record(design, config, REPO)
+    assert record["monitor"]["independent_monitor_max_gap_ms"] == 5_000
+    assert record["monitor"]["independent_monitor_warning_gap_ms"] == 2_000
+    assert record["monitor"]["independent_monitor_cumulative_gap_ms"] == 10_000
+    for field in policy:
+        altered = config | {"lifecycle": config["lifecycle"] | {field: None}}
+        with pytest.raises(ValueError, match="stop policy"):
+            memory.derive_monitored_record(design, altered, REPO)
+
+
+def test_v6_rejects_a_self_consistent_deployment_different_from_v5(timing):
+    design, config, _ = timing
+    design = replace(design, run_id=memory.V6_ID)
+    config["run_id"] = memory.V6_ID
+    config["lifecycle"].update(memory.v6_sampling_policy())
+    with pytest.raises(ValueError, match="original v5 deployment"):
+        memory.derive_monitored_record(design, config, REPO)

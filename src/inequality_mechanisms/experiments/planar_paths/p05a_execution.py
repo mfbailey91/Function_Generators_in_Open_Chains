@@ -22,10 +22,12 @@ from typing import Any, BinaryIO, Literal, cast
 from inequality_mechanisms.audits.p05a_monitored_admission import is_monitored
 from inequality_mechanisms.audits.p05a_qualification import digest
 from inequality_mechanisms.audits.planar_p05a import (
+    P05A_SOFTWARE_QUALIFICATION_ID,
     _campaign_inputs,
     inspect_p05a_run,
     load_p05a_diagnostic_admission,
 )
+from inequality_mechanisms.audits.planar_paths import RunAdmissionError
 from inequality_mechanisms.audits.v4_production_guard import (
     ProductionIdentity,
     ProductionResumeError,
@@ -38,10 +40,13 @@ from inequality_mechanisms.experiments.planar_paths.p05a_meter import (
     DurableSupervisor,
     ObserverLost,
     effective_rss_stop,
+    measured_stop,
     numerical_worker_environment,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
     V5_ID,
+    V6_ID,
+    MonitoredPhaseCaps,
     monitored_timing_caps,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
@@ -247,7 +252,22 @@ def _metered_phase(
     predecessor: str | None,
     after_publication: Callable[[str], None] | None,
 ) -> DiagnosticPhaseReceipt:
-    meter = AttemptMeter(authority, request, root)
+    rehearsal_caps = None
+    if run_id == P05A_SOFTWARE_QUALIFICATION_ID:
+        from .p05a_bounded_timing import _DRIVER_OBSERVER
+
+        if _DRIVER_OBSERVER is not None:
+            # The isolated native rehearsal exercises the live CPU observer
+            # with its own smaller allocations. No scientific ID is needed.
+            limits = config["limits"]
+            rehearsal_caps = MonitoredPhaseCaps(
+                limits["aggregate_cpu_seconds"],
+                limits["worker_cpu_seconds"],
+                config["worker_wall_seconds"][request.phase],
+                limits["supervisor_cpu_seconds"],
+                limits["termination_margin_seconds"],
+            )
+    meter = AttemptMeter(authority, request, root, rehearsal_caps=rehearsal_caps)
     capture = min(MAX_FRAME_BYTES, config["recovery_limits"]["temporary_bytes"])
     ticket = _ticket(
         "phase",
@@ -369,6 +389,8 @@ def execute_diagnostic_phase(
     if is_monitored(config):
         from .p05a_bounded_timing import require_active_supervisor
 
+        if run_id != V6_ID:
+            raise RunAdmissionError("Historical P05A writers are closed")
         require_active_supervisor(authority, phase, run_id)
     if authority.path.is_relative_to(repo):
         raise ProductionResumeError(
@@ -588,6 +610,47 @@ def recover_diagnostic_receipt(
     )
 
 
+def reaped_worker(
+    authority: DurableSupervisor, receipt: Mapping[str, Any]
+) -> tuple[int, float]:
+    """Read the single numerical child's wait4 charge, including on censor."""
+    if "measurement" in receipt:
+        reading = authority.readback_receipt(receipt["accounting_key"])
+        if reading is None or _bytes(reading) != _bytes(receipt["measurement"]):
+            raise ProductionResumeError("P05A unauthenticated reader usage")
+        pid = reading.get("worker_pid")
+        usage = reading.get("worker_cpu_microseconds")
+        code = reading.get("worker_exit")
+        charge = reading
+    else:
+        request = AttemptRequest(**receipt["attempt"])
+        charge = receipt["meter"]
+        data = authority.measurements_for(request)
+        children = data["children"]
+        if (
+            len(children) != 1
+            or charge["journal_sha256"] != hashlib.sha256(_bytes(data)).hexdigest()
+            or charge["binding_sha256"] != request.binding_sha256
+            or charge["cpu_microseconds"]
+            != data["parent_cpu_microseconds"] + data["children_cpu_microseconds"]
+        ):
+            raise ProductionResumeError("P05A unauthenticated writer usage")
+        child = children[0]
+        pid = child["pid"]
+        usage = child["cpu_microseconds"]
+        code = child["exit"]
+    if (
+        type(pid) is not int
+        or pid <= 0
+        or type(usage) is not int
+        or not 0 < usage <= charge["cpu_microseconds"]
+        or type(code) is not int
+        or (charge["status"] == "completed" and code != 0)
+    ):
+        raise ProductionResumeError("P05A invalid measured worker exit usage")
+    return pid, usage / 1_000_000
+
+
 def _package_phase_attempt(
     package: SealedPackage, phase: Phase
 ) -> tuple[AttemptRequest, MeterReceipt]:
@@ -651,7 +714,12 @@ def _check_readback_observer(peak: int, *, force: bool = False) -> None:
 
 
 def _watch_readback(
-    repo: Path, control: BinaryIO, output: BinaryIO, deadline: float, rss_limit: int
+    repo: Path,
+    control: BinaryIO,
+    output: BinaryIO,
+    deadline: float,
+    rss_limit: int,
+    measured: dict[str, Any] | None = None,
 ) -> tuple[int, int]:
     """Supervise the dedicated reader and join it even on an interrupted caller."""
     rss = _rss_monitor()
@@ -667,8 +735,24 @@ def _watch_readback(
         start_new_session=True,
         env=numerical_worker_environment(),
     ) as child:
+
+        def reap(flags: int) -> bool:
+            # Popen.poll(), wait() and kill() can all consume the wait status
+            # without exposing the direct reader's exit CPU.
+            waited, status, usage = os.wait4(child.pid, flags)
+            if not waited:
+                return False
+            child.returncode = os.waitstatus_to_exitcode(status)
+            if measured is not None:
+                measured.update(
+                    worker_pid=child.pid,
+                    worker_exit=child.returncode,
+                    worker_cpu_microseconds=math.ceil(_cpu(usage) * 1e6),
+                )
+            return True
+
         try:
-            while child.poll() is None:
+            while not reap(os.WNOHANG):
                 _check_readback_observer(peak)
                 if time.monotonic() >= deadline:
                     raise _ReadbackLimit("P05A readback wall allowance exhausted", peak)
@@ -682,17 +766,21 @@ def _watch_readback(
                     )
                 time.sleep(0.01)
         except BaseException:
-            if child.poll() is None:
+            if child.returncode is None and not reap(os.WNOHANG):
                 try:
                     os.killpg(child.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
                 except PermissionError:
-                    child.kill()
-                child.wait()
+                    if not reap(os.WNOHANG):
+                        os.kill(child.pid, signal.SIGKILL)
+                if child.returncode is None:
+                    reap(0)
             _check_readback_observer(peak, force=True)
             raise
         _check_readback_observer(peak, force=True)
+        if measured is not None and time.monotonic() >= deadline:
+            raise _ReadbackLimit("P05A readback wall allowance exhausted", peak)
         if child.returncode:
             raise ProductionResumeError(
                 f"P05A sealed verification exited ({child.returncode})"
@@ -737,7 +825,7 @@ def _prepare_readback(
     if is_monitored(config):
         role_cpu = (
             monitored_timing_caps(run_id).verify.worker_cpu_seconds
-            if run_id == V5_ID
+            if run_id in (V5_ID, V6_ID)
             else config["limits"]["worker_cpu_seconds"]
         )
         worker_cpu = min(worker_cpu, role_cpu)
@@ -763,6 +851,7 @@ def _readback_process(
     deadline: float,
     verifier_revision: str,
     prepared: _ReaderFrame | None = None,
+    measured: dict[str, Any] | None = None,
 ) -> tuple[str, dict[str, Any]]:
     frame = prepared or _prepare_readback(
         run_id, config, package, authority, verifier_revision
@@ -782,7 +871,12 @@ def _readback_process(
                 "P05A sealed verification wall allowance exhausted during preparation"
             )
         worker_pid, sampled_rss = _watch_readback(
-            repo, control, output, deadline, config["recovery_limits"]["rss_bytes"]
+            repo,
+            control,
+            output,
+            deadline,
+            config["recovery_limits"]["rss_bytes"],
+            measured,
         )
         report = _frame_available(output, capture)
         if (
@@ -825,6 +919,8 @@ def readback_diagnostic_seal(
     if is_monitored(config):
         from .p05a_bounded_timing import require_active_supervisor
 
+        if run_id != V6_ID:
+            raise RunAdmissionError("Historical P05A readers are closed")
         require_active_supervisor(authority, "verify", run_id)
     if _campaign_inputs(run).campaign_id != expected_identity.campaign_id:
         raise ProductionResumeError("P05A readback campaign identity differs")
@@ -885,6 +981,7 @@ def readback_diagnostic_seal(
         "manifest_sha256": manifest_digest,
         "verifier_revision": verifier_revision,
     }
+    measured = data if run_id in (V6_ID, P05A_SOFTWARE_QUALIFICATION_ID) else None
     try:
         science, metrics = _readback_process(
             repo,
@@ -895,6 +992,7 @@ def readback_diagnostic_seal(
             start + limits["wall_seconds"],
             verifier_revision,
             prepared,
+            measured,
         )
         worker_source_revision(repo, verifier_revision)
         _check_readback_observer(
@@ -912,6 +1010,17 @@ def readback_diagnostic_seal(
         elapsed = time.monotonic() - start
         cpu = time.process_time() + _cpu(children) - cpu_start
         rss = _rss_peak(resource.getrusage(resource.RUSAGE_SELF)) + _rss_peak(children)
+        if run_id == V6_ID:
+            worker = data.get("worker_cpu_microseconds", 0) / 1e6
+            stop = measured_stop(
+                monitored_timing_caps(run_id).verify,
+                worker=worker,
+                supervisor=cpu - worker,
+                elapsed=elapsed,
+            )
+            if stop or (data["status"] == "completed" and worker <= 0):
+                data["status"] = "censored"
+                data.setdefault("stop", stop or "missing_worker_cpu")
         if (
             elapsed > limits["wall_seconds"]
             or cpu > limits["cpu_seconds"]

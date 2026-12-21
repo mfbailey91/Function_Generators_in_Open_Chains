@@ -5,6 +5,25 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 V5_ID = "p05a_probe_timing_v5"
+V6_ID = "p05a_probe_timing_v6"
+
+V6_POLL_MS = 200
+V6_WARNING_GAP_MS = 2_000
+V6_MAX_GAP_MS = 5_000
+V6_CUMULATIVE_GAP_MS = 10_000
+V6_WALL_RESERVE_SECONDS = 12
+
+
+def v6_sampling_policy() -> dict[str, int | str]:
+    """Prospective per-phase limits. Equality at each threshold is allowed."""
+    return {
+        "independent_monitor_poll_target_ms": V6_POLL_MS,
+        "independent_monitor_warning_gap_ms": V6_WARNING_GAP_MS,
+        "independent_monitor_max_gap_ms": V6_MAX_GAP_MS,
+        "independent_monitor_cumulative_gap_ms": V6_CUMULATIVE_GAP_MS,
+        "gap_clock": "max_monotonic_and_civil_interval",
+        "gap_charge": "entire_interval_once_per_warning_per_phase",
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,4 +79,4 @@ _V5 = MonitoredTimingCaps(
 
 def monitored_timing_caps(run_id: str) -> MonitoredTimingCaps:
     """Return the published caps without granting any authority to launch."""
-    return _V5 if run_id == V5_ID else _ORIGINAL
+    return _V5 if run_id in (V5_ID, V6_ID) else _ORIGINAL

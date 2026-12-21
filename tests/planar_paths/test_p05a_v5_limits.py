@@ -1,4 +1,4 @@
-"""Check the v5 writer and sealed reader use distinct admitted worker caps."""
+"""Check the v5 and v6 writers and sealed reader use distinct admitted worker caps."""
 
 import json
 import os
@@ -16,12 +16,14 @@ from inequality_mechanisms.experiments.planar_paths import p05a_diagnostic as di
 from inequality_mechanisms.experiments.planar_paths import p05a_execution as execution
 from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
     V5_ID,
+    V6_ID,
     monitored_timing_caps,
 )
 
 
-def test_v5_caps_add_up_with_handoff_and_teardown():
-    limits = monitored_timing_caps(V5_ID)
+@pytest.mark.parametrize("run_id", [V5_ID, V6_ID])
+def test_caps_add_up_with_handoff_and_teardown(run_id):
+    limits = monitored_timing_caps(run_id)
     phases = tuple(
         limits.phase(r) for r in ("generation", "independent_replay", "verify")
     )
@@ -38,7 +40,7 @@ def test_v5_caps_add_up_with_handoff_and_teardown():
 
 
 @pytest.mark.parametrize(
-    ("run_id", "reader_seconds"), [(V4_ID, 18_000), (V5_ID, 82_800)]
+    ("run_id", "reader_seconds"), [(V4_ID, 18_000), (V5_ID, 82_800), (V6_ID, 82_800)]
 )
 def test_sealed_ticket_reads_role_limit_instead_of_writer_limit(
     tmp_path, monkeypatch, run_id, reader_seconds
@@ -68,8 +70,8 @@ def test_sealed_ticket_reads_role_limit_instead_of_writer_limit(
     assert json.loads(frame.ticket)["worker_cpu_seconds"] == reader_seconds
 
 
-def test_v5_monitor_accepts_only_correct_worker_cpu_for_the_role(tmp_path, monkeypatch):
-    caps = monitored_timing_caps(V5_ID)
+def test_v6_monitor_accepts_only_correct_worker_cpu_for_the_role(tmp_path, monkeypatch):
+    caps = monitored_timing_caps(V6_ID)
     repo = tmp_path / "repo"
     repo.mkdir()
     progress = tmp_path / "worker_progress.json"
@@ -86,7 +88,7 @@ def test_v5_monitor_accepts_only_correct_worker_cpu_for_the_role(tmp_path, monke
         SimpleNamespace(flags=SimpleNamespace(isolated=True), dont_write_bytecode=True),
     )
     ticket = {
-        "run_id": V5_ID,
+        "run_id": V6_ID,
         "role": "phase",
         "resource_mode": MODE,
         "parent_pid": os.getppid(),
@@ -96,13 +98,22 @@ def test_v5_monitor_accepts_only_correct_worker_cpu_for_the_role(tmp_path, monke
         "worker_cpu_seconds": caps.generation.worker_cpu_seconds,
         "capture_bytes": 1000,
     }
-    assert diagnostic._worker_monitor(repo, V5_ID, config, ticket, False) == progress
+    assert diagnostic._worker_monitor(repo, V6_ID, config, ticket, False) == progress
     reader = ticket | {"role": "readback"}
     with pytest.raises(RunAdmissionError, match="live supervisor ticket"):
-        diagnostic._worker_monitor(repo, V5_ID, config, reader, True)
+        diagnostic._worker_monitor(repo, V6_ID, config, reader, True)
     reader["worker_cpu_seconds"] = caps.verify.worker_cpu_seconds
-    assert diagnostic._worker_monitor(repo, V5_ID, config, reader, True) == progress
+    assert diagnostic._worker_monitor(repo, V6_ID, config, reader, True) == progress
     with pytest.raises(RunAdmissionError, match="live supervisor ticket"):
         diagnostic._worker_monitor(
-            repo, V5_ID, config, reader | {"role": "phase"}, False
+            repo, V6_ID, config, reader | {"role": "phase"}, False
+        )
+
+    with pytest.raises(RunAdmissionError, match="live supervisor ticket"):
+        diagnostic._worker_monitor(
+            repo, V5_ID, config, reader | {"run_id": V5_ID}, True
+        )
+    with pytest.raises(RunAdmissionError, match="live supervisor ticket"):
+        diagnostic._worker_monitor(
+            repo, V6_ID, config, reader | {"worker_cpu_seconds": 82_800.0}, True
         )

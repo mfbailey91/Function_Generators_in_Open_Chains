@@ -1,4 +1,4 @@
-"""Read-only checks on the retained timing contracts and single v5 authorization."""
+"""Read-only checks on the retained timing contracts and single v6 authorization."""
 
 import copy
 import json
@@ -21,9 +21,9 @@ RECEIPT = {
 }
 
 
-@pytest.mark.parametrize("run_id", [V1, V2, V3, V4])
+@pytest.mark.parametrize("run_id", [V1, V2, V3, V4, V5])
 def test_historical_inputs_still_authenticate_but_cannot_start(run_id):
-    mission = admission.v4_admission(REPO)
+    mission = admission.v5_admission(REPO)
     config = json.loads(
         (
             REPO / mission["run_admissions"][run_id]["inputs"]["config"]["path"]

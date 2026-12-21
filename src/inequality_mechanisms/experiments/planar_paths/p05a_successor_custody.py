@@ -20,10 +20,17 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     V4_ID,
     V4_PREDECESSOR,
     V4_PREDECESSOR_SHA256,
+    V5_ADMISSION,
+    V5_GENERATION_US,
+    V5_ID,
     V5_PREDECESSOR,
     V5_PREDECESSOR_SHA256,
+    V5_REPLAY_US,
+    V6_PREDECESSOR,
+    V6_PREDECESSOR_SHA256,
     pointer,
 )
+from inequality_mechanisms.audits.p05a_qualification import digest
 from inequality_mechanisms.audits.planar_p05a import inspect_p05a_run
 from inequality_mechanisms.audits.planar_paths import RunInput, _verified_input_file
 from inequality_mechanisms.audits.v4_production_guard import (
@@ -32,10 +39,12 @@ from inequality_mechanisms.audits.v4_production_guard import (
     ProductionResumeError,
     _assert_no_symlink_components,
     _duplicate_safe_json,
+    _git,
     load_mission_registry,
     sha256_file,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_execution import (
+    _phase_record,
     _readback_key,
     _saved_diagnostic,
     recover_diagnostic_receipt,
@@ -45,6 +54,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_meter import (
     MeterUnavailable,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
+    AttemptRequest,
     _admitted_recovery_limits,
     _check_accounting,
     _check_admitted_contract,
@@ -53,6 +63,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
     _new_payload,
     _require_single_link,
     _supervisor_key,
+    _verify_shard_events,
 )
 
 
@@ -104,6 +115,18 @@ def v4_censored_predecessor(repo: Path) -> dict[str, Any]:
     return fourth
 
 
+def v5_censored_predecessor(repo: Path) -> dict[str, Any]:
+    """Require all five original settlements before the one fresh v6 claim."""
+    _verified_input_file(
+        repo, RunInput(V5_PREDECESSOR.as_posix(), V5_PREDECESSOR_SHA256)
+    )
+    v4_censored_predecessor(repo)
+    fifth = _settled_predecessor(repo, V5_ID)
+    if pointer(V6_PREDECESSOR, fifth)["sha256"] != V6_PREDECESSOR_SHA256:
+        raise ProductionResumeError("P05A fifth timing custody record changed")
+    return fifth
+
+
 def _predecessor_contract(run_id: str) -> tuple[str, str, int]:
     if run_id == TIMING_ID:
         return ORIGINAL_ADMISSION, "interrupted", 505_667_569
@@ -113,6 +136,8 @@ def _predecessor_contract(run_id: str) -> tuple[str, str, int]:
         return V3_ADMISSION, "failed", 165_218_479
     if run_id == V4_ID:
         return V4_ADMISSION, "interrupted", 18_116_816_865
+    if run_id == V5_ID:
+        return V5_ADMISSION, "censored", V5_GENERATION_US + V5_REPLAY_US
     raise ProductionResumeError("P05A unknown timing predecessor")
 
 
@@ -120,7 +145,7 @@ def _authenticate_predecessor(
     run_id: str,
 ) -> tuple[Path, DurableSupervisor, dict[str, Any]]:
     """Resolve the original physical archive from its signed terminal status."""
-    from .p05a_bounded_timing import _read, _read_secret, job_path
+    from .p05a_bounded_timing import _read_secret, job_path
 
     revision, _, _ = _predecessor_contract(run_id)
     folder = job_path(run_id)
@@ -128,28 +153,34 @@ def _authenticate_predecessor(
     authority = DurableSupervisor(folder / "authority.json", _read_secret(folder))
     _require_single_link(folder / "status.json")
     try:
-        status = _read(folder / "status.json")
+        status = _duplicate_safe_json(folder / "status.json")
         with authority._transaction() as state:
             signed = state.get("bounded_timing_v1")
+            if run_id == V5_ID and (
+                len(state["slots"]) != 1
+                or next(iter(state["slots"].values()))["active"] is not None
+                or len(state["attempts"]) != 2
+                or state.get("sealed_reads", {}) != {}
+            ):
+                raise ProductionResumeError("P05A v5 authority inventory differs")
     except (ValueError, MeterUnavailable) as exc:
         raise ProductionResumeError(
             "P05A predecessor monitor could not authenticate"
         ) from exc
-    if status != signed:
+    if not isinstance(status, dict) or digest(status) != digest(signed):
         raise ProductionResumeError("P05A predecessor monitor record differs")
     if (
         status.get("run_id") != run_id
         or status.get("root") != (P05A_RESULT_PARENT / run_id).as_posix()
         or status.get("source_revision") != revision
-        or status.get("role") != "generation"
-        or status.get("state") != ("censored" if run_id == V4_ID else "failed")
+        or status.get("role")
+        != ("independent_replay" if run_id == V5_ID else "generation")
+        or status.get("state") != ("censored" if run_id in (V4_ID, V5_ID) else "failed")
         or not isinstance(status.get("phases"), list)
-        or len(status["phases"]) != 1
+        or len(status["phases"]) != (2 if run_id == V5_ID else 1)
         or not isinstance(status.get("repo"), str)
     ):
-        raise ProductionResumeError(
-            "P05A predecessor lacks its terminal generation status"
-        )
+        raise ProductionResumeError("P05A predecessor lacks its terminal phase status")
     if run_id == V4_ID:
         phase = status["phases"][0]
         if (
@@ -163,6 +194,21 @@ def _authenticate_predecessor(
             or not 18_000 <= phase["worker_seconds"] <= status["total_cpu_seconds"]
         ):
             raise ProductionResumeError("P05A predecessor CPU censor differs")
+    if run_id == V5_ID:
+        generation, replay = status["phases"]
+        if (
+            not isinstance(generation, dict)
+            or not isinstance(replay, dict)
+            or generation.get("role") != "generation"
+            or generation.get("returncode") != 0
+            or generation.get("charged_microseconds") != V5_GENERATION_US
+            or replay.get("role") != "independent_replay"
+            or replay.get("returncode") != 1
+            or replay.get("stop") != "observer_gap"
+            or replay.get("max_gap_seconds") != 2.535593032836914
+            or status.get("reason") != "TimeoutError: observer_gap"
+        ):
+            raise ProductionResumeError("P05A predecessor replay censor differs")
     checkout = Path(status["repo"])
     if (
         not checkout.is_absolute()
@@ -170,6 +216,8 @@ def _authenticate_predecessor(
         or not checkout.is_dir()
     ):
         raise ProductionResumeError("P05A predecessor checkout is not physical")
+    if run_id == V5_ID and _git(checkout, "rev-parse", "HEAD").strip() != revision:
+        raise ProductionResumeError("P05A v5 execution checkout revision differs")
     return checkout, authority, status
 
 
@@ -180,7 +228,7 @@ def historical_timing_repo(run_id: str) -> Path:
 
 
 def _settled_predecessor(repo: Path, run_id: str) -> dict[str, Any]:
-    """Match one original signed reservation, settlement and unsealed archive."""
+    """Match the original signed reservations, settlements and unsealed archive."""
     revision, outcome, charge = _predecessor_contract(run_id)
     checkout, authority, status = _authenticate_predecessor(run_id)
     repo = repo.resolve(strict=True)
@@ -214,8 +262,25 @@ def _settled_predecessor(repo: Path, run_id: str) -> dict[str, Any]:
     unsettled = _check_accounting(
         ledger, limits, authority.read_meter, key.contract_sha256
     )
-    journal = _check_journal(root, ledger, key.contract_sha256)
     history = _check_supervisor(authority, key, ledger)
+    if run_id == V5_ID:
+        if (
+            unsettled is not None
+            or [event.kind for event in history]
+            != ["reserve", "publication", "publication", "settle", "reserve", "settle"]
+            or status["identity"] != asdict(identity)
+            or authority.readback_reservation(_readback_key(run_id, identity))
+            is not None
+        ):
+            raise ProductionResumeError("P05A v5 reservations or publications differ")
+        config = _duplicate_safe_json(_verified_input_file(repo, run.config))
+        work = digest(config["timing_work"]["generation"])
+        request = AttemptRequest(**ledger["p05a"]["attempts"][0]["request"])
+        science, _ = _phase_record(authority, request, work)
+        if science != status["science_sha256"]:
+            raise ProductionResumeError("P05A v5 signed generation science differs")
+        return _replay_censor_record(root, ledger, key.contract_sha256, status)
+    journal = _check_journal(root, ledger, key.contract_sha256)
     receipt = recover_diagnostic_receipt(repo, run_id, authority, "generation")
     attempt, meter = receipt["attempt"], receipt["meter"]
     archive = root.lstat()
@@ -287,3 +352,87 @@ def _settled_predecessor(repo: Path, run_id: str) -> dict[str, Any]:
     if run_id == V4_ID:
         result.update(outer_status=status["state"], outer_stop=phase["stop"])
     return result
+
+
+def _replay_censor_record(
+    root: Path, ledger: dict[str, Any], binding: str, status: dict[str, Any]
+) -> dict[str, Any]:
+    """Reconcile the v5 terminal ledger with its signed two-phase settlement."""
+    from .p05a_bounded_timing import _digest
+
+    journal = _check_journal(root, ledger, binding)
+    if journal.reservations != 2:
+        raise ProductionResumeError("P05A v5 requires two original reservations")
+    _verify_shard_events(root, ledger, binding)
+    state = ledger["p05a"]
+    archive = root.lstat()
+    inode = [archive.st_dev, archive.st_ino]
+    generation, replay = status["phases"]
+    expected = (
+        ("attempt_0001", "generation", "completed", V5_GENERATION_US),
+        ("attempt_0002", "independent_replay", "censored", V5_REPLAY_US),
+    )
+    settlements = {}
+    for (attempt, role, outcome, debit), entry in zip(
+        expected, state["attempts"], strict=True
+    ):
+        request, meter = entry["request"], entry["receipt"]
+        if (
+            request["archive_root_inode"] != inode
+            or request["attempt_id"] != attempt
+            or request["kind"] != "initial"
+            or request["phase"] != role
+            or meter["status"] != outcome
+            or meter["cpu_microseconds"] != debit
+        ):
+            raise ProductionResumeError("P05A v5 phase, charge or archive differs")
+        settlements[role] = meter
+    if (
+        generation["charge_sha256"] != _digest(settlements["generation"])
+        or state["seal_requested"]
+        or state["terminal"] != {"reason": "metered censor", "status": "censored"}
+        or ledger["pending_shard"] is not None
+        or state["pending_sha256"] is not None
+        or state["pending_inode"] is not None
+        or state["shard_attempts"]
+        != {"generation/primary": "attempt_0001", "generation/timed": "attempt_0001"}
+    ):
+        raise ProductionResumeError("P05A v5 unsealed archive settlement differs")
+    for folder, names in (
+        (root, {"resume.json", "attempt_journal.jsonl", ".v4_pending", "batches"}),
+        (root / ".v4_pending", set()),
+        (root / "batches", {"generation"}),
+        (root / "batches/generation", {"primary.json", "timed.json"}),
+    ):
+        _assert_no_symlink_components(root, folder, label="P05A v5 partial archive")
+        if not folder.is_dir() or {path.name for path in folder.iterdir()} != names:
+            raise ProductionResumeError("P05A v5 partial archive inventory differs")
+    return {
+        "schema_version": "planar.paths.p05a.replay_censored_predecessor.v1",
+        "run_id": V5_ID,
+        "identity": status["identity"],
+        "signed_status_sha256": digest(status),
+        "archive_root_inode": inode,
+        "status": state["terminal"]["status"],
+        "cpu_microseconds": state["spent_cpu_microseconds"],
+        "phase_settlements": settlements,
+        "ledger_sha256": sha256_file(root / "resume.json"),
+        "attempt_journal_sha256": journal.sha256,
+        "published_shards": len(ledger["completed_shards"]),
+        "shard_sha256": {
+            row["shard_id"]: row["sha256"] for row in ledger["completed_shards"]
+        },
+        "generation_science_sha256": status["science_sha256"],
+        "replay_attempts": 1,
+        "sealed_readbacks": 0,
+        "verified_rows": 0,
+        "outer_cpu_seconds": status["total_cpu_seconds"],
+        "outer_wall_seconds": status["total_wall_seconds"],
+        "outer_status": status["state"],
+        "outer_stop": replay["stop"],
+        "max_gap_seconds": replay["max_gap_seconds"],
+        "observed_tree_rss_bytes": max(
+            row["peak_tree_rss_bytes"] for row in status["phases"]
+        ),
+        "last_worker_progress": replay["worker_progress"],
+    }

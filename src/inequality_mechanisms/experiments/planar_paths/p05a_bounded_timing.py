@@ -22,6 +22,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -32,7 +33,6 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     MODE,
     TIMING_ID,
     TIMING_IDS,
-    V4_ID,
     budget,
 )
 from inequality_mechanisms.audits.p05a_monitored_admission import (
@@ -41,6 +41,10 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
 from inequality_mechanisms.audits.p05a_monitored_admission import (
     V3_ID as V3_ID,
 )
+from inequality_mechanisms.audits.p05a_monitored_admission import (
+    V4_ID as V4_ID,
+)
+from inequality_mechanisms.audits.planar_p05a import P05A_SOFTWARE_QUALIFICATION_ID
 from inequality_mechanisms.audits.planar_paths import RunAdmissionError
 from inequality_mechanisms.audits.v4_production_guard import ProductionIdentity
 from inequality_mechanisms.experiments.planar_paths.p05a_meter import (
@@ -48,16 +52,24 @@ from inequality_mechanisms.experiments.planar_paths.p05a_meter import (
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
     V5_ID,
+    V6_ID,
+    V6_WALL_RESERVE_SECONDS,
     monitored_timing_caps,
+    v6_sampling_policy,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_tree import (
-    still_observed,
+    process_start,
     tree_sample,
 )
 from inequality_mechanisms.experiments.v4.population_phase_b_limits import _cpu
 
+from . import p05a_sampling as sampling
+from .p05a_tree import observed_starts, still_observed
+
+_SAMPLED = (V6_ID, P05A_SOFTWARE_QUALIFICATION_ID)
+
 _ROLES = ("generation", "independent_replay", "verify")
-_WALL_TERMINATION_RESERVE = 12
+_WALL_TERMINATION_RESERVE = V6_WALL_RESERVE_SECONDS
 _KEY = "bounded_timing_v1"
 _PROGRESS: tuple[Path, dict[str, Any]] | None = None
 _CURRENT: tuple[DurableSupervisor, str, str] | None = None
@@ -79,7 +91,7 @@ def _check(condition: object, reason: str) -> None:
         raise RunAdmissionError(reason)
 
 
-def _write(path: Path, row: Mapping[str, Any]) -> None:
+def _write(path: Path, row: Mapping[str, Any], *, durable: bool = True) -> None:
     raw = json.dumps(row, allow_nan=False, sort_keys=True).encode() + b"\n"
     _check(len(raw) <= 65536, "Oversized monitoring record")
     fd, name = tempfile.mkstemp(dir=path.parent)
@@ -87,7 +99,8 @@ def _write(path: Path, row: Mapping[str, Any]) -> None:
         with os.fdopen(fd, "wb") as handle:
             handle.write(raw)
             handle.flush()
-            os.fsync(fd)
+            if durable:
+                os.fsync(fd)
         os.replace(name, path)
     finally:
         Path(name).unlink(missing_ok=True)
@@ -141,12 +154,18 @@ def _read_observer(
     *,
     expected: Mapping[str, Any] | None,
     in_driver: bool,
+    fresh: bool = True,
 ) -> Json:
-    """Enforce the original two-second deadline and the process relationship."""
+    """Historical readers retain the original two-second deadline."""
     _check(path.name == "worker_progress.json", "P05A progress filename differs")
-    if run_id is not None:
+    run = run_id if run_id is not None else (expected or {}).get("run_id")
+    if run_id is not None and run_id != P05A_SOFTWARE_QUALIFICATION_ID:
         _check(
             path.parent == job_path(run_id), "P05A monitored job destination differs"
+        )
+    if run in _SAMPLED:
+        return sampling.checked_heartbeat(
+            path, str(run), expected, in_driver=in_driver, fresh=fresh, read=_read
         )
     started = time.monotonic()
     first_stamp: float | None = None
@@ -209,7 +228,8 @@ class _DriverObserver:
 
     def __init__(self, path: Path, expected: Mapping[str, Any]) -> None:
         self.path = path
-        self.expected = {k: expected[k] for k in _OBSERVER_KEYS}
+        keys = sampling.IDENTITY if expected["run_id"] in _SAMPLED else _OBSERVER_KEYS
+        self.expected = {k: expected[k] for k in keys}
         self._last_check: float | None = None
         self._failure: str | None = None
         self._lock = threading.Lock()
@@ -227,12 +247,15 @@ class _DriverObserver:
             ):
                 return None
             try:
-                _read_observer(
+                latest = _read_observer(
                     self.path,
                     self.expected["run_id"],
                     expected=self.expected,
                     in_driver=True,
+                    fresh=force,
                 )
+                if latest["run_id"] in _SAMPLED:
+                    self.expected = latest
             except Exception as exc:
                 # Report through the existing kill, reap and charge path.
                 self._failure = f"observer_lost {type(exc).__name__} {exc}"[:512]
@@ -252,15 +275,30 @@ def driver_observer_failure(*, force: bool = False) -> str | None:
     return None
 
 
-def bind_progress(path: Path, run_id: str | None = None) -> None:
+def bind_progress(
+    path: Path, run_id: str | None = None, *, expected: Mapping[str, Any] | None = None
+) -> None:
     global _PROGRESS
-    _PROGRESS = (path, require_worker_monitor(path, run_id))
+    if run_id == V6_ID and _PROGRESS is not None:
+        require_bound_progress(path)
+        return
+    _PROGRESS = (path, require_worker_monitor(path, run_id, expected=expected))
+
+
+def require_bound_progress(path: Path) -> None:
+    """Share the same latched identity and sequence across worker frame checks."""
+    if _PROGRESS is None or path != _PROGRESS[0]:
+        raise RunAdmissionError("Missing P05A worker monitor binding")
+    expected = _PROGRESS[1]
+    latest = require_worker_monitor(path, expected=expected)
+    if latest["run_id"] == V6_ID:
+        expected.update(latest)
 
 
 def progress(**values: Any) -> None:
     if _PROGRESS is not None:
-        path, expected = _PROGRESS
-        require_worker_monitor(path, expected=expected)
+        path = _PROGRESS[0]
+        require_bound_progress(path)
         _write(path, dict(values, pid=os.getpid(), monotonic=time.monotonic()))
 
 
@@ -344,13 +382,13 @@ def drive_phase() -> None:
             and (run not in TIMING_IDS or folder == job_path(run)),
             "Invalid phase dispatch",
         )
-    if run in TIMING_IDS:
+    if run in _SAMPLED:
         _DRIVER_OBSERVER = _DriverObserver(folder / "worker_progress.json", job)
     _CURRENT = (authority, role, run)
     require_active_supervisor(authority, role, run)
     worker_source_revision(repo, job["source_revision"])
-    _check(run not in TIMING_IDS or run == V5_ID, "Historical timing dispatch")
-    if run == V5_ID and role == "generation":
+    _check(run in _SAMPLED, "Historical timing dispatch")
+    if run == V6_ID and role == "generation":
         _verify_previous_attempts(repo)
     identity = saved_diagnostic_identity(repo, run, authority)
     _check((role == "generation") == (identity is None), "Wrong identity handoff")
@@ -375,6 +413,7 @@ def drive_phase() -> None:
     failure = driver_observer_failure(force=True)
     if failure:
         raise RunAdmissionError(failure)
+
     receipt = recover_diagnostic_receipt(repo, run, authority, role)
     _write(folder / (role + ".json"), receipt)
 
@@ -388,10 +427,15 @@ def _watch_limits(row: Json, run_id: str = TIMING_ID) -> str | None:
     phase = caps.phase(row["role"])
     # The one-shot numerical lifecycle cannot spend the allowance approved
     # for offline verification and handoff. Keep time to stop and reap.
-    wall_reserve = _WALL_TERMINATION_RESERVE if run_id == V5_ID else 0
+    wall_reserve = _WALL_TERMINATION_RESERVE if run_id in (V5_ID, V6_ID) else 0
     if row["peak_tree_rss_bytes"] > 1792 * 1024**2:
         return "observed_rss"
-    if row["max_gap_seconds"] > 2:
+    if run_id in _SAMPLED:
+        if row["max_gap_seconds"] > sampling.HARD:
+            return "observer_gap"
+        if row["flagged_seconds"] > sampling.CUMULATIVE:
+            return "cumulative_observer_gap"
+    elif row["max_gap_seconds"] > 2:
         return "observer_gap"
     if (
         row["wall_seconds"] >= phase.wall_seconds - wall_reserve
@@ -437,7 +481,16 @@ def _sample(
     rss = sum(item[0] for item in sample.values())
     total = sum(item[1] for item in sample.values())
     _check(
-        rss > 0 and math.isfinite(total) and total >= 0,
+        all(
+            type(r) is int
+            and r > 0
+            and type(c) in (int, float)
+            and math.isfinite(c)
+            and c >= 0
+            for r, c in sample.values()
+        )
+        and math.isfinite(total)
+        and total >= 0,
         "Invalid process-tree counters",
     )
     # Before reap, each parent includes only children that have exited and
@@ -478,9 +531,9 @@ def _terminate(driver: subprocess.Popen[bytes], known: set[int]) -> None:
         driver.wait(timeout=5)
 
 
-def _announce(folder: Path, job: Json, row: Json) -> None:
+def _announce(path: Path, job: Json, row: Json) -> None:
     _write(
-        folder / "status.json",
+        path,
         {
             "pid": job["pid"],
             "driver_pid": job.get("driver_pid"),
@@ -515,6 +568,7 @@ def _new_sample(role: str) -> Json:
     return {
         "role": role,
         "samples": 0,
+        **sampling.cadence(),
         "max_gap_seconds": 0.0,
         "peak_tree_rss_bytes": 0,
         "observed_ceiling_breach": False,
@@ -527,6 +581,64 @@ def _new_sample(role: str) -> Json:
     }
 
 
+def _report_fields(folder: Path, job: Json, row: Json) -> None:
+    if (folder / (row["role"] + ".log")).stat().st_size > 8 * 1024**2:
+        raise TimeoutError("Operational log limit")
+    for name in ("worker_progress", "publication"):
+        path = folder / (name + ".json")
+        if path.exists():
+            row[name] = _read(path)
+    root = Path(job["repo"]) / job["root"]
+    size = 0
+    for item in root.glob("batches/*/*.json"):
+        if item.is_symlink():
+            raise RunAdmissionError("Aliased diagnostic shard")
+        size += item.stat().st_size
+    if size > 128 * 1024**2:
+        raise TimeoutError("Retained archive limit")
+    row["archive_bytes"] = size
+
+
+def _wall(job: Json, row: Json, phase_start: float, now: float, civil: float) -> None:
+    row["wall_seconds"] = max(now - phase_start, civil - row["phase_civil"])
+    prior = job["phases"][-1]["total_wall_seconds"] if job["phases"] else 0.0
+    row["total_wall_seconds"] = max(
+        now - job["start"], civil - job["start_civil"], prior + row["wall_seconds"]
+    )
+
+
+def _teardown_sample(job: Json, row: Json, baseline: float, phase_start: float) -> None:
+    """Continue metering the coordinator, reporter and receipt helpers after reap."""
+    awake = time.monotonic()
+    sample = tree_sample()
+    now, civil = time.monotonic(), time.time()
+    _check(
+        observed_starts().get(os.getpid()) == job["observer_birth"],
+        "Lost monitor at phase handoff",
+    )
+    last = row["last_monotonic"]
+    _sample(
+        row,
+        sample,
+        now=now,
+        last=last,
+        start=job["start"],
+        phase_start=phase_start,
+        baseline=baseline,
+        driver=-1,
+    )
+    sampling.record_interval(
+        row,
+        now - last,
+        civil - row["last_civil"],
+        now - awake,
+        max(0.0, awake - last - sampling.POLL),
+    )
+    row.update(last_monotonic=now, last_civil=civil)
+    _wall(job, row, phase_start, now, civil)
+    _stop_if_limited(row, job["run_id"])
+
+
 def _observe(
     driver: subprocess.Popen[bytes],
     folder: Path,
@@ -534,17 +646,39 @@ def _observe(
     row: Json,
     baseline: float,
     phase_start: float,
+    dispatch: bytes | None = None,
 ) -> None:
     known: set[int] = set()
-    last, heartbeat = phase_start, -math.inf
-    real = time.time()
+    last, reported = phase_start, -math.inf
+    real = row.setdefault("phase_civil", time.time())
     run_id = job.get("run_id", TIMING_ID)
+    recovery = 0
+    births: dict[int, int] = {}
+
+    commit = threading.Lock()
+    closed = False
+
+    def report(snapshot: Json) -> None:
+        _report_fields(folder, job, snapshot)
+        stage = folder / (snapshot["role"] + ".running")
+        _announce(stage, job, snapshot)
+        # Only a completed staging file reaches this short critical section.
+        # Once closed, even a late fsync cannot replace terminal status.
+        with commit:
+            if not closed:
+                os.replace(stage, folder / "status.json")
+
+    def tick() -> None:
+        _teardown_sample(job, row, baseline, phase_start)
+
+    reporter = sampling.Reporter(report)
     try:
         while True:
+            awake = time.monotonic()
             done = driver.poll() is not None
             sample = tree_sample()
             known = set(sample)
-            now = time.monotonic()
+            now, civil = time.monotonic(), time.time()
             _sample(
                 row,
                 sample,
@@ -555,50 +689,160 @@ def _observe(
                 baseline=baseline,
                 driver=driver.pid,
             )
-            # Darwin's monotonic clock can pause while the laptop sleeps.
-            civil = time.time()
-            row["max_gap_seconds"] = max(row["max_gap_seconds"], civil - real)
-            real = civil
-            last = now
+            sampling.record_interval(
+                row,
+                now - last,
+                civil - real,
+                now - awake,
+                max(0.0, awake - last - sampling.POLL),
+            )
+            if max(now - last, civil - real) > sampling.WARNING:
+                recovery = row["sequence"]
+            last, real = now, civil
+            row.update(last_monotonic=now, last_civil=civil)
+            if run_id in _SAMPLED:
+                _wall(job, row, phase_start, now, civil)
             _stop_if_limited(row, run_id)
-            if not done and driver.pid not in known and driver.poll() is None:
-                raise OSError("Live phase driver disappeared from observation")
+            reporter.require_healthy()
+            if not done and driver.pid not in known:
+                if driver.poll() is None:
+                    raise OSError("Live phase driver disappeared from observation")
+                done = True
             if done:
                 _check(known == {os.getpid()}, "Unreaped descendants after exit")
                 break
-            if now - heartbeat >= 0.8:
-                log = folder / (row["role"] + ".log")
-                if log.stat().st_size > 8 * 1024**2:
-                    raise TimeoutError("Operational log limit")
-                for name in ("worker_progress", "publication"):
-                    path = folder / (name + ".json")
-                    if path.exists():
-                        row[name] = _read(path)
-                data_root = Path(job["repo"]) / job["root"]
-                row["archive_bytes"] = sum(
-                    item.stat().st_size
-                    for item in data_root.glob("batches/*/*.json")
-                    if not item.is_symlink()
-                )
-                _announce(folder, job, row)
-                heartbeat = now
-            time.sleep(max(0, 0.2 - (time.monotonic() - last)))
+            current = observed_starts()
+            _check(
+                current.get(os.getpid()) == job["observer_birth"]
+                and current.get(driver.pid) == job["driver_birth"]
+                and all(
+                    current[k] == births[k] for k in current.keys() & births.keys()
+                ),
+                "Replaced process in sampled tree",
+            )
+            births = current
+            if now - reported >= 0.8 or recovery == row["sequence"]:
+                reporter.submit(row)
+                reported = now
+            recovered = reporter.checked_sequence >= recovery
+            # No timer or status writer can refresh this record. The timestamp
+            # belongs to a completed, limit-checked traversal.
+            _write(
+                folder / "liveness.json",
+                {
+                    **{k: job[k] for k in sampling.IDENTITY},
+                    "state": "running",
+                    "sequence": row["sequence"],
+                    "monotonic": now,
+                    "civil": civil,
+                    "flagged_seconds": row["flagged_seconds"],
+                    "recovered": recovered,
+                },
+                durable=False,
+            )
+            if (
+                dispatch is not None
+                and recovered
+                and max(time.monotonic() - now, time.time() - civil) <= sampling.WARNING
+            ):
+                assert driver.stdin is not None
+                driver.stdin.write(dispatch + b"\n")
+                driver.stdin.close()
+                dispatch = None
+            time.sleep(max(0, sampling.POLL - (time.monotonic() - last)))
     finally:
-        if driver.poll() is None:
-            _terminate(driver, known)
-        for name in ("worker_progress", "publication"):
-            path = folder / (name + ".json")
-            if path.exists():
-                row[name] = _read(path)
-        row["returncode"] = driver.returncode
-        row["total_cpu_seconds"] = max(row["total_cpu_seconds"], _total_cpu())
-        row["cpu_seconds"] = row["total_cpu_seconds"] - baseline
-        row["wall_seconds"] = time.monotonic() - phase_start
-        row["total_wall_seconds"] = time.monotonic() - job["start"]
-    if run_id == V5_ID:
-        _stop_if_limited(row, run_id)
+        # Revoke liveness before termination. A stale running status cannot
+        # enable a debit or publication, even while the reporter drains.
+        try:
+            (folder / "liveness.json").unlink(missing_ok=True)
+        finally:
+            if driver.poll() is None:
+                _terminate(driver, known)
+            row["returncode"] = driver.returncode
+            row["live_worker_seconds"] = row["worker_seconds"]
+            row["live_supervision_seconds"] = row["supervision_seconds"]
+            row["live_cpu_seconds"] = row["cpu_seconds"]
+            with commit:
+                closed = True
+            if sys.exc_info()[0] is None:
+                reporter.close(row, tick)
+            else:
+                try:
+                    reporter.close(row)
+                except Exception as exc:
+                    row["reporter_error"] = str(exc)[:256]
     _check(driver.returncode == 0, f"Phase exited {driver.returncode}")
-    _check(_watch_limits(row, run_id) is None, "Late resource stop")
+
+
+def _final_cost(job: Json, row: Json, baseline: float, phase_start: float) -> None:
+    """Use the enclosing counter after reap, never the sum of sampled peaks."""
+    total = _total_cpu()
+    measured = total - baseline
+    row.update(cpu_seconds=measured, total_cpu_seconds=total)
+    _wall(job, row, phase_start, time.monotonic(), time.time())
+    if "worker_pid" in row:
+        worker = row["worker_seconds"]
+        _check(
+            math.isfinite(total) and 0 < worker <= measured,
+            "Impossible reaped CPU split",
+        )
+        row["supervision_seconds"] = measured - worker
+    _stop_if_limited(row, job["run_id"])
+
+
+def _settle_phase(
+    authority: DurableSupervisor,
+    job: Json,
+    row: Json,
+    baseline: float,
+    phase_start: float,
+) -> None:
+    from .p05a_execution import reaped_worker, recover_diagnostic_receipt
+
+    repo = Path(job["repo"])
+    role, run = row["role"], job["run_id"]
+    folder = authority.path.parent
+
+    def recover() -> tuple[Mapping[str, Any], int, float]:
+        receipt = recover_diagnostic_receipt(repo, run, authority, role)
+        return receipt, *reaped_worker(authority, receipt)
+
+    if row.get("returncode") == 0 and not row.get("stop"):
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(recover)
+            while not pending.done():
+                time.sleep(sampling.POLL)
+                _teardown_sample(job, row, baseline, phase_start)
+            receipt, pid, worker = pending.result()
+    else:
+        receipt, pid, worker = recover()
+    row.update(worker_pid=pid, worker_seconds=worker)
+    charge = receipt["measurement" if role == "verify" else "meter"]
+    row.update(
+        charge_sha256=_digest(charge), charged_microseconds=charge["cpu_microseconds"]
+    )
+    _final_cost(job, row, baseline, phase_start)
+    _check(
+        _digest(_read(folder / (role + ".json"))) == _digest(receipt),
+        "Phase file differs from authenticated receipt",
+    )
+    identity = receipt["identity"]
+    _check(
+        identity == job.setdefault("identity", identity)
+        and identity["source_revision"] == job["source_revision"]
+        and receipt["science_sha256"]
+        and receipt["science_sha256"]
+        == job.setdefault("science_sha256", receipt["science_sha256"]),
+        "Wrong phase identity or science digest",
+    )
+    _check(
+        valid_charge(
+            row, role, receipt, ProductionIdentity(**identity), job["science_sha256"]
+        ),
+        "Unsettled or inconsistent phase charge",
+    )
+    _check(sampling.valid_cadence(row), "Incomplete sampler accounting")
+    _final_cost(job, row, baseline, phase_start)
 
 
 def _phase(
@@ -631,98 +875,205 @@ def _phase(
             stdout=subprocess.DEVNULL,
         )
         try:
-            job.update(driver_pid=driver.pid, role=role, token=_digest(nonce))
+            job.update(
+                driver_pid=driver.pid,
+                driver_birth=process_start(driver.pid),
+                role=role,
+                token=_digest(nonce),
+            )
             _save(authority, job)
-            _announce(folder, job, row)
-            assert driver.stdin is not None
-            driver.stdin.write(dispatch + b"\n")
-            driver.stdin.close()
-            _observe(driver, folder, job, row, baseline, phase_start)
-        finally:
+            _observe(driver, folder, job, row, baseline, phase_start, dispatch)
+        except BaseException:
             if driver.poll() is None:
                 _terminate(driver, set())
-    receipt = _read(folder / (role + ".json"))
-    identity = receipt["identity"]
-    _check(
-        identity == job.setdefault("identity", identity)
-        and identity["source_revision"] == job["source_revision"],
-        "Wrong phase identity",
-    )
-    charge = receipt["measurement" if role == "verify" else "meter"]
-    _check(
-        charge["status"] == "completed"
-        and receipt["science_sha256"]
-        and receipt["science_sha256"]
-        == job.setdefault("science_sha256", receipt["science_sha256"]),
-        "Unsettled phase or science digest mismatch",
-    )
-    row["charge_sha256"] = _digest(charge)
-    row["charged_microseconds"] = charge["cpu_microseconds"]
-    run_id = job["run_id"]
-    if run_id == V5_ID:
-        # Include the final receipt checks and custody read in this phase.
-        now = time.monotonic()
-        total_cpu = max(row["total_cpu_seconds"], _total_cpu())
-        row.update(
-            cpu_seconds=total_cpu - baseline,
-            total_cpu_seconds=total_cpu,
-            wall_seconds=now - phase_start,
-            total_wall_seconds=now - job["start"],
-        )
-        _stop_if_limited(row, run_id)
-        cap = monitored_timing_caps(run_id).phase(role).aggregate_cpu_seconds
-        _check(
-            0 < row["charged_microseconds"] <= cap * 10**6,
-            "Phase charged outside its approved CPU allowance",
-        )
+            # Do not replace the first failure with an unavailable receipt.
+            try:
+                _settle_phase(authority, job, row, baseline, phase_start)
+            except Exception as exc:
+                row["settlement_detail"] = f"{type(exc).__name__}: {exc}"[:500]
+            raise
+        else:
+            _settle_phase(authority, job, row, baseline, phase_start)
+        finally:
+            if driver.stdin is not None:
+                driver.stdin.close()
+            first_error = sys.exc_info()[0]
+            try:
+                _report_fields(folder, job, row)
+                if first_error is None:
+                    _teardown_sample(job, row, baseline, phase_start)
+                    _check(sampling.valid_cadence(row), "Invalid teardown cadence")
+            finally:
+                try:
+                    _final_cost(job, row, baseline, phase_start)
+                except Exception:
+                    if first_error is None:
+                        raise
 
 
-def verified_monitor_report(
-    authority: DurableSupervisor, identity: ProductionIdentity
-) -> Json:
-    """Authenticate the observer's terminal gate without running another reader."""
+def _positive(value: Any) -> bool:
+    return type(value) in (int, float) and 0 < value < math.inf
+
+
+def valid_charge(
+    row: Mapping[str, Any],
+    role: str,
+    receipt: Mapping[str, Any],
+    identity: ProductionIdentity,
+    science: str,
+) -> bool:
+    """Same containment and binding check at settlement and both offline gates."""
     from .p05a_execution import _readback_key
 
-    with authority._transaction() as state:
-        job = state[_KEY]
-    run_id = job["run_id"]
-    caps = monitored_timing_caps(run_id)
+    run = identity.campaign_id.rsplit("/", 1)[-1]
+    phase = monitored_timing_caps(run).phase(role)
+    read = role == "verify"
+    charge = receipt.get("measurement" if read else "meter")
+    amount = row.get("charged_microseconds")
+    if (
+        row.get("role") != role
+        or not isinstance(charge, Mapping)
+        or receipt.get("identity") != asdict(identity)
+        or not science
+        or receipt.get("science_sha256") != science
+        or charge.get("status") != "completed"
+        or row.get("charge_sha256") != _digest(charge)
+        or type(amount) is not int
+        or type(charge.get("cpu_microseconds")) is not int
+        or amount != charge["cpu_microseconds"]
+        or not 0 < amount <= phase.aggregate_cpu_seconds * 10**6
+        or not _positive(row.get("cpu_seconds"))
+        or not _positive(row.get("wall_seconds"))
+        # Parent and child are rounded up separately to whole microseconds.
+        or amount > math.floor(row["cpu_seconds"] * 10**6) + 2
+    ):
+        return False
+    if read:
+        return bool(
+            receipt.get("accounting_key") == _readback_key(run, identity)
+            and charge.get("science_sha256") == science
+            and charge.get("verifier_revision") == identity.source_revision
+            and receipt.get("manifest_sha256")
+            and receipt["manifest_sha256"] == charge.get("manifest_sha256")
+        )
+    request = receipt.get("attempt")
+    return bool(
+        isinstance(request, Mapping)
+        and request.get("phase") == role
+        and request.get("kind") == "initial"
+        and request.get("attempt_id")
+        == charge.get("attempt_id")
+        == f"attempt_{_ROLES.index(role) + 1:04d}"
+        and request.get("binding_sha256")
+        and request["binding_sha256"] == charge.get("binding_sha256")
+        and type(request.get("cpu_cap_microseconds")) is int
+        and amount <= request["cpu_cap_microseconds"]
+    )
+
+
+def _verify_totals(job: Json, identity: ProductionIdentity) -> None:
+    run = job["run_id"]
+    caps = monitored_timing_caps(run)
     online_cpu = caps.aggregate_cpu_seconds - caps.handoff_cpu_seconds
     online_wall = caps.wall_seconds - caps.handoff_wall_seconds
     _check(
         job["state"] == "completed"
         and job["resource_mode"] == MODE
-        and identity.campaign_id.rsplit("/", 1)[-1] == run_id
-        and (run_id not in TIMING_IDS or authority.path.parent == job_path(run_id))
+        and job["static_v3_qualified"] is False
+        and run in (*TIMING_IDS, P05A_SOFTWARE_QUALIFICATION_ID)
+        and identity.campaign_id.rsplit("/", 1)[-1] == run
         and job["identity"] == asdict(identity)
         and job["source_revision"] == identity.source_revision
         and [r["role"] for r in job["phases"]] == list(_ROLES)
-        and 0 < job["total_cpu_seconds"] <= online_cpu
-        and 0 < job["total_wall_seconds"] <= online_wall
-        and (run_id != V5_ID or job.get("approved_caps") == asdict(caps)),
+        and _positive(job["total_cpu_seconds"])
+        and job["total_cpu_seconds"] <= online_cpu
+        and _positive(job["total_wall_seconds"])
+        and job["total_wall_seconds"] <= online_wall
+        and (run not in (V5_ID, V6_ID) or job.get("approved_caps") == asdict(caps))
+        and (
+            run not in _SAMPLED
+            or (
+                job.get("sampling_policy") == v6_sampling_policy()
+                and job.get("degraded_sampling")
+                is any(r["degraded_sampling"] for r in job["phases"])
+            )
+        ),
         "Outer monitor did not certify a completed bounded job",
     )
+    cpu = wall = 0.0
     for row in job["phases"]:
-        phase = caps.phase(row["role"])
         _check(
-            row["samples"] > 0
+            type(row["samples"]) is int
+            and row["samples"] > 0
+            and type(row["returncode"]) is int
             and row["returncode"] == 0
             and 0 < row["peak_tree_rss_bytes"] <= 1792 * 1024**2
-            and not row["observed_ceiling_breach"]
+            and row["observed_ceiling_breach"] is False
             and not row.get("stop")
-            and _watch_limits(row, run_id) is None
-            and (0 < row["charged_microseconds"] or run_id != V5_ID)
-            and 0 <= row["charged_microseconds"] <= phase.aggregate_cpu_seconds * 10**6,
+            and all(
+                _positive(row[key])
+                for key in (
+                    "cpu_seconds",
+                    "total_cpu_seconds",
+                    "wall_seconds",
+                    "total_wall_seconds",
+                )
+            )
+            and all(
+                type(row[key]) in (float, int) and 0 <= row[key] < math.inf
+                for key in ("worker_seconds", "supervision_seconds", "max_gap_seconds")
+            )
+            and _watch_limits(row, run) is None
+            and abs(row["total_cpu_seconds"] - cpu - row["cpu_seconds"]) <= 1e-6
+            and row["total_wall_seconds"] >= wall + row["wall_seconds"] - 1e-6
+            and row["total_cpu_seconds"] <= job["total_cpu_seconds"]
+            and row["total_wall_seconds"] <= job["total_wall_seconds"]
+            and (
+                run not in _SAMPLED
+                or (
+                    sampling.valid_cadence(row)
+                    and _positive(row["worker_seconds"])
+                    and abs(
+                        row["cpu_seconds"]
+                        - row["worker_seconds"]
+                        - row["supervision_seconds"]
+                    )
+                    <= 1e-6
+                )
+            ),
             "A monitored phase failed resource settlement",
         )
-    record = authority.readback_reservation(_readback_key(job["run_id"], identity))
+        cpu, wall = row["total_cpu_seconds"], row["total_wall_seconds"]
+
+
+def verified_monitor_report(
+    authority: DurableSupervisor, identity: ProductionIdentity
+) -> Json:
+    """Authenticate all three charges without running another reader."""
+    from .p05a_execution import reaped_worker, recover_diagnostic_receipt
+
+    with authority._transaction() as state:
+        job = state[_KEY]
+    run = job["run_id"]
     _check(
-        record
-        and job["phases"][-1]["charge_sha256"] == _digest(record["receipt"])
-        and record["receipt"]["science_sha256"] == job["science_sha256"],
-        "Observed and sealed reader charges differ",
+        run not in TIMING_IDS or authority.path.parent == job_path(run),
+        "Wrong monitor authority",
     )
-    report = {
+    _verify_totals(job, identity)
+    for row in job["phases"]:
+        role = row["role"]
+        receipt = recover_diagnostic_receipt(Path(job["repo"]), run, authority, role)
+        _check(
+            valid_charge(row, role, receipt, identity, job["science_sha256"]),
+            "A monitored phase failed resource settlement against its receipt",
+        )
+        if run in _SAMPLED:
+            _check(
+                reaped_worker(authority, receipt)
+                == (row["worker_pid"], row["worker_seconds"]),
+                "Phase direct CPU differs from reaped usage",
+            )
+    return {
         k: job[k]
         for k in (
             "resource_mode",
@@ -732,11 +1083,13 @@ def verified_monitor_report(
             "total_cpu_seconds",
             "total_wall_seconds",
             "limitations",
+            "approved_caps",
+            "sampling_policy",
+            "degraded_sampling",
+            "science_sha256",
         )
+        if k in job
     }
-    if run_id == V5_ID:
-        report["approved_caps"] = job["approved_caps"]
-    return report
 
 
 def probe_monitor() -> Json:
@@ -777,14 +1130,11 @@ def _supervise(
     *,
     prepared: DurableSupervisor | None = None,
 ) -> Json:
-    from inequality_mechanisms.audits.planar_p05a import (
-        P05A_SOFTWARE_QUALIFICATION_ID,
-    )
     from inequality_mechanisms.audits.v4_production_guard import P05A_RESULT_PARENT
 
     _check(
         (
-            run_id == V5_ID
+            run_id == V6_ID
             and folder == job_path(run_id)
             and prepared is not None
             and prepared.path.parent == folder
@@ -804,13 +1154,16 @@ def _supervise(
         resource_mode=MODE,
         static_v3_qualified=False,
         start=start,
+        start_civil=time.time() - (time.monotonic() - start),
+        observer_birth=process_start(os.getpid()),
+        sampling_policy=v6_sampling_policy(),
         phases=[],
         limitations=(
             "Sampled tree RSS can miss transient allocations and children. "
-            "CPU split is sampled. Total includes reaped children."
+            "Worker CPU is measured at reap. Total includes all supervised processes."
         ),
     )
-    if run_id == V5_ID:
+    if run_id == V6_ID:
         job["approved_caps"] = asdict(caps)
     if prepared is not None:
         with authority._transaction(write=True) as state:
@@ -824,11 +1177,15 @@ def _supervise(
                 "The previously claimed timing job changed before execution",
             )
             job["started_utc"] = initial["started_utc"]
+            job["start_civil"] = initial["start_civil"]
             state[_KEY] = job
     baseline, phase_start = 0.0, start
     try:
         for role in _ROLES:
             row = _new_sample(role)
+            row["phase_civil"] = (
+                job["start_civil"] if not job["phases"] else time.time()
+            )
             try:
                 _phase(authority, job, row, baseline, phase_start)
             finally:
@@ -846,16 +1203,26 @@ def _supervise(
     finally:
         job.pop("token", None)
         job["total_cpu_seconds"] = _total_cpu()
-        job["total_wall_seconds"] = time.monotonic() - start
+        job["total_wall_seconds"] = max(
+            time.monotonic() - start,
+            time.time() - job["start_civil"],
+            job["phases"][-1]["total_wall_seconds"] if job["phases"] else 0,
+        )
+        job["degraded_sampling"] = any(r["degraded_sampling"] for r in job["phases"])
         if (
             job["total_cpu_seconds"]
             > caps.aggregate_cpu_seconds - caps.handoff_cpu_seconds
             or job["total_wall_seconds"] > caps.wall_seconds - caps.handoff_wall_seconds
         ):
             job.update(state="censored", reason="Aggregate lifecycle limit")
+        if job["state"] == "completed":
+            try:
+                _verify_totals(job, ProductionIdentity(**job["identity"]))
+            except Exception as exc:
+                job.update(state="failed", reason=f"{type(exc).__name__}: {exc}"[:500])
         _save(authority, job)
         _write(folder / "status.json", job)
-    verified_monitor_report(authority, ProductionIdentity(**job["identity"]))
+    _check(job["state"] == "completed", "Monitor settlement failed")
     return job
 
 
@@ -914,7 +1281,7 @@ def _coordinator_limits(run_id: str, *, apply: bool = True) -> None:
 def coordinate(lock_fd: int) -> None:
     """Enter the signed starting claim only with the inherited host lock."""
     repo = Path.cwd().resolve(strict=True)
-    folder = job_path(V5_ID)
+    folder = job_path(V6_ID)
     try:
         _lock_host(lock_fd)
         _check(
@@ -929,13 +1296,13 @@ def coordinate(lock_fd: int) -> None:
         _check(
             initial["state"] == "starting"
             and initial["repo"] == str(repo)
-            and initial["run_id"] == V5_ID
+            and initial["run_id"] == V6_ID
             and not os.path.lexists(repo / initial["root"]),
             "The detached coordinator lost its fresh successor claim",
         )
         _write(folder / "status.json", dict(initial, pid=os.getpid()))
         try:
-            _coordinator_limits(V5_ID)
+            _coordinator_limits(V6_ID)
         except BaseException as exc:
             failed = dict(
                 initial, state="failed", reason=f"{type(exc).__name__}: {exc}"[:500]
@@ -948,7 +1315,7 @@ def coordinate(lock_fd: int) -> None:
         _supervise(
             repo,
             folder,
-            V5_ID,
+            V6_ID,
             initial["source_revision"],
             initial["start"],
             prepared=authority,
@@ -960,12 +1327,12 @@ def coordinate(lock_fd: int) -> None:
 def _ready_successor(repo: Path) -> Json:
     from inequality_mechanisms.audits.p05a_launch_readiness import launch_readiness
 
-    spec = budget(repo, V5_ID)
-    ready = launch_readiness(repo, V5_ID)
+    spec = budget(repo, V6_ID)
+    ready = launch_readiness(repo, V6_ID)
     _check(
         ready["decision"] == "ready"
         and not ready["blockers"]
-        and ready.get("run_id") == V5_ID
+        and ready.get("run_id") == V6_ID
         and ready.get("resource_mode") == MODE
         and ready["registry_status"] == "admitted"
         and ready["verified_predecessor_locks"] == 36
@@ -974,7 +1341,7 @@ def _ready_successor(repo: Path) -> Json:
         and not os.path.lexists(repo / spec["destination"]),
         f"Admission held: {ready}",
     )
-    _coordinator_limits(V5_ID, apply=False)
+    _coordinator_limits(V6_ID, apply=False)
     return ready
 
 
@@ -986,20 +1353,20 @@ def _verify_previous_attempts(repo: Path) -> None:
     from inequality_mechanisms.audits.planar_paths import _verified_input_file
     from inequality_mechanisms.audits.v4_production_guard import _duplicate_safe_json
 
-    from .p05a_successor_custody import v4_censored_predecessor
+    from .p05a_successor_custody import v5_censored_predecessor
 
-    _, config = load_p05a_diagnostic_admission(repo, V5_ID)
-    locked = _predecessor_input(config["predecessor"], V5_ID)
+    _, config = load_p05a_diagnostic_admission(repo, V6_ID)
+    locked = _predecessor_input(config["predecessor"], V6_ID)
     submitted = _duplicate_safe_json(_verified_input_file(repo, locked))
     _check(
-        submitted["run_id"] == V4_ID and submitted == v4_censored_predecessor(repo),
-        "Live timing stop differs from the v5 predecessor pin",
+        submitted["run_id"] == V5_ID and submitted == v5_censored_predecessor(repo),
+        "Live timing stop differs from the v6 predecessor pin",
     )
 
 
 def launch(repo: Path, run_id: str) -> Json:
     """Start the single committed successor in a detached process."""
-    _check(run_id == V5_ID, "Only the exact successor may be launched")
+    _check(run_id == V6_ID, "Only the exact successor may be launched")
     _check(sys.flags.isolated and sys.dont_write_bytecode, "Use isolated -I -B")
     folder = job_path(run_id)
     with _host_lock() as fd:
@@ -1015,6 +1382,7 @@ def launch(repo: Path, run_id: str) -> Json:
             "source_revision": ready["source_revision"],
             "started_utc": datetime.now(UTC).isoformat(),
             "start": time.monotonic(),
+            "start_civil": time.time(),
         }
         authority = _provision(folder)
         _write(folder / "status.json", initial)

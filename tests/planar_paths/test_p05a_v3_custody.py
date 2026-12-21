@@ -26,7 +26,7 @@ from inequality_mechanisms.experiments.planar_paths import (
     p05a_successor_custody as custody,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_meter import DurableSupervisor
-from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import V5_ID
+from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import V6_ID
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -90,7 +90,7 @@ def test_both_predecessors_must_match_published_records(monkeypatch, run_id, fie
 
 def test_current_attempt_cannot_be_its_own_predecessor(tmp_path):
     with pytest.raises(ProductionResumeError, match="unknown timing predecessor"):
-        custody._settled_predecessor(tmp_path, V5_ID)
+        custody._settled_predecessor(tmp_path, V6_ID)
 
 
 def test_third_predecessor_must_match_all_three_records(monkeypatch):

@@ -611,6 +611,10 @@ alternate-object refusal was reproduced in the disposable clones.
 The exact-source test checkout was made self-contained, and the
 affected partitions and reduced rehearsal passed on the same S.
 
+**Erratum, 2026-12-21.** The following launch entry called the
+coordinator v4. PID 47721 and admission `236e76ba` belong to **v5**.
+The original receipts and settlement remain unchanged.
+
 The one approved v4 coordinator launched from `236e76badcb8cc2d2e41a5fdab44beec85c29c9a`
 at 2026-12-20T03:15:35.878125+00:00 with PID 47721. The monitor reads
 `/private/tmp/planar-501-p05a_probe_timing_v5/status.json`. Scientific credit remains 0/30 until independent
@@ -650,3 +654,24 @@ Generation retained two shards. Replay settled without any publication.
 The bounded offline supervisor and required verifier agree that the
 archive remains incomplete and no sealed readback reserved.
 [Driver stop receipt](timing_v5/verification/replay-observer-stop.json)
+
+## 2026-12-21 UTC · Sixth timing diagnostic, source candidate
+
+The owner authorized one fresh 65/32/512 attempt on PR #35 with zero
+retries. V6 keeps the v5 phase allocations and separate 2 CPU-hour and
+4 elapsed-hour handoff reserve within 64 CPU-hours and 80 elapsed hours.
+The same physical task, clock, graph and proof obligations apply. All
+other science remains reserved.
+
+The sampler now publishes process-bound liveness independently of status
+I/O. Each phase records the greater civil or monotonic interval, flags
+the full interval above two seconds, and stops above five seconds or ten
+cumulative flagged seconds. Sampling can miss brief RSS peaks. Live CPU
+and elapsed limits are separate. Final supervision subtracts the direct
+worker exit usage from enclosing CPU. All three signed amounts and
+digests must agree with the monitor and sealed package.
+
+The original v1–v5 authorities and archives authenticated. The v5
+predecessor record includes both debits and both generation hashes.
+The reserved source has no v6 admission, claim or result. The next
+gate is clean-source software qualification and disposable readback.

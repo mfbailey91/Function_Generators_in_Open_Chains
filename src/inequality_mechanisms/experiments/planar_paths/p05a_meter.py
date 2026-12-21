@@ -33,7 +33,7 @@ import threading
 import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, Literal
 
@@ -41,6 +41,12 @@ from inequality_mechanisms.audits.v4_production_guard import (
     MissionRegistryError,
     ProductionIdentity,
     _duplicate_safe_json,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    V6_ID,
+    V6_WALL_RESERVE_SECONDS,
+    MonitoredPhaseCaps,
+    monitored_timing_caps,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_recovery import (
     AttemptRequest,
@@ -68,6 +74,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_supervisor import (
     SupervisorHistory,
     SupervisorKey,
 )
+from inequality_mechanisms.experiments.planar_paths.p05a_tree import process_cpu
 from inequality_mechanisms.experiments.v4.population_phase_b_limits import (
     _archive_usage,
     _cpu,
@@ -576,6 +583,50 @@ def _children_cpu() -> float:
     return _cpu(resource.getrusage(resource.RUSAGE_CHILDREN))
 
 
+def measured_stop(
+    caps: MonitoredPhaseCaps, *, worker: float, supervisor: float, elapsed: float
+) -> str | None:
+    """Check independent clocks, retaining the funded stop and reap margins."""
+    if not all(
+        type(value) in (int, float) and 0 <= value < math.inf
+        for value in (worker, supervisor, elapsed)
+    ):
+        return "invalid_counters"
+    if elapsed >= caps.wall_seconds - V6_WALL_RESERVE_SECONDS:
+        return "wall"
+    if worker >= caps.worker_cpu_seconds:
+        return "worker_cpu"
+    if supervisor >= caps.supervisor_cpu_seconds:
+        return "supervisor_cpu"
+    if (
+        worker + supervisor
+        >= caps.aggregate_cpu_seconds - caps.termination_margin_seconds
+    ):
+        return "cpu_reserve"
+    return None
+
+
+@dataclass(slots=True)
+class _WorkerClock:
+    """Track the same unreaped process. Never use elapsed time as CPU."""
+
+    birth: int | None = None
+    seconds: float = 0.0
+
+    def sample(self, pid: int) -> float:
+        birth, seconds = process_cpu(pid)
+        if (
+            type(birth) is not int
+            or birth <= 0
+            or (self.birth is not None and self.birth != birth)
+            or type(seconds) not in (int, float)
+            or not self.seconds <= seconds < math.inf
+        ):
+            raise MeterUnavailable("Invalid P05A numerical process identity or CPU")
+        self.birth, self.seconds = birth, seconds
+        return seconds
+
+
 def _output(stream: BinaryIO | int | None, inherited: int) -> BinaryIO | int:
     if stream is not None:
         return stream
@@ -630,7 +681,12 @@ class AttemptMeter:
     """
 
     def __init__(
-        self, supervisor: DurableSupervisor, request: AttemptRequest, root: Path
+        self,
+        supervisor: DurableSupervisor,
+        request: AttemptRequest,
+        root: Path,
+        *,
+        rehearsal_caps: MonitoredPhaseCaps | None = None,
     ) -> None:
         self._exclusive = threading.Lock()
         self._pid = os.getpid()
@@ -640,6 +696,16 @@ class AttemptMeter:
         self._supervisor = supervisor
         self._req = request
         self._root = root.resolve(strict=True)
+        self._caps = (
+            monitored_timing_caps(V6_ID).phase(request.phase)
+            if self._root.name == V6_ID
+            else rehearsal_caps
+        )
+        if self._caps is not None:
+            _check(
+                self._caps.aggregate_cpu_seconds * 1_000_000
+                == request.cpu_cap_microseconds
+            )
         _check(
             type(request) is AttemptRequest
             and not supervisor.path.is_relative_to(self._root)
@@ -674,6 +740,7 @@ class AttemptMeter:
             raise MeterUnavailable("Meter requires the exact reserved archive") from exc
         self._status: _Status = "completed"
         self._observer_stop: str | None = None
+        self._worker_stop: str | None = None
         self._done = self._running = False
         self._events: list[_State] = []
         self._event_bytes = 0
@@ -754,7 +821,7 @@ class AttemptMeter:
 
     def require_observer(self) -> None:
         """Check the live observer before spawning or publishing a worker frame."""
-        reason = self._check_observer(force=True)
+        reason = self._check_observer(force=True) or self._worker_stop
         if reason is not None:
             raise ObserverLost(reason)
 
@@ -778,6 +845,20 @@ class AttemptMeter:
             math.ceil((_children_cpu() - self._children_start) * 1_000_000),
         )
         return parent, children
+
+    def _measured_stop(self, live: float | None = None) -> str | None:
+        if self._caps is None:
+            return None
+        # RUSAGE_CHILDREN contains the direct worker only after wait4, along
+        # with any helpers reaped by the driver (e.g. source checks).
+        parent, children = self._cpu_parts()
+        accounted = sum(item["cpu_microseconds"] for item in self._children)
+        return measured_stop(
+            self._caps,
+            worker=accounted / 1e6 if live is None else live,
+            supervisor=(parent + children - accounted) / 1e6,
+            elapsed=(time.monotonic_ns() - self._started) / 1e9,
+        )
 
     @contextmanager
     def _claim(self) -> Iterator[None]:
@@ -858,11 +939,15 @@ class AttemptMeter:
                 and entry["started"]
                 and entry["result"] is None
             )
-        # Bound the single-thread worker CPU by elapsed time while alive.
-        # Preserve 5% of the attempt for stopping, joining and measurement.
+        # Older contracts retain their conservative elapsed-time proxy. V6
+        # has explicit worker, supervisor, termination and wall allocations.
         start = time.monotonic_ns()
-        soft = limit * 95 // 100
-        _check(sum(self._cpu_parts()) < soft)
+        legacy_soft = limit * 95 // 100
+        clock = _WorkerClock()
+        if self._caps is None:
+            _check(sum(self._cpu_parts()) < legacy_soft)
+        else:
+            _check(not self._children and self._measured_stop() is None)
         with self._storage.capturing(streams):
             self._sample()
             _check(self._stop_reason() is None)
@@ -888,17 +973,36 @@ class AttemptMeter:
                         if waited:
                             reaped_ns = time.monotonic_ns() - start
                             break
-                        self._sample(proc.pid)
-                        elapsed = time.monotonic_ns() - start
-                        reason = reason or self._check_observer() or self._stop_reason()
-                        if reason is None:
-                            if elapsed > wall_seconds * 1e9:
-                                reason = "wall"
-                            elif (
-                                sum(self._cpu_parts()) + (elapsed + 999) // 1000 >= soft
-                            ):
-                                reason = "cpu_reserve"
+                        try:
+                            self._sample(proc.pid)
+                            elapsed = time.monotonic_ns() - start
+                            reason = (
+                                reason or self._check_observer() or self._stop_reason()
+                            )
+                            if reason is None:
+                                if elapsed > wall_seconds * 1e9:
+                                    reason = "wall"
+                                elif self._caps is not None:
+                                    reason = self._measured_stop(clock.sample(proc.pid))
+                                elif (
+                                    sum(self._cpu_parts()) + (elapsed + 999) // 1000
+                                    >= legacy_soft
+                                ):
+                                    reason = "cpu_reserve"
+                        except (OSError, MeterUnavailable) as exc:
+                            if self._caps is None:
+                                raise
+                            if isinstance(exc, OSError):
+                                # Exit may race libproc. Only wait4 resolves
+                                # a disappeared worker, never a bad counter.
+                                waited, status, usage = os.wait4(proc.pid, os.WNOHANG)
+                                if waited:
+                                    reaped_ns = time.monotonic_ns() - start
+                                    break
+                            reason = f"worker_observation: {exc}"[:512]
                         if reason is not None:
+                            if self._caps is not None:
+                                self._worker_stop = reason
                             try:
                                 os.killpg(proc.pid, signal.SIGKILL)
                             except ProcessLookupError:
@@ -919,6 +1023,8 @@ class AttemptMeter:
                     raise
                 code = os.waitstatus_to_exitcode(status)
                 proc.returncode = code
+                if self._caps is not None:
+                    self._worker_stop = reason or "worker_reaped"
                 observer_stop = self._check_observer(force=True)
                 reason = reason or observer_stop
                 peak = _rss_peak(usage)
@@ -937,6 +1043,15 @@ class AttemptMeter:
                         "wall_ns": reaped_ns,
                     }
                 )
+                if self._caps is not None:
+                    child = self._children[-1]
+                    child.update(
+                        start_ticks=clock.birth, sampled_cpu_seconds=clock.seconds
+                    )
+                    reason = reason or self._measured_stop()
+                    if code == 0 and child["cpu_microseconds"] <= 0:
+                        reason = reason or "missing_worker_cpu"
+                    child["stop"] = reason
                 if reason is not None:
                     self._status = "censored"
                 elif code < 0:
@@ -989,7 +1104,10 @@ class AttemptMeter:
                 )
             )
             parent, children = self._cpu_parts()
-            if parent + children > request.cpu_cap_microseconds:
+            if (
+                parent + children > request.cpu_cap_microseconds
+                or self._measured_stop() is not None
+            ):
                 self._status = "censored"
             # Each canonical newline takes the place of a JSON array separator.
             # Reject the entire frame on overflow. Preserve its size, digest and

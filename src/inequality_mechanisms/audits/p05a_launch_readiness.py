@@ -15,7 +15,8 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     V3_ID,
     V4_ID,
     V5_ID,
-    _v5_budget_record,
+    V6_ID,
+    _approved_budget,
     monitored_registry,
 )
 from inequality_mechanisms.audits.p05a_qualification import DIAGNOSTIC_SHAPES, digest
@@ -118,8 +119,8 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
             "historical_failure",
             "This failed timing attempt has spent its only generation start.",
         )
-    elif monitored and run_id == V4_ID:
-        add("historical_censor", "The v4 timing attempt is retained for custody.")
+    elif monitored and run_id in (V4_ID, V5_ID):
+        add("historical_censor", f"The {run_id} attempt is retained for custody.")
     try:
         _assert_no_symlink_components(repo, root, label="P05A registered root")
         if root.exists():
@@ -132,7 +133,7 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
                 p05a_bounded_timing,
             )
 
-            if run_id == V5_ID:
+            if run_id == V6_ID:
                 from inequality_mechanisms.experiments.planar_paths.p05a_worker import (
                     HEADER,
                     MAX_CONTROL_BYTES,
@@ -210,7 +211,9 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
     else:
         try:
             verify_p05a_admitted_inputs(
-                repo, run, read_only=run_id in (TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID)
+                repo,
+                run,
+                read_only=run_id in (TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID),
             )
         except (
             OSError,
@@ -232,8 +235,8 @@ def launch_readiness(repo_root: Path, run_id: str) -> dict[str, Any]:
         "processor": environment.get("processor"),
         **({"resource_mode": MODE, "static_v3_qualified": False} if monitored else {}),
         **(
-            {"live_monitor": live_monitor, "approved_budget": _v5_budget_record()}
-            if monitored and run_id == V5_ID
+            {"live_monitor": live_monitor, "approved_budget": _approved_budget(run_id)}
+            if monitored and run_id == V6_ID
             else {}
         ),
         "shape": shape,

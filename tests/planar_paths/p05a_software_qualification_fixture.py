@@ -17,6 +17,7 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     V3_ID,
     V4_ID,
     V5_ID,
+    V6_ID,
 )
 from inequality_mechanisms.audits.planar_p05a import (
     P05A_CONFIG_SCHEMA,
@@ -74,7 +75,7 @@ def reserved_test_repo(source: Path, scratch: Path, run_id: str) -> Path:
     manifest = repo / P05A_MISSION_REL
     manifest.parent.mkdir(parents=True)
     payload = json.loads(_git(source, "show", f"{_RESERVED}:{P05A_MISSION_REL}"))
-    order = (TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID)
+    order = (TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID, V6_ID)
     for successor in order[1 : order.index(run_id) + 1]:
         payload["stages"][0]["result_roots"].append(
             (P05A_RESULT_PARENT / successor).as_posix()
