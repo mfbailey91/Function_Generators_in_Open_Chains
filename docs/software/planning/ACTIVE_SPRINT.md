@@ -44,6 +44,11 @@ published both generation shards and stopped at the replay observer-gap
 limit with zero verified rows. Spatial, calibration, deterministic and
 review IDs retain their dependency and resource gates.
 
+On 2026-12-21 UTC the owner-authorized V6 timing diagnostic
+started after separate source and admission qualification. Its single
+65/32/512 attempt has zero retries. All other scientific runs remain
+reserved.
+
 ## Separate V4.8 mission
 
 **Current focus:** Owner-authorized continuous V4.4–V4.8 completion attempt on `codex/v4.8-completion-drive`, beginning with V4.4 review corrections and tracking. The owner authorized this expanded sequence on 2026-12-08: implementation and evidence through V4.8, then review. The [Codex completion package](codex/V4_8_COMPLETION/README.md) defines the execution and handoff. Historical evidence remains frozen.

@@ -1,0 +1,14 @@
+........................................................................ [ 34%]
+........................................................................ [ 69%]
+.....................................................F........           [100%]
+=================================== FAILURES ===================================
+_____ test_retry_locks_censored_generation_and_reconciles_incremental_cost _____
+tests/v4/test_v4_7_phase_c_resume_launch.py:114: in test_retry_locks_censored_generation_and_reconciles_incremental_cost
+    launch = read_population_json(parent / "launch.json")
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/inequality_mechanisms/experiments/v4/population_campaign_runtime.py:93: in read_population_json
+    raise PopulationCampaignError(f"missing or aliased campaign member {path.name}")
+E   inequality_mechanisms.experiments.v4.population_campaign_runtime.PopulationCampaignError: missing or aliased campaign member launch.json
+=========================== short test summary info ============================
+FAILED tests/v4/test_v4_7_phase_c_resume_launch.py::test_retry_locks_censored_generation_and_reconciles_incremental_cost
+1 failed, 205 passed in 318.29s (0:05:18)

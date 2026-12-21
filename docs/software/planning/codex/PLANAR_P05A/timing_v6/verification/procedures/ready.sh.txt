@@ -1,0 +1,15 @@
+#!/bin/bash
+set -eu
+out=/private/tmp/p05a-v6.2b5WpfLw/final
+py=/tmp/p05a-timing-qualified-venv/bin/python
+source "$out/env.sh"
+cd "$out/../work"
+test "$(git rev-parse HEAD)" = "$(cat "$out/A")"
+test -z "$(git status --porcelain)"
+test ! -e "/private/tmp/planar-$(id -u)-p05a_probe_timing_v6"
+test ! -e results/planar_paths/planar_2r_p05a_v1/p05a_probe_timing_v6
+"$py" -IB scripts/run_planar_p05a_bounded_timing.py --run-id p05a_probe_timing_v6 --status >"$out/fresh-status-A.json" 2>"$out/fresh-status-A.stderr"
+"$py" -IB "$out/readiness.py" >"$out/preflight-A.json" 2>"$out/preflight-A.stderr"
+echo 0 >"$out/admission-readiness-A.exit"
+"$py" -IB -c 'import runpy,sys; from pathlib import Path; repo=Path.cwd();sys.path[:0]=[str(repo/"src"),str(repo/"scripts")]; runpy.run_path("scripts/check_planar_p05a_candidate.py",run_name="__main__")' >"$out/candidate-A.json" 2>"$out/candidate-A.stderr"
+echo 0 >"$out/candidate-A.exit"

@@ -1,5 +1,10 @@
 # P05A planar 2R timing diagnostic
 
+On 2026-12-21 UTC the owner-authorized V6 timing diagnostic
+started after separate source and admission qualification. Its single
+65/32/512 attempt has zero retries. All other scientific runs remain
+reserved.
+
 The [third timing attempt](timing_v3/REVIEW.md) stopped in generation
 with **0/30 verified rows**. Those three starts remain spent. After the
 driver monitor repair, the owner authorized one new full-size timing

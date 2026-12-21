@@ -693,3 +693,15 @@ RSS controls failed on the first candidate when the new wait4 path was
 applied to them. Those controls and the focused exit tests now pass.
 The original disposable evidence is retained. The full-size start is
 unspent. Qualification restarts on the corrected source.
+
+### V6 qualification and launch
+
+The source `5a352b743e416395c49eaa26281c898f6519ed63` and admission
+`2c1bb4ff26ac592c56771810f07757dc034bff7e` passed the
+[qualification checks](timing_v6/verification/software/NOTES.md).
+All 36 predecessor locks matched. The independently monitored
+software rehearsal verified 30 disposable rows. The V6 coordinator
+for `p05a_probe_timing_v6` started at 2026-12-21T23:27:42.976700+00:00 with
+PID 938. Its [claim](timing_v6/verification/launch.json)
+consumes the sole authorized start. Zero numerical retries are funded.
+All other scientific work stays reserved.

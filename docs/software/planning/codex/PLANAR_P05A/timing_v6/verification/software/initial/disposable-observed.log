@@ -1,0 +1,16 @@
+Traceback (most recent call last):
+  File "/private/tmp/p05a-v6.2b5WpfLw/check-coordinator.py", line 13, in <module>
+    response=_supervise(repo,folder,run,rev,time.monotonic())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/p05a-v6.2b5WpfLw/work/src/inequality_mechanisms/experiments/planar_paths/p05a_bounded_timing.py", line 1190, in _supervise
+    _phase(authority, job, row, baseline, phase_start)
+  File "/private/tmp/p05a-v6.2b5WpfLw/work/src/inequality_mechanisms/experiments/planar_paths/p05a_bounded_timing.py", line 885, in _phase
+    _observe(driver, folder, job, row, baseline, phase_start, dispatch)
+  File "/private/tmp/p05a-v6.2b5WpfLw/work/src/inequality_mechanisms/experiments/planar_paths/p05a_bounded_timing.py", line 774, in _observe
+    _check(driver.returncode == 0, f"Phase exited {driver.returncode}")
+  File "/private/tmp/p05a-v6.2b5WpfLw/work/src/inequality_mechanisms/experiments/planar_paths/p05a_bounded_timing.py", line 91, in _check
+    raise RunAdmissionError(reason)
+inequality_mechanisms.audits.planar_paths.RunAdmissionError: Phase exited 1
+real 340.71
+user 122.38
+sys 38.49
