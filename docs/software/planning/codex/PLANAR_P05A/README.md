@@ -5,9 +5,11 @@ with **0/30 verified rows**. Those three starts remain spent. After the
 driver monitor repair, the owner authorized one new full-size timing
 attempt at the same caps. The [v4 timing run](timing_v4/REVIEW.md)
 reached the third arm and stopped at the generation worker CPU cap with
-**0/30 verified rows**. The owner approved a separate v5 timing attempt
-with 64 aggregate CPU-hours, 80 elapsed hours and zero numerical retries.
-Follow its [progress](progress.json) and [run log](RUN_LOG.md).
+**0/30 verified rows**. The [separate v5 attempt](timing_v5/REVIEW.md)
+completed generation and published both generation shards. Independent
+replay stopped at the observer-gap limit, and the offline check recorded
+**0/30 verified rows**. See the [progress](progress.json) and
+[run log](RUN_LOG.md).
 
 
 Implementation follows the owner’s P05A request on the existing draft

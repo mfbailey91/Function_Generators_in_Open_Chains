@@ -630,3 +630,23 @@ Independent replay has its separate initial reservation and is running.
 Verified scientific credit remains zero until replay, sealed readback
 and offline verification agree.
 [Generation checkpoint](timing_v5/verification/generation-checkpoint.json)
+
+### V5 terminal settlement
+
+The one bounded 65/32/512 attempt settled as `censored` with
+0 of 30 verified rows. The coordinator used
+100,713.959768 aggregate CPU seconds and
+100,054.821990 elapsed seconds. The offline required
+check returned 1. No new numerical
+starts were authorized. The independent outcome, phase charges, archive
+hashes and last worker progress are recorded in the
+[terminal review](timing_v5/REVIEW.md).
+
+The coordinator measured a 2.535593-second observer gap during the
+identity arm's full paired no-waits replay proof. The last worker report was certified tick
+391. The v5 driver
+independently saw a 2.035755-second heartbeat age and reaped the worker.
+Generation retained two shards. Replay settled without any publication.
+The bounded offline supervisor and required verifier agree that the
+archive remains incomplete and no sealed readback reserved.
+[Driver stop receipt](timing_v5/verification/replay-observer-stop.json)

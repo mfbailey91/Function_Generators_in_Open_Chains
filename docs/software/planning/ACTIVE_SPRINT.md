@@ -39,8 +39,10 @@ reached the generation worker CPU cap before publication and verified
 zero rows. The owner then approved one fresh v5 timing attempt on
 draft PR #35 under the separately allocated 64 aggregate CPU-hour and
 80 elapsed-hour caps, with zero retries. The v5 archive and claim are
-separate from the four settled predecessors. Spatial, calibration,
-deterministic and review IDs retain their dependency and resource gates.
+separate from the four settled predecessors. The [v5 attempt](codex/PLANAR_P05A/timing_v5/REVIEW.md)
+published both generation shards and stopped at the replay observer-gap
+limit with zero verified rows. Spatial, calibration, deterministic and
+review IDs retain their dependency and resource gates.
 
 ## Separate V4.8 mission
 
