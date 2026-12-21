@@ -74,7 +74,10 @@ from inequality_mechanisms.experiments.planar_paths.p05a_supervisor import (
     SupervisorHistory,
     SupervisorKey,
 )
-from inequality_mechanisms.experiments.planar_paths.p05a_tree import process_cpu
+from inequality_mechanisms.experiments.planar_paths.p05a_tree import (
+    ProcessExiting,
+    process_cpu,
+)
 from inequality_mechanisms.experiments.v4.population_phase_b_limits import (
     _archive_usage,
     _cpu,
@@ -989,6 +992,14 @@ class AttemptMeter:
                                     >= legacy_soft
                                 ):
                                     reason = "cpu_reserve"
+                        except ProcessExiting:
+                            # Darwin can set the kernel exit timestamp before
+                            # wait4(WNOHANG) is ready. The task has exited. Reap
+                            # this exact child without polling or signaling it.
+                            waited, status, usage = os.wait4(proc.pid, 0)
+                            _check(waited == proc.pid)
+                            reaped_ns = time.monotonic_ns() - start
+                            break
                         except (OSError, MeterUnavailable) as exc:
                             if self._caps is None:
                                 raise
@@ -1013,7 +1024,14 @@ class AttemptMeter:
                                 # this was an exit race and preserves its usage.
                                 waited, status, usage = os.wait4(proc.pid, os.WNOHANG)
                                 if not waited:
-                                    raise
+                                    if self._caps is None:
+                                        raise
+                                    try:
+                                        os.kill(proc.pid, signal.SIGKILL)
+                                    except ProcessLookupError:
+                                        pass
+                                    waited, status, usage = os.wait4(proc.pid, 0)
+                                    _check(waited == proc.pid)
                                 reaped_ns = time.monotonic_ns() - start
                                 break
                         time.sleep(0.01)

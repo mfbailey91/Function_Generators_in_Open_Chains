@@ -152,12 +152,16 @@ def still_observed(pid: int) -> bool:
     return _observer(os.getpid()).still_observed(pid)
 
 
+class ProcessExiting(ProcessLookupError):
+    """Libproc has recorded an exit timestamp, potentially before waitability."""
+
+
 def process_cpu(pid: int) -> tuple[int, float]:
     """Return Mach birth ticks and direct CPU, excluding reaped children."""
     tree = _observer(os.getpid())
     row = tree._read(pid)
     if row.exit:
-        raise ProcessLookupError(errno.ESRCH, "Exited P05A process", str(pid))
+        raise ProcessExiting(errno.ESRCH, "Exited P05A process", str(pid))
     return int(row.start), float((row.user + row.system) * tree._seconds_per_tick)
 
 

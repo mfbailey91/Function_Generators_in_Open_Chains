@@ -675,3 +675,21 @@ The original v1–v5 authorities and archives authenticated. The v5
 predecessor record includes both debits and both generation hashes.
 The reserved source has no v6 admission, claim or result. The next
 gate is clean-source software qualification and disposable readback.
+
+### Disposable exit accounting correction
+
+The first software rehearsal on `8c82aec0` completed generation. During
+replay teardown a process-group signal raised `PermissionError` after
+publication. The child charge was unavailable. In 60 disposable native
+exits, libproc had an exit timestamp before nonblocking wait returned
+usage in 30 cases. This reproduces an exit race consistent with the
+failure. The earlier record cannot establish its exact cause.
+
+The corrected meter waits for the direct child’s actual usage when the
+kernel has recorded exit. A denied group signal for a still-live v6
+worker falls back to the same direct PID and preserves wait4 accounting.
+The historical reader adapter retains poll semantics. Its three external
+RSS controls failed on the first candidate when the new wait4 path was
+applied to them. Those controls and the focused exit tests now pass.
+The original disposable evidence is retained. The full-size start is
+unspent. Qualification restarts on the corrected source.

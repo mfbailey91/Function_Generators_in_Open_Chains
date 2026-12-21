@@ -739,6 +739,9 @@ def _watch_readback(
         def reap(flags: int) -> bool:
             # Popen.poll(), wait() and kill() can all consume the wait status
             # without exposing the direct reader's exit CPU.
+            if measured is None:
+                # Historical adapters retain the prior poll/wait contract.
+                return child.poll() is not None if flags else child.wait() is not None
             waited, status, usage = os.wait4(child.pid, flags)
             if not waited:
                 return False

@@ -76,7 +76,9 @@ def test_worker_identity_and_cumulative_cpu_must_be_valid(
         clock.sample(22)
 
 
-@pytest.mark.parametrize("scenario", ["live", "missing", "first_reap", "over_cap"])
+@pytest.mark.parametrize(
+    "scenario", ["live", "missing", "first_reap", "over_cap", "kernel_exit_before_wait"]
+)
 def test_disposable_writer_reaps_exactly_one_child(
     isolated: tuple[Path, Path, ProductionIdentity],
     monkeypatch: pytest.MonkeyPatch,
@@ -94,6 +96,16 @@ def test_disposable_writer_reaps_exactly_one_child(
             caps = replace(_SMALL, worker_cpu_seconds=1)
             code = "import time\nwhile time.process_time() < 1.02: pass"
             expected = "censored"
+    elif scenario == "kernel_exit_before_wait":
+
+        def exiting(pid: int) -> tuple[int, float]:
+            raise meter.ProcessExiting(pid)
+
+        def unexpected_signal(pid: int, sig: int) -> None:
+            pytest.fail("Process with an exit timestamp was signaled")
+
+        monkeypatch.setattr(meter, "process_cpu", exiting)
+        monkeypatch.setattr(os, "killpg", unexpected_signal)
     elif scenario == "missing":
 
         def missing(pid: int) -> tuple[int, float]:
