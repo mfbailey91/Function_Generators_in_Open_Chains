@@ -705,3 +705,15 @@ for `p05a_probe_timing_v6` started at 2026-12-21T23:27:42.976700+00:00 with
 PID 938. Its [claim](timing_v6/verification/launch.json)
 consumes the sole authorized start. Zero numerical retries are funded.
 All other scientific work stays reserved.
+
+### V6 generation settlement
+
+At 2026-12-22T13:21:54.818535+00:00 the read-only watcher authenticated the
+[generation receipt](timing_v6/verification/generation-checkpoint.json), direct worker usage,
+and both shard hashes during independent replay.
+Generation used 50,429.181855 aggregate CPU seconds and
+50,003.265046 elapsed seconds. The enclosing charge includes
+the inner 50,269,094,983 microseconds. The independent
+sampler recorded 0 flagged intervals totaling
+0.000000 seconds. No rows receive credit until the
+reader and the required offline verification both pass.
