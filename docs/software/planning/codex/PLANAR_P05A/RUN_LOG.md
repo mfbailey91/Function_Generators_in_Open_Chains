@@ -754,3 +754,26 @@ of 124,809,852 µs remain pinned. The committed v2 journal and ledger
 still match those pins. No authority was reconstructed. The v3, v4 and
 v5 settlements each authenticated separately. Owner-only local backups
 of those closed records were compared with the originals outside Git.
+
+### V6 verified settlement · 2026-12-23 UTC
+
+The single reader completed numerical checks of generation and
+independent replay at the original admission `2c1bb4ff`. The
+[required offline check](timing_v6/verification/terminal-cli-required-check.json)
+exited 0 by 18:42:08 UTC. The [review](timing_v6/REVIEW.md) counts
+**30/30 distinct objective rows** across three arms and two domains.
+Four shards, 12 fresh proof keys per writer and the matching digest
+`02fbcf7e03d0e770a4e5869f992db4c405c86d82d8b4d99c68be6981b1a6eb4c`
+reconcile with the final seal and all three authenticated charges.
+The separate four-bar direct linear controls remain unresolved.
+
+Readback used 55,998.568351 aggregate CPU seconds and 55,802.901843
+elapsed seconds. Its inner charge was 55,860,885,164 µs. Through
+offline verification the [recorded totals](timing_v6/verification/offline-accounting.json)
+were 156,884.694158 aggregate CPU seconds and 155,665.333067 elapsed
+seconds. The monitor reported zero flagged intervals in 745,049 samples.
+Peak sampled RSS was 1,188,003,840 bytes. Transient peaks may be missed.
+The v6 original archive and authority remain in place, with an owner-only
+local backup of the closed records. The review tree holds the seven
+byte-matched public archive files. No retry, other scientific run,
+merge or release was performed. Human review remains pending.

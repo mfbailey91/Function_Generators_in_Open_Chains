@@ -20,7 +20,7 @@
       256,
       512
     ],
-    "adoption_scope": "p05a_probe_timing_v1",
+    "adoption_scope": "p05a_probe_timing_v6",
     "selected_ticks": 512
   },
   "corrective_01": {
@@ -56,17 +56,17 @@
     "required": 102,
     "verified": 0
   },
-  "diagnostic_generation": "admitted_timing_only",
-  "diagnostic_replay": "not_run",
+  "diagnostic_generation": "timing_v6_completed",
+  "diagnostic_replay": "timing_v6_completed",
   "draft_pull_request": "https://github.com/mfbailey91/Function_Generators_in_Open_Chains/pull/35",
-  "final_software_source_revision": "35226c29487a214481c217ec66b5e2b64f739706",
-  "handoff_status": "timing_v6_in_progress",
+  "final_software_source_revision": "5a352b743e416395c49eaa26281c898f6519ed63",
+  "handoff_status": "timing_v6_verified_owner_review_pending",
   "historical_v1_custody": "verified",
   "launch_authorization": "explicit_registered_admissions",
-  "numerical_gate": "not_run",
+  "numerical_gate": "timing_v6_verified_other_runs_reserved",
   "owner_review": "pending",
   "predecessor_revision": "2779579936c7fda384468a4cbb0ee282b91a5ead",
-  "production_supervisor_meter": "verified_in_disposable_lifecycles",
+  "production_supervisor_meter": "verified_for_timing_v6",
   "protocol_sha256": "1fd14ffeec5bab5db2080033aeb1c4525280b1bbaaa4a6970b385c00464b9405",
   "required_before_probes": [
     "maintain_live_monitored_timing_deployment",
@@ -74,9 +74,9 @@
   ],
   "schema_version": "planar.paths.progress.p05a.v1",
   "scientific_status": "incomplete_execution",
-  "software_candidate_revision": "35226c29487a214481c217ec66b5e2b64f739706",
-  "software_gate": "focused_and_review_passed_full_regression_in_progress",
-  "software_gate_receipt": "timing_diagnostic/verification/gates.json",
+  "software_candidate_revision": "5a352b743e416395c49eaa26281c898f6519ed63",
+  "software_gate": "timing_v6_qualified_regression_reconciled",
+  "software_gate_receipt": "timing_v6/verification/launch-checks.json",
   "study_id": "planar_2r_p05a_v1",
   "tickets": {
     "A0": "pass_predecessor_custody_and_reserved_registry",
@@ -89,7 +89,7 @@
     "A7": "passed_software_and_custody_diagnostics_held"
   },
   "v4_7_c4_authorized": false,
-  "verified_diagnostic_rows": 0,
+  "verified_diagnostic_rows": 30,
   "whole_process_rss_bound": "unqualified",
   "corrective_02": {
     "status": "software_checks_passed_science_reserved",
@@ -632,12 +632,12 @@
   "timing_v6": {
     "run_id": "p05a_probe_timing_v6",
     "owner_instruction_date": "2026-12-21",
-    "status": "running",
+    "status": "verified",
     "reviewed_revision": "5e14c4beec19e577def6ffd09ed55ccc5fee862e",
     "approved_cpu_seconds": 230400,
     "approved_elapsed_seconds": 288000,
     "allowed_numerical_retries": 0,
-    "verified_unique_rows": 0,
+    "verified_unique_rows": 30,
     "other_runs": "reserved",
     "source_revision": "5a352b743e416395c49eaa26281c898f6519ed63",
     "admission_revision": "2c1bb4ff26ac592c56771810f07757dc034bff7e",
@@ -692,6 +692,43 @@
     "post_launch_missing_host_records": [
       1,
       2
-    ]
-  }
+    ],
+    "owner_review": "pending",
+    "terminal_status": "completed",
+    "verified_primary_rows": 18,
+    "verified_timed_rows": 12,
+    "scientific_tasks": 1,
+    "verified_utc": "2026-12-23T18:42:08.309730+00:00",
+    "generation": "completed",
+    "independent_replay": "completed",
+    "replay_agreement": true,
+    "sealed_readback": "completed",
+    "reader_reservations": 1,
+    "published_shards": 4,
+    "fresh_proofs_by_phase": {
+      "generation": 12,
+      "independent_replay": 12
+    },
+    "science_sha256": "02fbcf7e03d0e770a4e5869f992db4c405c86d82d8b4d99c68be6981b1a6eb4c",
+    "manifest_sha256": "e8d2551ce79842bb34ca93cceb6b985c2e3e482d3786a97b88f4814b42fcff49",
+    "offline_required_check_exit": 0,
+    "outer_cpu_seconds": 156805.926022,
+    "outer_wall_seconds": 155582.7460426459,
+    "aggregate_cpu_seconds": 156884.694158,
+    "aggregate_wall_seconds": 155665.3330669403,
+    "sampled_peak_tree_rss_bytes": 1188003840,
+    "tree_samples": 745049,
+    "max_sample_gap_seconds": 0.48415825003758073,
+    "flagged_intervals": 0,
+    "degraded_sampling": false,
+    "memory_assurance": "observed_only",
+    "review": "timing_v6/REVIEW.md",
+    "terminal_receipt": "timing_v6/verification/terminal-status.json",
+    "archive_inventory": "timing_v6/verification/terminal-archive-inventory.json",
+    "offline_cost": "timing_v6/verification/offline-accounting.json",
+    "offline_evidence": "timing_v6/verification/terminal-cli-required-check.json",
+    "summary": "timing_v6/verification/summary.json",
+    "sealed_reader_cpu_microseconds": 55860885164
+  },
+  "timing_host_custody": "all_five_predecessors_checked_at_launch_v1_v2_local_records_unavailable_after_launch"
 }

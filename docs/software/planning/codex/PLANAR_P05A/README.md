@@ -1,9 +1,12 @@
 # P05A planar 2R timing diagnostic
 
-On 2026-12-21 UTC the owner-authorized V6 timing diagnostic
-started after separate source and admission qualification. Its single
-65/32/512 attempt has zero retries. All other scientific runs remain
-reserved.
+On 2026-12-23 the [v6 timing diagnostic](timing_v6/REVIEW.md) verified
+**30/30 distinct rows on one task** at 65/32/512. Generation and
+independent replay agree. One sealed reader checked both phases and
+the required offline check exited 0. The run used 43.58 aggregate
+CPU-hours and 43.24 elapsed hours with zero retries. The review records
+the later loss of v1 and v2 temporary host files. Spatial, calibration,
+deterministic and later studies remain reserved. Owner review is pending.
 
 The [third timing attempt](timing_v3/REVIEW.md) stopped in generation
 with **0/30 verified rows**. Those three starts remain spent. After the

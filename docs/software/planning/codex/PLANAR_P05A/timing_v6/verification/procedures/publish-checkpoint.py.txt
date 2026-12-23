@@ -1,0 +1,54 @@
+"""Persist the two public transition receipts using the separate review checkout."""
+import hashlib,json,sys
+from pathlib import Path
+f=Path(__file__).resolve().parent
+d=Path("docs/software/planning/codex/PLANAR_P05A")
+v=d/"timing_v6/verification"
+role=sys.argv[1]
+assert role in ("generation","independent_replay") and Path.cwd()==f.parent/"review"
+base=f"{role}-checkpoint"
+assert int((f/(base+".exit")).read_text())==0
+record=json.loads((f/(base+".json")).read_bytes())
+phase=record["phase"]
+receipt=record["phase_receipt"]
+assert phase["role"]==role and phase["returncode"]==0 and receipt["meter"]["status"]=="completed"
+assert phase["charged_microseconds"]==receipt["meter"]["cpu_microseconds"]
+assert receipt["attempt"]["kind"]=="initial" and record["verified_unique_rows"]==0
+state=json.loads((d/"progress.json").read_bytes())
+entry=state["timing_v6"]
+assert entry["run_id"]==record["run_id"] and entry["pid"]==record["coordinator_pid"]
+assert entry["status"]=="running" and entry["admission_revision"]==record["admission"]
+assert role not in entry.get("writer_checkpoints",{})
+summary={"status":"completed","receipt":f"timing_v6/verification/{base}.json","science_sha256":receipt["science_sha256"],
+    "charge_microseconds":phase["charged_microseconds"],**{k:phase[k] for k in ("cpu_seconds","worker_seconds","supervision_seconds","wall_seconds","samples","max_gap_seconds","flagged_count","flagged_seconds","peak_tree_rss_bytes")}}
+entry.setdefault("writer_checkpoints",{})[role]=summary
+if role=="independent_replay":
+    assert entry["writer_checkpoints"]["generation"]["science_sha256"]==receipt["science_sha256"]
+    assert receipt["sealed"] is True
+    assert receipt["identity"]==json.loads((v/"generation-checkpoint.json").read_bytes())["phase_receipt"]["identity"]
+for item in record["shards"].values():
+    q=f.parent/"work/results/planar_paths/planar_2r_p05a_v1"/entry['run_id']/item['path']
+    assert q.resolve(strict=True)==q and q.stat().st_size==item['bytes'] and hashlib.sha256(q.read_bytes()).hexdigest()==item['sha256']
+with (v/(base+".json")).open("xb") as stream:
+    stream.write((f/(base+".json")).read_bytes())
+(d/"progress.json").write_text(json.dumps(state,indent=2,ensure_ascii=False)+"\n")
+title="Generation" if role=="generation" else "Independent replay"
+nextstep="independent replay" if role=="generation" else "sealed numerical readback"
+agreement=" Both writers have the same science digest." if role=="independent_replay" else ""
+note=f"""
+### V6 {title.lower()} settlement
+
+At {record['observed_utc']} the read-only watcher authenticated the
+[{title.lower()} receipt]({summary['receipt']}), direct worker usage,
+and both shard hashes during {nextstep}.{agreement}
+{title} used {phase['cpu_seconds']:,.6f} aggregate CPU seconds and
+{phase['wall_seconds']:,.6f} elapsed seconds. The enclosing charge includes
+the inner {phase['charged_microseconds']:,} microseconds. The independent
+sampler recorded {phase['flagged_count']} flagged intervals totaling
+{phase['flagged_seconds']:.6f} seconds. No rows receive credit until the
+reader and the required offline verification both pass.
+"""
+for p in (d/"RUN_LOG.md",f.parent/"HANDOFF.md"):
+    with p.open("a") as log: log.write(note)
+(v/"SHA256SUMS").write_text("".join(f"{hashlib.sha256(i.read_bytes()).hexdigest()}  {i.relative_to(v)}\n" for i in sorted(v.rglob("*")) if i.is_file() and i.name!="SHA256SUMS"))
+print(note)
