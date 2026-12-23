@@ -729,3 +729,28 @@ the inner 50,215,260,101 microseconds. The independent
 sampler recorded 0 flagged intervals totaling
 0.000000 seconds. No rows receive credit until the
 reader and the required offline verification both pass.
+
+### V6 host observations during sealed readback
+
+At 2026-12-23 10:30 UTC a new isolated status query failed to import
+`threadpoolctl`. The temporary virtual environment lacked its configuration
+and part of two distributions. The detached reader, coordinator and
+watcher continued with the same process identities. Recovery used the
+original base interpreter and cached wheels. All 1,035 restored package
+files matched the surviving installation records. The SciPy installer’s
+old local URL metadata remains missing. A fresh status query succeeded
+and the [execution identity check](timing_v6/verification/runtime-recovery/attest.json)
+matched the registered workload, deployment and numerical libraries.
+No scientific process was restarted. See the
+[recovery record](timing_v6/verification/runtime-recovery/recovery.json).
+
+The v1 and v2 temporary authority and result directories were also
+empty when inspected. Time Machine excludes these locations. The cause
+is unconfirmed. All five predecessors authenticated at v6 launch.
+The original v1 and v2 local authentication can no longer be repeated.
+The [v1 charge](admissions/p05a_probe_timing_v2_predecessor.json)
+of 505,667,569 µs and [v2 charge](admissions/p05a_probe_timing_v3_predecessor.json)
+of 124,809,852 µs remain pinned. The committed v2 journal and ledger
+still match those pins. No authority was reconstructed. The v3, v4 and
+v5 settlements each authenticated separately. Owner-only local backups
+of those closed records were compared with the originals outside Git.

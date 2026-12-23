@@ -42,15 +42,12 @@ detection and teardown without certifying the 2 GiB reference ceiling.
 The original static memory qualification path still governs other probes.
 A timing result does not close the study or open either full matrix.
 
-Under the registered isolated Python environment, read the successor with
-`python -I -B scripts/run_planar_p05a_bounded_timing.py --status --run-id p05a_probe_timing_v2`.
-The same status command with `p05a_probe_timing_v1` reads the original stop.
-Never launch a second job to inspect progress. The coordinator keeps custody
-and the private key in an owner-only host directory outside the repository.
-Use the same interpreter and the original authority for the nonnumerical
-`check_planar_p05a_timing_evidence.py --run-id p05a_probe_timing_v2 --require-verified`
-check with the successor's authority and key. The
-status file and partial rows alone confer zero scientific credit.
+The v1 and v2 temporary host records were found missing during v6
+readback. Their pinned charges and the [v2 packet](timing_successor/REVIEW.md)
+remain in Git. See the [host recheck](timing_v6/verification/runtime-recovery/attest.json).
+Never launch a job to inspect progress. Authority material stays in
+owner-only host storage outside the repository. A status file or partial
+archive alone confers zero scientific credit.
 
 [Progress](progress.json) · [Run log](RUN_LOG.md) · [Resource plan](resource_plan.json)
 
