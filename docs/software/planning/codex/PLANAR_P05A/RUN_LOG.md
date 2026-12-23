@@ -717,3 +717,15 @@ the inner 50,269,094,983 microseconds. The independent
 sampler recorded 0 flagged intervals totaling
 0.000000 seconds. No rows receive credit until the
 reader and the required offline verification both pass.
+
+### V6 independent replay settlement
+
+At 2026-12-23T03:11:06.675659+00:00 the read-only watcher authenticated the
+[independent replay receipt](timing_v6/verification/independent_replay-checkpoint.json), direct worker usage,
+and both shard hashes during sealed numerical readback. Both writers have the same science digest.
+Independent replay used 50,378.175708 aggregate CPU seconds and
+49,776.579117 elapsed seconds. The enclosing charge includes
+the inner 50,215,260,101 microseconds. The independent
+sampler recorded 0 flagged intervals totaling
+0.000000 seconds. No rows receive credit until the
+reader and the required offline verification both pass.
