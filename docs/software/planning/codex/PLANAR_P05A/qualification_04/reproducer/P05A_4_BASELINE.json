@@ -1,0 +1,35 @@
+{
+  "source_revision": "cbe52ac457f2eacaf17de95f95beb867e2326a6e",
+  "expected_pytest_exit": 1,
+  "test_sha256": {
+    "test_p05a3_auxiliary.py": "c94197648faa69c5636b180f29f1b894c2c11ebaf8306b11b7712f426846e3ef",
+    "test_p05a3_proof_limits.py": "4b236da9a4132708f2e73e2294eb8eeb2d0a6c9dcf367c29b7cc159c31bf3abb",
+    "test_p05a3_proof_scaling.py": "d6981099d57d0330e457f6178ccc9a3a24c4d9bb000cfe8c214355590a7beafa",
+    "test_p05a3_staged_custody.py": "9fc85e25f8ff0117a944d6d3433d5b55dd7eb4b2e5eee01c32e7bbf29486a701",
+    "test_p05a3_terminal_custody.py": "4baa120d410f7f07ef83b11c8bb8f77b2dd2a5a0223ebc86d85159f1ab28cf99",
+    "test_p05a3_work_fields.py": "9783c50abedbf405320b675550362a666b9b58e92dc4d9b3562f0576d24d5d3b"
+  },
+  "expected_failure_message_or_null_for_pass": {
+    "test_auxiliary_fields_on_native_fixture[control_loss]": null,
+    "test_auxiliary_fields_on_native_fixture[control_time]": null,
+    "test_auxiliary_fields_on_native_fixture[direct]": "AssertionError: ('direct', ['generation', 'independent_replay'])",
+    "test_auxiliary_fields_on_native_fixture[matched]": "AssertionError: ('matched', ['generation', 'independent_replay'])",
+    "test_auxiliary_fields_on_native_fixture[work]": "AssertionError: ('work', ['generation', 'independent_replay'])",
+    "test_auxiliary_fields_on_native_fixture[relaxations]": "AssertionError: ('relaxations', ['generation', 'independent_replay'])",
+    "test_frozen_small_proof_limit[9-256-None]": null,
+    "test_frozen_small_proof_limit[9-512-relaxation_limit]": null,
+    "test_frozen_small_proof_limit[17-256-relaxation_limit]": null,
+    "test_small_native_verifier_cache_cost[neutral_000]": null,
+    "test_larger_cache_cannot_remove_independent_relaxation_limit[neutral_000]": null,
+    "test_small_native_verifier_cache_cost[application_000]": null,
+    "test_larger_cache_cannot_remove_independent_relaxation_limit[application_000]": null,
+    "test_staged_bytes_must_equal_publication_argument[False]": null,
+    "test_staged_bytes_must_equal_publication_argument[True]": "assert b'{\"score\":2}' == b'{\"score\":1}'",
+    "test_interrupted_terminal_link_keeps_original_shard_inode[none]": null,
+    "test_interrupted_terminal_link_keeps_original_shard_inode[different_bytes]": null,
+    "test_interrupted_terminal_link_keeps_original_shard_inode[same_bytes]": "Failed: DID NOT RAISE ProductionResumeError",
+    "test_native_work_fields_are_consistent[control-None]": null,
+    "test_native_work_fields_are_consistent[attempted_relaxations--1]": "Failed: DID NOT RAISE ValueError",
+    "test_native_work_fields_are_consistent[declared_one_pass_work-value2]": "Failed: DID NOT RAISE ValueError"
+  }
+}

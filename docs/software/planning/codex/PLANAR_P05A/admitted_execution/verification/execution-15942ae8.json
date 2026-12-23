@@ -1,0 +1,200 @@
+{
+  "cases": {
+    "forced_stop_and_retry": {
+      "capture": {
+        "stderr": {
+          "bytes": 0,
+          "fixture_receipts": [],
+          "receipt_errors": [],
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tail": ""
+        },
+        "stdout": {
+          "bytes": 1252,
+          "fixture_receipts": [],
+          "receipt_errors": [],
+          "sha256": "5717127c826c008b4b81f8d60aa1c21bc315afa77cdc8cf0655f9de49be77973",
+          "tail": "E\n==================================== ERRORS ====================================\n____ ERROR at setup of test_admitted_worker_resumes_interrupted_publication ____\ntests/planar_paths/test_p05a_admitted_worker.py:43: in disposable\n    repo = create_p05a_software_qualification(REPO, tmp_path / \"admitted\")\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntests/planar_paths/p05a_software_qualification_fixture.py:95: in create_p05a_software_qualification\n    _clone_database(source, repo)\ntests/planar_paths/p05a_software_qualification_fixture.py:61: in _clone_database\n    _git(destination, \"read-tree\", commit)\ntests/planar_paths/p05a_software_qualification_fixture.py:44: in _git\n    return subprocess.run(\n/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/subprocess.py:571: in run\n    raise CalledProcessError(retcode, process.args,\nE   subprocess.CalledProcessError: Command '['git', 'read-tree', '15942ae849b38dcdb3e8db82b9a583436ef93659']' died with <Signals.SIGXFSZ: 25>.\n=========================== short test summary info ============================\nERROR tests/planar_paths/test_p05a_admitted_worker.py::test_admitted_worker_resumes_interrupted_publication\n1 error in 0.66s\n"
+        }
+      },
+      "case_started_utc": "2026-12-18T08:56:15.457852+00:00",
+      "case_status": "held",
+      "command": [
+        "/private/tmp/p05a5-admitted-venv/bin/python",
+        "-I",
+        "-B",
+        "-S",
+        "-c",
+        "import os,resource,sys; f=int(sys.argv[1]); c=int(sys.argv[2]); resource.setrlimit(resource.RLIMIT_FSIZE,(f,f)); resource.setrlimit(resource.RLIMIT_CPU,(c,c)); os.execv(sys.executable,[sys.executable,'-B',*sys.argv[3:]])",
+        "8388608",
+        "120",
+        "-m",
+        "pytest",
+        "-q",
+        "-s",
+        "-p",
+        "no:cacheprovider",
+        "--tb=short",
+        "--basetemp=/private/tmp/p05a-disposable-profile-byccns4t/forced_stop_and_retry/isolated",
+        "tests/planar_paths/test_p05a_admitted_worker.py::test_admitted_worker_resumes_interrupted_publication"
+      ],
+      "distinct_process_identities_observed": 3,
+      "elapsed_ns": 809828125,
+      "kernel_reaped_fixture": {
+        "max_rss_bytes": 113295360,
+        "system_cpu_seconds": 0.11701099999999999,
+        "user_cpu_seconds": 0.67174
+      },
+      "max_process_table_sample_gap_ns": 74297125,
+      "max_sampled_tree_rss_bytes": 138362880,
+      "observations": 12,
+      "observed_pids": [
+        30499,
+        30511,
+        30514
+      ],
+      "observed_processes_remaining_after_reap": 0,
+      "peak_concurrent_processes_observed": 2,
+      "returncode": 1,
+      "stop_reasons": [
+        "missing_fixture_receipt",
+        "disposable_execution_receipt_mismatch"
+      ],
+      "usage_interpretation": "sampled RSS sum; kernel wait4 record for fixture"
+    },
+    "fresh_replay_and_readback": {
+      "capture": {
+        "stderr": {
+          "bytes": 0,
+          "fixture_receipts": [],
+          "receipt_errors": [],
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tail": ""
+        },
+        "stdout": {
+          "bytes": 1243,
+          "fixture_receipts": [],
+          "receipt_errors": [],
+          "sha256": "607c1f7639b701af1e7f1d733fccbf4d9cc7949aa5239e7568a8a918c4a0b5e5",
+          "tail": "E\n==================================== ERRORS ====================================\n________ ERROR at setup of test_admitted_worker_replays_and_reads_seal _________\ntests/planar_paths/test_p05a_admitted_worker.py:43: in disposable\n    repo = create_p05a_software_qualification(REPO, tmp_path / \"admitted\")\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\ntests/planar_paths/p05a_software_qualification_fixture.py:95: in create_p05a_software_qualification\n    _clone_database(source, repo)\ntests/planar_paths/p05a_software_qualification_fixture.py:61: in _clone_database\n    _git(destination, \"read-tree\", commit)\ntests/planar_paths/p05a_software_qualification_fixture.py:44: in _git\n    return subprocess.run(\n/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/subprocess.py:571: in run\n    raise CalledProcessError(retcode, process.args,\nE   subprocess.CalledProcessError: Command '['git', 'read-tree', '15942ae849b38dcdb3e8db82b9a583436ef93659']' died with <Signals.SIGXFSZ: 25>.\n=========================== short test summary info ============================\nERROR tests/planar_paths/test_p05a_admitted_worker.py::test_admitted_worker_replays_and_reads_seal\n1 error in 0.66s\n"
+        }
+      },
+      "case_started_utc": "2026-12-18T08:56:14.506471+00:00",
+      "case_status": "held",
+      "command": [
+        "/private/tmp/p05a5-admitted-venv/bin/python",
+        "-I",
+        "-B",
+        "-S",
+        "-c",
+        "import os,resource,sys; f=int(sys.argv[1]); c=int(sys.argv[2]); resource.setrlimit(resource.RLIMIT_FSIZE,(f,f)); resource.setrlimit(resource.RLIMIT_CPU,(c,c)); os.execv(sys.executable,[sys.executable,'-B',*sys.argv[3:]])",
+        "8388608",
+        "120",
+        "-m",
+        "pytest",
+        "-q",
+        "-s",
+        "-p",
+        "no:cacheprovider",
+        "--tb=short",
+        "--basetemp=/private/tmp/p05a-disposable-profile-byccns4t/fresh_replay_and_readback/isolated",
+        "tests/planar_paths/test_p05a_admitted_worker.py::test_admitted_worker_replays_and_reads_seal"
+      ],
+      "distinct_process_identities_observed": 2,
+      "elapsed_ns": 819307333,
+      "kernel_reaped_fixture": {
+        "max_rss_bytes": 114491392,
+        "system_cpu_seconds": 0.116087,
+        "user_cpu_seconds": 0.6734319999999999
+      },
+      "max_process_table_sample_gap_ns": 73677875,
+      "max_sampled_tree_rss_bytes": 112803840,
+      "observations": 12,
+      "observed_pids": [
+        30477,
+        30490
+      ],
+      "observed_processes_remaining_after_reap": 0,
+      "peak_concurrent_processes_observed": 2,
+      "returncode": 1,
+      "stop_reasons": [
+        "missing_fixture_receipt",
+        "disposable_execution_receipt_mismatch"
+      ],
+      "usage_interpretation": "sampled RSS sum; kernel wait4 record for fixture"
+    }
+  },
+  "configured_observation_limits": {
+    "early_stop_sampled_rss_bytes": 1879048192,
+    "per_case_wall_seconds": {
+      "forced_stop_and_retry": 120,
+      "fresh_replay_and_readback": 120
+    },
+    "poll_seconds": 0.05,
+    "process_tree_target_bytes": 2147483648,
+    "watchdog_reserve_bytes": 268435456
+  },
+  "locally_enforced_limits": {
+    "hard_per_file_bytes": 8388608,
+    "hard_per_process_cpu_seconds": 120,
+    "hard_wrapper_stdout_and_stderr_bytes": 16777216
+  },
+  "machine": "arm64",
+  "platform": "macOS-15.7.9-arm64-arm-64bit",
+  "production_authorized": false,
+  "purpose": "disposable_software_fixture_observations",
+  "python": "3.11.15 | packaged by conda-forge | (main, Jun 11 2026, 03:29:05) [Clang 19.1.7 ]",
+  "schema_version": "planar.paths.p05a.disposable_execution_measurements.v1",
+  "source_revision": "15942ae849b38dcdb3e8db82b9a583436ef93659",
+  "status": "held",
+  "thread_environment": {
+    "BLIS_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "NUMEXPR_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "VECLIB_MAXIMUM_THREADS": "1"
+  },
+  "unqualified_registered_memory": {
+    "all_descendants_and_unsampled_peaks": "not_established",
+    "missing_phase_supplements": {
+      "generation": [
+        "python_and_allocator",
+        "interpreter_and_numeric_libraries",
+        "supervisor_meter_and_live_children",
+        "lattice_rejections_and_graph_heap",
+        "native_temporaries_and_model_excess",
+        "both_phase_inventories",
+        "serialization_and_archive_scratch",
+        "retained_retry_and_cleanup"
+      ],
+      "independent_replay": [
+        "python_and_allocator",
+        "interpreter_and_numeric_libraries",
+        "supervisor_meter_and_live_children",
+        "lattice_rejections_and_graph_heap",
+        "native_temporaries_and_model_excess",
+        "both_phase_inventories",
+        "serialization_and_archive_scratch",
+        "retained_retry_and_cleanup"
+      ]
+    },
+    "missing_poll_and_cleanup_growth_bounds": [
+      "generation",
+      "independent_replay"
+    ],
+    "registered_shapes": {
+      "p05a_probe_spatial_v1": [
+        129,
+        32,
+        256
+      ],
+      "p05a_probe_timing_v1": [
+        65,
+        32,
+        512
+      ]
+    },
+    "sealed_readback_process_tree_bound": "not_established"
+  }
+}

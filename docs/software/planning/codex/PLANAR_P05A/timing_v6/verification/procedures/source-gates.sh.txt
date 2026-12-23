@@ -1,0 +1,25 @@
+#!/bin/bash
+set -eu
+out=/private/tmp/p05a-v6.2b5WpfLw/final
+cd "$out/../review"
+test "$(git rev-parse HEAD)" = "$(cat "$out/S")"
+test -z "$(git status --porcelain)"
+test ! -e "/private/tmp/planar-$(id -u)-p05a_probe_timing_v6"
+test ! -e results/planar_paths/planar_2r_p05a_v1/p05a_probe_timing_v6
+mkdir "$out/full"
+source "$out/env.sh"
+bash "$out/software-only.sh" disposable-observed &
+bash "$out/gate.sh" project &
+bash "$out/software-only.sh" archival-case &
+(
+set +e
+/usr/bin/time -p /tmp/p05a-successor-run/qa-venv/bin/python -B -m pytest -q -s -p no:cacheprovider --tb=short --junitxml="$out/sampling.xml" tests/planar_paths/test_p05a_v6_sampling.py >$out/sampling.log 2>&1
+echo $? >$out/sampling.exit
+) &
+bash "$out/gate.sh" focused &
+bash "$out/gate.sh" full &
+bash "$out/gate.sh" external &
+bash "$out/gate.sh" timing_parity &
+wait
+date -u
+for f in "$out"/*.exit; do printf '%s ' "$f"; cat "$f"; done

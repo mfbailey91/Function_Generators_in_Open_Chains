@@ -1,0 +1,160 @@
+{
+  "schema_version": "planar.paths.p05a.bounded_timing_proposal.v1",
+  "standing": "proposal_only_requires_prospective_adoption_on_execution",
+  "baseline": "5a47d3cae4cf50dd4d6a2148e0a1758c5d4dd585",
+  "branch": "codex/planar-load-paths",
+  "resource_mode": "monitored_timing_once_v1",
+  "static_v3_qualified": false,
+  "run": {
+    "bank_id": "application",
+    "case_id": "span_j1_175_j2_175",
+    "run_id": "p05a_probe_timing_v1",
+    "settings": [
+      65,
+      32,
+      512
+    ],
+    "study_id": "planar_2r_p05a_v1",
+    "task_id": "application_000"
+  },
+  "destination": "results/planar_paths/planar_2r_p05a_v1/p05a_probe_timing_v1",
+  "protocol": {
+    "path": "configs/planar_paths_p05a/planar_2r_p05a_v1.json",
+    "sha256": "1fd14ffeec5bab5db2080033aeb1c4525280b1bbaaa4a6970b385c00464b9405"
+  },
+  "graph_sha256": "30ff646d0c932f4652d18704bcc7a1e9b3f5b473ccc46de60096c7ca724f7d4c",
+  "expected_graph_counts": {
+    "nodes": 22203,
+    "directed_edges": 159456,
+    "historical_b_directed_edges": 16656
+  },
+  "nominal_model_sha256": "4de56f36776ad7b5d1ec5fee778986bfc2f05454e4995d0a04bcf7d5aad221b3",
+  "other_run_ids_must_stay_reserved": [
+    "p05a_calibration_v1",
+    "p05a_deterministic_v1",
+    "p05a_probe_spatial_v1",
+    "p05a_review_v1"
+  ],
+  "clock_record_on_adoption": {
+    "deadline_factor": 1.5,
+    "protocol_sha256": "1fd14ffeec5bab5db2080033aeb1c4525280b1bbaaa4a6970b385c00464b9405",
+    "reference_ticks": 256,
+    "run_id": "p05a_probe_timing_v1",
+    "schema_version": "planar.paths.p05a.timing_clock.v1",
+    "selected_ticks": 512,
+    "status": "adopted",
+    "straight_joint_speed": 0.1,
+    "ticks_ladder": [
+      128,
+      256,
+      512
+    ]
+  },
+  "expected_shards": {
+    "generation/primary": "batches/generation/primary.json",
+    "generation/timed": "batches/generation/timed.json",
+    "independent_replay/primary": "batches/independent_replay/primary.json",
+    "independent_replay/timed": "batches/independent_replay/timed.json"
+  },
+  "allowance": {
+    "generation_cpu_seconds": 21600,
+    "replay_cpu_seconds": 21600,
+    "retry_cpu_seconds": 0,
+    "retained_bytes": 134217728,
+    "peak_combined_bytes": 268435456,
+    "peak_rss_bytes": 2147483648,
+    "workers": 1,
+    "numeric_threads": 1
+  },
+  "limits": {
+    "aggregate_cpu_seconds": 21600,
+    "worker_cpu_seconds": 18000,
+    "supervisor_cpu_seconds": 3000,
+    "termination_margin_seconds": 600,
+    "parent_retained_bytes": 4194304,
+    "retained_bytes": 134217728,
+    "temporary_bytes": 134217728,
+    "combined_bytes": 268435456,
+    "peak_rss_bytes": 2147483648
+  },
+  "recovery_limits": {
+    "cpu_microseconds": 43200000000,
+    "retained_bytes": 134217728,
+    "temporary_bytes": 134217728,
+    "combined_bytes": 268435456,
+    "rss_bytes": 1879048192,
+    "max_attempts": 2
+  },
+  "worker_wall_seconds": {
+    "generation": 28800,
+    "independent_replay": 28800
+  },
+  "sealed_verification": {
+    "cpu_seconds": 21600,
+    "wall_seconds": 28800,
+    "max_attempts": 1
+  },
+  "per_phase_work_template": {
+    "max_attempts": 1,
+    "producer": {
+      "edge_block_size": 1024,
+      "cache_bytes": 16777216,
+      "solver_ceiling_bytes": 805306368,
+      "max_duration_cells": 44797819392,
+      "max_relaxations": 41904811008
+    },
+    "verifier": {
+      "max_transition_cells": 44413507259,
+      "max_relaxations": 41904811008,
+      "max_working_bytes": 805306368,
+      "block_cells": 2048,
+      "cache_bytes": 4194304
+    },
+    "max_attempt_cells": 1070535919812,
+    "max_total_cells": 1070535919812,
+    "max_attempt_relaxations": 1005715464192,
+    "max_total_relaxations": 1005715464192
+  },
+  "reader_proof_work_across_both_phases": {
+    "max_transition_cells": 1065924174216,
+    "max_relaxations": 1005715464192
+  },
+  "lifecycle": {
+    "generation_invocations": 1,
+    "replay_invocations": 1,
+    "sealed_readbacks": 1,
+    "numerical_retries": 0,
+    "max_cpu_seconds": 64800,
+    "max_wall_seconds": 86400,
+    "phase_wall_seconds": 28800,
+    "per_invocation_worker_cpu_seconds": 18000,
+    "per_invocation_supervision_cpu_seconds": 3000,
+    "per_invocation_termination_reserve_cpu_seconds": 600,
+    "max_total_seconds_including_handoffs": 86400,
+    "independent_monitor_poll_target_ms": 200,
+    "independent_monitor_max_gap_ms": 2000,
+    "observed_early_stop_bytes": 1879048192,
+    "observed_ceiling_bytes": 2147483648,
+    "reserve_bytes": 268435456,
+    "memory_assurance": "observed_only",
+    "progress_target_seconds": 60
+  },
+  "transport": {
+    "max_control_bytes": 4096,
+    "header_bytes": 4,
+    "max_single_reader_body_bytes": 33554432,
+    "max_captured_output_including_header_bytes": 33554432,
+    "min_full_frame_staging_bytes": 67112964,
+    "max_authority_record_bytes": 33554432,
+    "max_live_authority_storage_bytes": 83886080,
+    "max_external_operational_log_bytes": 33554432
+  },
+  "credit": {
+    "verified_primary_keys": 18,
+    "verified_timed_keys": 12,
+    "verified_unique_rows": 30,
+    "proof_keys_per_phase": 12,
+    "raw_coverage_is_verification": false,
+    "qualifies_other_runs": false
+  }
+}

@@ -1,0 +1,12 @@
+#!/bin/bash
+set -eu
+out=/private/tmp/p05a-v6.2b5WpfLw/final
+py=/tmp/p05a-timing-qualified-venv/bin/python
+source "$out/env.sh"
+cd "$out/../work"
+test "$(git rev-parse HEAD)" = "$(cat "$out/S")"
+test -z "$(git status --porcelain)"
+test -s "$out/qualified-S.json"
+test ! -e "$out/registration-S"
+"$py" -I -B scripts/prepare_planar_p05a_monitored.py --run-id p05a_probe_timing_v6 --output-dir "$out/registration-S" >"$out/registration-S.json" 2>"$out/registration-S.stderr"
+echo 0 >"$out/registration-S.exit"

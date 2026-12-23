@@ -1,0 +1,35 @@
+import json,sys,subprocess,time,resource
+from datetime import UTC,datetime
+from pathlib import Path
+repo=Path.cwd()
+sys.path[:0]=[str(repo/'src'),str(repo/'scripts')]
+from inequality_mechanisms.audits.planar_p05a import _memory_design
+from inequality_mechanisms.audits.p05a_memory_monitored import _deployment
+from inequality_mechanisms.experiments.planar_paths.p05a_bounded_timing import job_path,status
+from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import V6_ID
+from inequality_mechanisms.experiments.planar_paths.p05a_successor_custody import _settled_predecessor
+from inequality_mechanisms.audits.p05a_qualification import digest
+head=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+assert head=='2c1bb4ff26ac592c56771810f07757dc034bff7e' and sys.flags.isolated and sys.dont_write_bytecode
+config=json.loads((repo/'configs/planar_paths_p05a'/f'{V6_ID}.json').read_text())
+memory=json.loads((repo/'docs/software/planning/codex/PLANAR_P05A/admissions'/f'{V6_ID}_memory.json').read_text())
+design=_memory_design(repo,config)
+assert digest(memory['design'])==design.digest
+observed=_deployment(design,repo)
+assert memory['deployment']==observed
+current=status(V6_ID)
+assert current['source_revision']==head and current['pid']==938
+history={}
+for index in range(1,6):
+    name=f'p05a_probe_timing_v{index}'
+    folder=job_path(name)
+    row=history[name]={'directory_exists':folder.is_dir(),'authority_present':(folder/'authority.json').is_file(),'status_present':(folder/'status.json').is_file()}
+    if row['authority_present']:
+        try:
+            _settled_predecessor(repo,name)
+        except Exception as e:
+            row['readback_error']=str(e)[:220]
+        else:row['individually_authenticated']=True
+    else:row['individually_authenticated']=False
+children=resource.getrusage(resource.RUSAGE_CHILDREN)
+print(json.dumps(dict(observed_utc=datetime.now(UTC).isoformat(),run_id=V6_ID,admission=head,role=current.get('role'),state=current['state'],pid=current['pid'],execution_sha256=design.execution_sha256,execution_match=True,deployment=observed,deployment_match=True,predecessors_after_launch=history,process_cpu_seconds=time.process_time()+children.ru_utime+children.ru_stime),indent=2))

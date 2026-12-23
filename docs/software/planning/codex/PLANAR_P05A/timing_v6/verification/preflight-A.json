@@ -1,0 +1,68 @@
+{
+  "schema_version": "planar.paths.p05a.launch_readiness.v1",
+  "run_id": "p05a_probe_timing_v6",
+  "registry_status": "admitted",
+  "registered_root": "results/planar_paths/planar_2r_p05a_v1/p05a_probe_timing_v6",
+  "source_revision": "2c1bb4ff26ac592c56771810f07757dc034bff7e",
+  "verified_predecessor_locks": 36,
+  "processor": {
+    "architecture": "arm64",
+    "model": "Apple M4 Max",
+    "active_logical_cpus": 14,
+    "installed_logical_cpus": 14,
+    "physical_cores": 14,
+    "physical_memory_bytes": 38654705664,
+    "capacity_source": "darwin_sysctl"
+  },
+  "resource_mode": "monitored_timing_once_v1",
+  "static_v3_qualified": false,
+  "live_monitor": {
+    "status": "observed",
+    "dummy_peak": 7962624
+  },
+  "approved_budget": {
+    "max_cpu_seconds": 230400,
+    "max_wall_seconds": 288000,
+    "max_total_seconds_including_handoffs": 288000,
+    "phase_budgets": {
+      "generation": {
+        "aggregate_cpu_seconds": 68400,
+        "worker_cpu_seconds": 64800,
+        "wall_seconds": 82800,
+        "supervisor_cpu_seconds": 3000,
+        "termination_margin_seconds": 600
+      },
+      "independent_replay": {
+        "aggregate_cpu_seconds": 68400,
+        "worker_cpu_seconds": 64800,
+        "wall_seconds": 82800,
+        "supervisor_cpu_seconds": 3000,
+        "termination_margin_seconds": 600
+      },
+      "verify": {
+        "aggregate_cpu_seconds": 86400,
+        "worker_cpu_seconds": 82800,
+        "wall_seconds": 108000,
+        "supervisor_cpu_seconds": 3000,
+        "termination_margin_seconds": 600
+      }
+    },
+    "handoff_cpu_seconds": 7200,
+    "handoff_wall_seconds": 14400,
+    "phase_wall_termination_reserve_seconds": 12,
+    "independent_monitor_poll_target_ms": 200,
+    "independent_monitor_warning_gap_ms": 2000,
+    "independent_monitor_max_gap_ms": 5000,
+    "independent_monitor_cumulative_gap_ms": 10000,
+    "gap_clock": "max_monotonic_and_civil_interval",
+    "gap_charge": "entire_interval_once_per_warning_per_phase"
+  },
+  "shape": [
+    65,
+    32,
+    512
+  ],
+  "execution_adapter": "diagnostic",
+  "decision": "ready",
+  "blockers": []
+}

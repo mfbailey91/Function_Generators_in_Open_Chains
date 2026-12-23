@@ -1,0 +1,15 @@
+import json, sys
+from pathlib import Path
+repo=Path.cwd().resolve()
+sys.path[:0]=[str(repo/'src'),str(repo/'scripts')]
+from inequality_mechanisms.experiments.planar_paths.p05a_bounded_timing import _ready_successor, _verify_previous_attempts, probe_monitor, status
+from inequality_mechanisms.audits.p05a_launch_readiness import launch_readiness
+from inequality_mechanisms.audits.p05a_monitored_admission import V6_ID
+report=_ready_successor(repo)
+print(json.dumps(report,indent=2),flush=True)
+if report["decision"]!="ready" or report["blockers"]: raise SystemExit(1)
+assert report['source_revision']==(Path(__file__).parent/'A').read_text().strip()
+assert report["verified_predecessor_locks"]==36 and report["shape"] in ((65,32,512),[65,32,512])
+assert status(V6_ID)["state"]=="not_started"
+_verify_previous_attempts(repo)
+assert probe_monitor()['status']=='observed'

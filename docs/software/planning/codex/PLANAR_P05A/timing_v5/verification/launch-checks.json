@@ -1,0 +1,109 @@
+{
+  "source": "072e549f9a88a2eb75038c50b8a26350d3c9f9f2",
+  "admission": "236e76badcb8cc2d2e41a5fdab44beec85c29c9a",
+  "run_id": "p05a_probe_timing_v5",
+  "focused": 288,
+  "external": 56,
+  "admission_tests": 98,
+  "focused_direct": {
+    "passed": 288
+  },
+  "focused_exceptions_reconciled": [],
+  "project_regression": {
+    "collected": 3202,
+    "direct": {
+      "passed": 3201,
+      "failure": 1
+    },
+    "exceptions_reconciled_against_six_archival_inputs": [
+      [
+        "tests.v4.test_v4_7_phase_c_resume_launch::test_retry_locks_censored_generation_and_reconciles_incremental_cost",
+        "failure",
+        "inequality_mechanisms.experiments.v4.population_campaign_runtime.PopulationCampaignError: missing or aliased campaign member launch.json"
+      ]
+    ],
+    "unresolved": []
+  },
+  "project_checks": {
+    "candidate": 0,
+    "clock": 0,
+    "science": 0,
+    "protocol": 0,
+    "p01": 0,
+    "p03": 0,
+    "p05": 0,
+    "ruff": 0,
+    "ruff_format": 0,
+    "mypy": 0,
+    "v42b_ruff": 0,
+    "v42b_format": 0,
+    "v42b_mypy": 0,
+    "v43a_quality": 0,
+    "v44_quality": 0,
+    "p05_probe_spatial_fine_v1": 1,
+    "p05_probe_timing_fine_v1": 1
+  },
+  "git_fixture_reconciliations": {
+    "cause": "Git checkout-index refused nested alternate object stores in disposable clones. The exact-source regression object store was made self-contained, and affected tests and rehearsal were rerun.",
+    "initial_full_failed_then_passed": [
+      "tests.planar_paths.test_p05a_admitted_worker::test_admitted_worker_replays_and_reads_seal",
+      "tests.planar_paths.test_p05a_admitted_worker::test_admitted_worker_resumes_interrupted_publication",
+      "tests.planar_paths.test_p05a_admitted_worker::test_paid_replay_recovery_and_cli_receipt",
+      "tests.planar_paths.test_p05a_admitted_diagnostic::test_admitted_phases_prove_same_science_once_and_read_back",
+      "tests.planar_paths.test_p05a_software_admission::test_software_admission_checks_real_locks_and_preserves_reserved_runs"
+    ],
+    "initial_external_failed_then_passed": [
+      "test_admission_feasibility::test_impossible_allocations_refused_before_writing[cpu]",
+      "test_admission_feasibility::test_impossible_allocations_refused_before_writing[attempts]",
+      "test_early_verify::test_premature_verify_leaves_real_readback_available",
+      "test_empty_startup::test_interruption_before_first_identity_write",
+      "test_reader_staging::test_fresh_staging_floor_in_registered_disposable_repo",
+      "test_replay_completion::test_already_paid_replay_can_finish_without_another_worker"
+    ],
+    "initial_rehearsal_exit": 1,
+    "verified_independent_object_store": true
+  },
+  "heartbeat_control": {
+    "initial_comparison_exit": 1,
+    "comparison_exit": 0
+  },
+  "disposable_rows_verified": 30,
+  "disposable_science_sha256": "e4714cc597f974f5c420ed40654c46686d2cdc768cc1aab5cfa6623fb01bfe03",
+  "disposable_phases": [
+    "generation",
+    "independent_replay",
+    "verify"
+  ],
+  "verified_predecessor_locks": 36,
+  "scientific_rows_at_launch": 0,
+  "approved_budget": {
+    "max_cpu_seconds": 230400,
+    "max_wall_seconds": 288000,
+    "max_total_seconds_including_handoffs": 288000,
+    "phase_budgets": {
+      "generation": {
+        "aggregate_cpu_seconds": 68400,
+        "worker_cpu_seconds": 64800,
+        "wall_seconds": 82800,
+        "supervisor_cpu_seconds": 3000,
+        "termination_margin_seconds": 600
+      },
+      "independent_replay": {
+        "aggregate_cpu_seconds": 68400,
+        "worker_cpu_seconds": 64800,
+        "wall_seconds": 82800,
+        "supervisor_cpu_seconds": 3000,
+        "termination_margin_seconds": 600
+      },
+      "verify": {
+        "aggregate_cpu_seconds": 86400,
+        "worker_cpu_seconds": 82800,
+        "wall_seconds": 108000,
+        "supervisor_cpu_seconds": 3000,
+        "termination_margin_seconds": 600
+      }
+    },
+    "handoff_cpu_seconds": 7200,
+    "handoff_wall_seconds": 14400
+  }
+}

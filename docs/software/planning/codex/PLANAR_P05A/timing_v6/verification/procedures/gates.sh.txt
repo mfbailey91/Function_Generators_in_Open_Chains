@@ -1,0 +1,27 @@
+#!/bin/bash
+set -eu
+out="$1"
+cd "$2"
+test -z "$(git status --porcelain)"
+test ! -e "/private/tmp/planar-$(id -u)-p05a_probe_timing_v6"
+test ! -e results/planar_paths/planar_2r_p05a_v1/p05a_probe_timing_v6
+mkdir "$out/full"
+bash "$out/gate.sh" full &
+p1=$!
+bash "$out/gate.sh" focused &
+p2=$!
+bash "$out/software-only.sh" archival-case &
+p3=$!
+if [[ "$out" != */admitted ]]; then
+    bash "$out/gate.sh" project &
+    p4=$!
+    bash "$out/gate.sh" external &
+    p5=$!
+    bash "$out/gate.sh" timing_parity &
+    p6=$!
+    bash "$out/software-only.sh" disposable-observed &
+    p7=$!
+fi
+wait
+date -u
+for f in "$out"/*.exit; do printf '%s ' "$f"; cat "$f"; done

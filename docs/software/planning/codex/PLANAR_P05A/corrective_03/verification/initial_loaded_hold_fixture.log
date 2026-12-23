@@ -1,0 +1,24 @@
+.............................F....                                       [100%]
+=================================== FAILURES ===================================
+__________ test_positive_duration_hold_cannot_cancel_its_copper_loss ___________
+tests/planar_paths/test_p05a2_graph.py:395: in test_positive_duration_hold_cannot_cancel_its_copper_loss
+    incumbent = next(attempt for attempt in graphs.bind(changed) if attempt.key == key)
+                                            ^^^^^^^^^^^^^^^^^^^^
+tests/planar_paths/test_p05a2_graph.py:66: in bind
+    return tuple(
+src/inequality_mechanisms/experiments/planar_paths/calibration_batches.py:235: in bind_batch_attempts
+    yield _verified_attempt(
+src/inequality_mechanisms/experiments/planar_paths/calibration_batches.py:265: in _verified_attempt
+    return validate_execution_operand(
+src/inequality_mechanisms/experiments/planar_paths/p05a_operands.py:648: in validate_execution_operand
+    _timed_outcome(
+src/inequality_mechanisms/experiments/planar_paths/p05a_operands.py:420: in _timed_outcome
+    verify_timed_steps(protocol, expected_graph, attempt.key, row, dt)
+src/inequality_mechanisms/experiments/planar_paths/p05a_scores.py:319: in verify_timed_steps
+    _equal(row.get("loss"), loss, "timed total loss")
+src/inequality_mechanisms/experiments/planar_paths/p05a_scores.py:142: in _equal
+    raise ValueError(f"P05A inconsistent {field} against independent route replay")
+E   ValueError: P05A inconsistent timed total loss against independent route replay
+=========================== short test summary info ============================
+FAILED tests/planar_paths/test_p05a2_graph.py::test_positive_duration_hold_cannot_cancel_its_copper_loss
+1 failed, 33 passed in 77.63s (0:01:17)

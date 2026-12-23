@@ -1,0 +1,43 @@
+FFF
+=================================== FAILURES ===================================
+______________________ test_reader_honours_early_stop[0] _______________________
+test_reader_stop.py:41: in test_reader_honours_early_stop
+    digest, metrics = execmod._readback_process(tmp_path, "p05a_probe_timing_v1", config, package,
+../../../../p05a-v6.2b5WpfLw/work/src/inequality_mechanisms/experiments/planar_paths/p05a_execution.py:873: in _readback_process
+    worker_pid, sampled_rss = _watch_readback(
+../../../../p05a-v6.2b5WpfLw/work/src/inequality_mechanisms/experiments/planar_paths/p05a_execution.py:755: in _watch_readback
+    while not reap(os.WNOHANG):
+              ^^^^^^^^^^^^^^^^
+../../../../p05a-v6.2b5WpfLw/work/src/inequality_mechanisms/experiments/planar_paths/p05a_execution.py:742: in reap
+    waited, status, usage = os.wait4(child.pid, flags)
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   ChildProcessError: [Errno 10] No child processes
+______________________ test_reader_honours_early_stop[1] _______________________
+test_reader_stop.py:41: in test_reader_honours_early_stop
+    digest, metrics = execmod._readback_process(tmp_path, "p05a_probe_timing_v1", config, package,
+../../../../p05a-v6.2b5WpfLw/work/src/inequality_mechanisms/experiments/planar_paths/p05a_execution.py:873: in _readback_process
+    worker_pid, sampled_rss = _watch_readback(
+../../../../p05a-v6.2b5WpfLw/work/src/inequality_mechanisms/experiments/planar_paths/p05a_execution.py:755: in _watch_readback
+    while not reap(os.WNOHANG):
+              ^^^^^^^^^^^^^^^^
+../../../../p05a-v6.2b5WpfLw/work/src/inequality_mechanisms/experiments/planar_paths/p05a_execution.py:742: in reap
+    waited, status, usage = os.wait4(child.pid, flags)
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   ChildProcessError: [Errno 10] No child processes
+__________________ test_reader_honours_early_stop[268435457] ___________________
+test_reader_stop.py:41: in test_reader_honours_early_stop
+    digest, metrics = execmod._readback_process(tmp_path, "p05a_probe_timing_v1", config, package,
+../../../../p05a-v6.2b5WpfLw/work/src/inequality_mechanisms/experiments/planar_paths/p05a_execution.py:873: in _readback_process
+    worker_pid, sampled_rss = _watch_readback(
+../../../../p05a-v6.2b5WpfLw/work/src/inequality_mechanisms/experiments/planar_paths/p05a_execution.py:755: in _watch_readback
+    while not reap(os.WNOHANG):
+              ^^^^^^^^^^^^^^^^
+../../../../p05a-v6.2b5WpfLw/work/src/inequality_mechanisms/experiments/planar_paths/p05a_execution.py:742: in reap
+    waited, status, usage = os.wait4(child.pid, flags)
+                            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   ChildProcessError: [Errno 10] No child processes
+=========================== short test summary info ============================
+FAILED test_reader_stop.py::test_reader_honours_early_stop[0] - ChildProcessE...
+FAILED test_reader_stop.py::test_reader_honours_early_stop[1] - ChildProcessE...
+FAILED test_reader_stop.py::test_reader_honours_early_stop[268435457] - Child...
+3 failed in 1.87s

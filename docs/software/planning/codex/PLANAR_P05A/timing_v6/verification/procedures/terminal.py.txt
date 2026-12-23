@@ -1,0 +1,71 @@
+"""Capture the settled successor read-only, retaining each real receipt and error."""
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+repo, out = map(Path, sys.argv[1:])
+repo, out = repo.resolve(), out.resolve()
+sys.path[:0] = [str(repo/"src"), str(repo/"scripts")]
+
+from check_planar_p05a_timing_evidence import inspect_timing_evidence
+from inequality_mechanisms.audits.p05a_monitored_admission import V6_ID
+from inequality_mechanisms.experiments.planar_paths.p05a_bounded_timing import (
+    _read_secret, job_path, status,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_execution import recover_diagnostic_receipt
+from inequality_mechanisms.experiments.planar_paths.p05a_meter import DurableSupervisor
+
+run = V6_ID
+folder = job_path(run)
+record = status(run)
+if record["state"] not in ("completed", "interrupted", "censored", "failed"):
+    raise SystemExit("The successor has not settled")
+if record["source_revision"] != (out/"A").read_text().strip() or record["repo"] != str(repo):
+    raise SystemExit("Terminal status belongs to another source")
+authority = DurableSupervisor(folder/"authority.json", _read_secret(folder))
+with authority._transaction() as state:
+    if record != state.get("bounded_timing_v1"):
+        raise SystemExit("Public terminal status differs from its authenticated authority")
+
+def save(name, data):
+    with (out / name).open("x") as stream:
+        json.dump(data, stream, indent=2, sort_keys=True, allow_nan=False)
+        stream.write("\n")
+
+save("terminal-status.json", record)
+receipts = {}
+for role in ("identity", "generation", "independent_replay", "verify"):
+    try:
+        receipts[role] = dict(recover_diagnostic_receipt(repo, run, authority, role))
+    except (OSError, RuntimeError, ValueError) as exc:
+        receipts[role] = {"unavailable": f"{type(exc).__name__}: {exc}"}
+save("terminal-authority-receipts.json", receipts)
+
+root = repo / record["root"]
+members = {}
+if root.is_dir() and not root.is_symlink():
+    for item in sorted(root.rglob("*")):
+        if item.is_symlink():
+            raise SystemExit(f"Unverified symbolic link at {item.relative_to(root)}")
+        if item.is_file():
+            with item.open("rb") as stream:
+                members[item.relative_to(root).as_posix()] = {
+                    "sha256": hashlib.file_digest(stream, "sha256").hexdigest(),
+                    "bytes": item.stat().st_size,
+                }
+save("terminal-archive-inventory.json", members)
+try:
+    evidence = inspect_timing_evidence(repo, authority, run_id=run)
+except (OSError, RuntimeError, ValueError) as exc:
+    evidence = {"state": "unverified", "verified_unique_rows": 0, "error": f"{type(exc).__name__}: {exc}"}
+save("terminal-offline-evidence.json", evidence)
+print(json.dumps({
+    "terminal_state": record["state"], "reason": record.get("reason"),
+    "total_cpu_seconds": record.get("total_cpu_seconds"), "total_wall_seconds": record.get("total_wall_seconds"),
+    "offline_state": evidence["state"], "verified_unique_rows": evidence["verified_unique_rows"],
+}, indent=2))
+if record["state"] == "completed":
+    raise SystemExit(int(evidence["state"] != "verified" or evidence["verified_unique_rows"] != 30))

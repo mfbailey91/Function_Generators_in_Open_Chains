@@ -1,0 +1,38 @@
+#!/bin/bash
+set -u
+out=/private/tmp/p05a-v6.2b5WpfLw/final/admitted
+py="/tmp/p05a-successor-run/qa-venv/bin/python"
+stage="$1"
+export PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg
+export PATH="/private/tmp/p05a-successor-run/qa-venv/bin:/Applications/ChatGPT.app/Contents/Resources:$PATH"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 BLIS_NUM_THREADS=1
+export PYTHONPATH="$PWD:$PWD/src:$PWD/tests/planar_paths"
+git rev-parse HEAD > "$out/$stage.revision"
+t=tests/planar_paths
+case "$stage" in
+focused)
+    args=(-m pytest -q -p no:cacheprovider --tb=short "--junitxml=$out/focused.xml" "$t/test_p05a_observer_snapshot.py" "$t"/test_p05a_v[3456]_*.py "$t/test_p05a_driver_guard.py" "$t/test_p05a_driver_meter.py" "$t/test_p05a5_launch_readiness.py" "$t/test_p05a5_diagnostic.py" "$t/test_p05a_monitored_admission.py" "$t/test_p05a_memory_monitored.py" "$t/test_p05a_registry.py" "$t/test_p05a_bounded_timing.py" "$t/test_p05a_monitored_worker.py" "$t/test_p05a_monitored_recovery.py" "$t/test_p05a_tree.py" "$t/test_p05a_timing_evidence.py" "$t/test_p05a_readback_failure_receipt.py" "$t/test_p05a_admitted_diagnostic.py" "$t/test_p05a4_memory.py" "$t/test_p05a_admitted_worker.py")
+    ;;
+external)
+    args=(/tmp/p05a-bounded-launch.qKHZbHzj/parallel.py /private/tmp/planar-bounded-attempt.rUQGZ405/P05A_BOUNDED_TIMING_CODEX_PACKAGE "$out")
+    ;;
+full)
+    args=("$out/project_checks.py" full)
+    ;;
+project)
+    args=("$out/project_checks.py" checks)
+    ;;
+candidate|clock|science|timing_parity)
+    args=("scripts/check_planar_p05a_$stage.py")
+    ;;
+v42_lint)
+    args=(-m pytest -q -p no:cacheprovider --tb=short "--junitxml=$out/v42_lint.xml" tests/v4/test_v4_2b_lint_baseline.py)
+    ;;
+*)
+    exit 64
+    ;;
+esac
+/usr/bin/time -p "$py" -B "${args[@]}" > "$out/$stage.log" 2>&1
+result=$?
+printf '%s\n' "$result" > "$out/$stage.exit"
+exit "$result"

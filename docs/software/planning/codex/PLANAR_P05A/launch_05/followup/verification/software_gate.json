@@ -1,0 +1,643 @@
+{
+  "focused_cases": 85,
+  "full_regression": {
+    "added_ids": 24,
+    "exceptions": [
+      {
+        "node": "tests/planar_paths/test_p05a5_review_meter.py::test_kernel_reap_peak_is_applied_before_another_child[8]",
+        "replay": "isolation",
+        "status": "failure"
+      },
+      {
+        "node": "tests/planar_paths/test_p05a5_review_meter.py::test_kernel_reap_peak_is_applied_before_another_child[280]",
+        "replay": "isolation",
+        "status": "failure"
+      },
+      {
+        "node": "tests/v4/test_v4_7_phase_c_resume_launch.py::test_retry_locks_censored_generation_and_reconciles_incremental_cost",
+        "replay": "inherited_custody",
+        "status": "failure"
+      }
+    ],
+    "ids": 2933,
+    "live": {
+      "failure": 3,
+      "passed": 2930
+    },
+    "partitions": {
+      "all-01": {
+        "failure": 2,
+        "passed": 66
+      },
+      "all-02": {
+        "passed": 169
+      },
+      "all-03": {
+        "passed": 308
+      },
+      "all-04": {
+        "passed": 213
+      },
+      "all-05": {
+        "passed": 197
+      },
+      "all-06": {
+        "passed": 296
+      },
+      "all-07": {
+        "passed": 262
+      },
+      "all-08": {
+        "passed": 241
+      },
+      "all-09": {
+        "passed": 254
+      },
+      "all-10": {
+        "passed": 246
+      },
+      "all-11": {
+        "passed": 249
+      },
+      "all-12": {
+        "failure": 1,
+        "passed": 205
+      },
+      "all-13": {
+        "passed": 224
+      }
+    },
+    "pending": 0,
+    "source_candidate": "586633f95f4f6f188c82ca097a57bbe3ae49bba6"
+  },
+  "inherited_review_cases": 42,
+  "isolated_observations": [
+    {
+      "attempts": [
+        {
+          "attempt_id": "attempt_0001",
+          "binding_sha256": "5b0266cdf1755d01dd81c76a3eede953b70829f97304092a6afc75a33efed8ae",
+          "combined_bytes": 245711,
+          "cpu_microseconds": 15278888,
+          "custody_event_count": 2,
+          "custody_sha256": "edcd4e9bd9ce517945db67bfb936f5ad1290c50d6e514ba86169de51bd32e277",
+          "journal_sha256": "be8c4b4dd557848c40faeffc8d3890fc61cd71feae4e824be0182bc9c4f0cb9c",
+          "retained_bytes": 62444,
+          "revalidated_shards": [],
+          "rss_bytes": 237977600,
+          "status": "completed",
+          "temporary_bytes": 186096
+        },
+        {
+          "attempt_id": "attempt_0002",
+          "binding_sha256": "3350e8511bacd65efe03edd5ac11f19e6dd1032ddaa91150090ae6761cf46212",
+          "combined_bytes": 308697,
+          "cpu_microseconds": 15174784,
+          "custody_event_count": 2,
+          "custody_sha256": "11a0b9870398a2b1652bf3ca35aaf72a01b9b7557df6ae1227262bf7b2c0bc94",
+          "journal_sha256": "dd67a7bd3f352a801e94d613a4b3772496368359e56ececae0fb6799a5a90687",
+          "retained_bytes": 124432,
+          "revalidated_shards": [],
+          "rss_bytes": 235618304,
+          "status": "completed",
+          "temporary_bytes": 189005
+        }
+      ],
+      "authors": {
+        "generation/primary": "attempt_0001",
+        "generation/timed": "attempt_0001",
+        "independent_replay/primary": "attempt_0002",
+        "independent_replay/timed": "attempt_0002"
+      },
+      "counts": {
+        "generation": {
+          "producer": {
+            "attempted_relaxations": 188301,
+            "duration_cells_evaluated": 183939,
+            "duration_cells_requested": 198891
+          },
+          "proof": {
+            "attempted_cells": 1594687,
+            "attempted_relaxations": 258787,
+            "evaluated_cells": 85119
+          }
+        },
+        "independent_replay": {
+          "producer": {
+            "attempted_relaxations": 188301,
+            "duration_cells_evaluated": 183939,
+            "duration_cells_requested": 198891
+          },
+          "proof": {
+            "attempted_cells": 1594687,
+            "attempted_relaxations": 258787,
+            "evaluated_cells": 85119
+          }
+        }
+      },
+      "interruption": false,
+      "lifecycle": {
+        "attempt_cpu_microseconds": 30453672,
+        "child_cpu_microseconds": 30647983,
+        "elapsed_microseconds": 56690009,
+        "outer_cpu_microseconds": 26482783,
+        "parent_cpu_microseconds": 26288472,
+        "total_cpu_microseconds": 56936455
+      },
+      "manifest_sha256": "0e02336b1d767c09131a361e4e8995c6d474d46f5ed9acb7eaa354b254db2ef6",
+      "paired_keys": 30,
+      "science_sha256": "e4714cc597f974f5c420ed40654c46686d2cdc768cc1aab5cfa6623fb01bfe03",
+      "shape": [
+        5,
+        4,
+        16
+      ],
+      "shards": {
+        "generation/primary": "7d7cab4f729e80c6b499bc5b55b25b59e865f9bf54d0c29de86b536f2aec4bbc",
+        "generation/timed": "9c1dac4e89e1ee677db1201e433db0b21dc12131125275997574a27a4f9d6cf3",
+        "independent_replay/primary": "86057a8bcf29535b7075fce5684b8e066d5eb5672e2140b8e5efe7cdf418019a",
+        "independent_replay/timed": "799df18191f63af3a528ff1f38eb30babc4bb3815f8ce1751bdc84f99c9b6e87"
+      },
+      "source": "586633f95f4f6f188c82ca097a57bbe3ae49bba6",
+      "workers": [
+        {
+          "cpu_microseconds": 15084119,
+          "exit": 0,
+          "rss_bytes": 126763008,
+          "stop": null,
+          "wall_ns": 15135668750
+        },
+        {
+          "cpu_microseconds": 14921165,
+          "exit": 0,
+          "rss_bytes": 123551744,
+          "stop": null,
+          "wall_ns": 14965594583
+        }
+      ]
+    },
+    {
+      "attempts": [
+        {
+          "attempt_id": "attempt_0001",
+          "binding_sha256": "0347ac7971c822863791e5aa19524f51192c7a8b1b062530c170bf294ca9aaf3",
+          "combined_bytes": 199975,
+          "cpu_microseconds": 14702475,
+          "custody_event_count": 1,
+          "custody_sha256": "86005bb55eb64fb22d199d919744c5c34736e2ca785692a5b630c9365b8718ea",
+          "journal_sha256": "2f6463b49b176e9cc3a962c1b9c624d0e6a62446ff30bd58143d1a4728342b24",
+          "retained_bytes": 27117,
+          "revalidated_shards": [],
+          "rss_bytes": 232062976,
+          "status": "interrupted",
+          "temporary_bytes": 175164
+        },
+        {
+          "attempt_id": "attempt_0002",
+          "binding_sha256": "8d1568c82126c5f6fe65a25c62ce8f935476d1c08d08ac0ff5bd9e1b20cea2bb",
+          "combined_bytes": 247854,
+          "cpu_microseconds": 14932790,
+          "custody_event_count": 2,
+          "custody_sha256": "d07058486e7722687e35b2c23112850412446b31871507769737b3c4d7c943f8",
+          "journal_sha256": "c65eab34209c2872393a3441fc097be54477dd6faf608ffbf3b76748112b4352",
+          "retained_bytes": 64626,
+          "revalidated_shards": [
+            [
+              "generation/primary",
+              "7d7cab4f729e80c6b499bc5b55b25b59e865f9bf54d0c29de86b536f2aec4bbc"
+            ]
+          ],
+          "rss_bytes": 234471424,
+          "status": "completed",
+          "temporary_bytes": 187146
+        },
+        {
+          "attempt_id": "attempt_0003",
+          "binding_sha256": "756a70bfd3d66ae9800fed4678e082b768e64f2e3976c5b870bd8443dc86f80e",
+          "combined_bytes": 311074,
+          "cpu_microseconds": 14737799,
+          "custody_event_count": 2,
+          "custody_sha256": "5470ed2ec52ce577ab07933075cb757ddcac8f86439bf2e374d000f921db51ad",
+          "journal_sha256": "1ae4e999358d25cd5b86958a05cdfac1417d1bec2d75cfeb3303e03c181be68a",
+          "retained_bytes": 126763,
+          "revalidated_shards": [],
+          "rss_bytes": 231456768,
+          "status": "completed",
+          "temporary_bytes": 190200
+        }
+      ],
+      "authors": {
+        "generation/primary": "attempt_0001",
+        "generation/timed": "attempt_0002",
+        "independent_replay/primary": "attempt_0003",
+        "independent_replay/timed": "attempt_0003"
+      },
+      "counts": {
+        "generation": {
+          "producer": {
+            "attempted_relaxations": 188301,
+            "duration_cells_evaluated": 183939,
+            "duration_cells_requested": 198891
+          },
+          "proof": {
+            "attempted_cells": 1594687,
+            "attempted_relaxations": 258787,
+            "evaluated_cells": 85119
+          }
+        },
+        "independent_replay": {
+          "producer": {
+            "attempted_relaxations": 188301,
+            "duration_cells_evaluated": 183939,
+            "duration_cells_requested": 198891
+          },
+          "proof": {
+            "attempted_cells": 1594687,
+            "attempted_relaxations": 258787,
+            "evaluated_cells": 85119
+          }
+        },
+        "interrupted_generation": {
+          "producer": {
+            "attempted_relaxations": 188301,
+            "duration_cells_evaluated": 183939,
+            "duration_cells_requested": 198891
+          },
+          "proof": {
+            "attempted_cells": 1594687,
+            "attempted_relaxations": 258787,
+            "evaluated_cells": 85119
+          }
+        }
+      },
+      "interruption": true,
+      "lifecycle": {
+        "attempt_cpu_microseconds": 44373064,
+        "child_cpu_microseconds": 44535756,
+        "elapsed_microseconds": 70028724,
+        "outer_cpu_microseconds": 25943429,
+        "parent_cpu_microseconds": 25780737,
+        "total_cpu_microseconds": 70316493
+      },
+      "manifest_sha256": "3d0271049bffb4638043b9dc5d0ee6dcc85b6a9c9aa595e484cbcfa844b34ca7",
+      "paired_keys": 30,
+      "science_sha256": "e4714cc597f974f5c420ed40654c46686d2cdc768cc1aab5cfa6623fb01bfe03",
+      "shape": [
+        5,
+        4,
+        16
+      ],
+      "shards": {
+        "generation/primary": "7d7cab4f729e80c6b499bc5b55b25b59e865f9bf54d0c29de86b536f2aec4bbc",
+        "generation/timed": "9c1dac4e89e1ee677db1201e433db0b21dc12131125275997574a27a4f9d6cf3",
+        "independent_replay/primary": "86057a8bcf29535b7075fce5684b8e066d5eb5672e2140b8e5efe7cdf418019a",
+        "independent_replay/timed": "799df18191f63af3a528ff1f38eb30babc4bb3815f8ce1751bdc84f99c9b6e87"
+      },
+      "source": "586633f95f4f6f188c82ca097a57bbe3ae49bba6",
+      "workers": [
+        {
+          "cpu_microseconds": 14571584,
+          "exit": -9,
+          "rss_bytes": 125452288,
+          "stop": null,
+          "wall_ns": 14611603125
+        },
+        {
+          "cpu_microseconds": 14767499,
+          "exit": 0,
+          "rss_bytes": 126074880,
+          "stop": null,
+          "wall_ns": 14781615042
+        },
+        {
+          "cpu_microseconds": 14569741,
+          "exit": 0,
+          "rss_bytes": 119947264,
+          "stop": null,
+          "wall_ns": 14583231334
+        }
+      ]
+    }
+  ],
+  "isolated_rehearsal_cases": 4,
+  "project_checks": {
+    "candidate": {
+      "command": [
+        "/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python",
+        "-B",
+        "scripts/check_planar_p05a_candidate.py"
+      ],
+      "cwd": "/private/tmp/p05a4_work.RyAeODLq/work",
+      "exit": 0,
+      "source": "586633f95f4f6f188c82ca097a57bbe3ae49bba6",
+      "wall_seconds": 6.29
+    },
+    "clock": {
+      "command": [
+        "/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python",
+        "-B",
+        "scripts/check_planar_p05a_clock.py"
+      ],
+      "cwd": "/private/tmp/p05a4_work.RyAeODLq/work",
+      "exit": 0,
+      "source": "586633f95f4f6f188c82ca097a57bbe3ae49bba6",
+      "wall_seconds": 4.888
+    },
+    "mypy": {
+      "command": [
+        "/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python",
+        "-m",
+        "mypy",
+        "--strict",
+        "--cache-dir",
+        "/private/tmp/p05a5-follow-up/mypy-cache",
+        "src/inequality_mechanisms/audits/p05a_launch_readiness.py",
+        "src/inequality_mechanisms/experiments/planar_paths/calibration_probe.py",
+        "src/inequality_mechanisms/experiments/planar_paths/p05a_diagnostic.py",
+        "src/inequality_mechanisms/experiments/planar_paths/p05a_graph.py",
+        "src/inequality_mechanisms/experiments/planar_paths/p05a_meter.py",
+        "src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py",
+        "src/inequality_mechanisms/experiments/planar_paths/p05a_storage.py"
+      ],
+      "cwd": "/private/tmp/p05a4_work.RyAeODLq/work",
+      "exit": 0,
+      "source": "586633f95f4f6f188c82ca097a57bbe3ae49bba6",
+      "wall_seconds": 1.454
+    },
+    "p01": {
+      "command": [
+        "/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python",
+        "-B",
+        "scripts/check_planar_p01.py"
+      ],
+      "cwd": "/private/tmp/p05a4_work.RyAeODLq/work",
+      "exit": 0,
+      "source": "586633f95f4f6f188c82ca097a57bbe3ae49bba6",
+      "wall_seconds": 9.655
+    },
+    "p03": {
+      "command": [
+        "/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python",
+        "-B",
+        "scripts/check_planar_p03.py"
+      ],
+      "cwd": "/private/tmp/p05a4_work.RyAeODLq/work",
+      "exit": 0,
+      "source": "586633f95f4f6f188c82ca097a57bbe3ae49bba6",
+      "wall_seconds": 88.025
+    },
+    "p05": {
+      "command": [
+        "/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python",
+        "-B",
+        "scripts/check_planar_p05_review.py"
+      ],
+      "cwd": "/private/tmp/p05a4_work.RyAeODLq/work",
+      "exit": 0,
+      "source": "586633f95f4f6f188c82ca097a57bbe3ae49bba6",
+      "wall_seconds": 16.188
+    },
+    "p05_probe_spatial_fine_v1": {
+      "command": [
+        "/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python",
+        "-B",
+        "scripts/check_planar_p05_probe.py",
+        "p05_probe_spatial_fine_v1"
+      ],
+      "cwd": "/private/tmp/p05a4_work.RyAeODLq/work",
+      "exit": 1,
+      "source": "586633f95f4f6f188c82ca097a57bbe3ae49bba6",
+      "wall_seconds": 3.027
+    },
+    "p05_probe_timing_fine_v1": {
+      "command": [
+        "/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python",
+        "-B",
+        "scripts/check_planar_p05_probe.py",
+        "p05_probe_timing_fine_v1"
+      ],
+      "cwd": "/private/tmp/p05a4_work.RyAeODLq/work",
+      "exit": 1,
+      "source": "586633f95f4f6f188c82ca097a57bbe3ae49bba6",
+      "wall_seconds": 2.964
+    },
+    "protocol": {
+      "command": [
+        "/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python",
+        "-B",
+        "scripts/check_planar_paths_protocol.py"
+      ],
+      "cwd": "/private/tmp/p05a4_work.RyAeODLq/work",
+      "exit": 0,
+      "source": "586633f95f4f6f188c82ca097a57bbe3ae49bba6",
+      "wall_seconds": 6.876
+    },
+    "ruff": {
+      "command": [
+        "/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python",
+        "-m",
+        "ruff",
+        "check",
+        "--no-cache",
+        "src/inequality_mechanisms/audits/p05a_launch_readiness.py",
+        "src/inequality_mechanisms/experiments/planar_paths/calibration_probe.py",
+        "src/inequality_mechanisms/experiments/planar_paths/p05a_diagnostic.py",
+        "src/inequality_mechanisms/experiments/planar_paths/p05a_graph.py",
+        "src/inequality_mechanisms/experiments/planar_paths/p05a_meter.py",
+        "src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py",
+        "src/inequality_mechanisms/experiments/planar_paths/p05a_storage.py",
+        "tests/planar_paths/p05a1_operands_fixture.py",
+        "tests/planar_paths/test_p05a2_sampled_optimum.py",
+        "tests/planar_paths/test_p05a5_diagnostic.py",
+        "tests/planar_paths/test_p05a5_launch_readiness.py",
+        "tests/planar_paths/test_p05a5_review_meter.py",
+        "tests/planar_paths/test_p05a5_seal_checkpoint.py"
+      ],
+      "cwd": "/private/tmp/p05a4_work.RyAeODLq/work",
+      "exit": 0,
+      "source": "586633f95f4f6f188c82ca097a57bbe3ae49bba6",
+      "wall_seconds": 0.028
+    },
+    "ruff_format": {
+      "command": [
+        "/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python",
+        "-m",
+        "ruff",
+        "format",
+        "--no-cache",
+        "--check",
+        "src/inequality_mechanisms/audits/p05a_launch_readiness.py",
+        "src/inequality_mechanisms/experiments/planar_paths/calibration_probe.py",
+        "src/inequality_mechanisms/experiments/planar_paths/p05a_diagnostic.py",
+        "src/inequality_mechanisms/experiments/planar_paths/p05a_graph.py",
+        "src/inequality_mechanisms/experiments/planar_paths/p05a_meter.py",
+        "src/inequality_mechanisms/experiments/planar_paths/p05a_recovery.py",
+        "src/inequality_mechanisms/experiments/planar_paths/p05a_storage.py",
+        "tests/planar_paths/p05a1_operands_fixture.py",
+        "tests/planar_paths/test_p05a2_sampled_optimum.py",
+        "tests/planar_paths/test_p05a5_diagnostic.py",
+        "tests/planar_paths/test_p05a5_launch_readiness.py",
+        "tests/planar_paths/test_p05a5_review_meter.py",
+        "tests/planar_paths/test_p05a5_seal_checkpoint.py"
+      ],
+      "cwd": "/private/tmp/p05a4_work.RyAeODLq/work",
+      "exit": 0,
+      "source": "586633f95f4f6f188c82ca097a57bbe3ae49bba6",
+      "wall_seconds": 0.028
+    },
+    "science": {
+      "command": [
+        "/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python",
+        "-B",
+        "scripts/check_planar_p05a_science.py"
+      ],
+      "cwd": "/private/tmp/p05a4_work.RyAeODLq/work",
+      "exit": 0,
+      "source": "586633f95f4f6f188c82ca097a57bbe3ae49bba6",
+      "wall_seconds": 22.427
+    },
+    "v42b_format": {
+      "command": [
+        "/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python",
+        "-m",
+        "ruff",
+        "format",
+        "--no-cache",
+        "--check",
+        "scripts/generate_v4_2b_span_controlled_corrective.py",
+        "scripts/verify_v4_2b_artifact.py",
+        "src/inequality_mechanisms/adapters/finite_search_edges.py",
+        "src/inequality_mechanisms/adapters/paired_lattice_search.py",
+        "src/inequality_mechanisms/audits/v4_2b_artifact.py",
+        "src/inequality_mechanisms/audits/v4_artifact_guard.py",
+        "src/inequality_mechanisms/experiments/span_cases.py",
+        "src/inequality_mechanisms/experiments/v4/span_common_physical_bank.py",
+        "src/inequality_mechanisms/experiments/v4/span_controlled_corrective.py",
+        "src/inequality_mechanisms/experiments/v4/span_controlled_corrective_audit.py",
+        "src/inequality_mechanisms/experiments/v4/span_controlled_corrective_audit_config.py",
+        "src/inequality_mechanisms/experiments/v4/span_controlled_corrective_config.py",
+        "src/inequality_mechanisms/graphs/paired_edge_admission.py",
+        "src/inequality_mechanisms/mechanisms/operating_branch.py",
+        "src/inequality_mechanisms/mechanisms/output_mounting.py",
+        "src/inequality_mechanisms/visualization/v4/span_controlled_corrective.py",
+        "src/inequality_mechanisms/visualization/v4/span_controlled_corrective_audit.py",
+        "tests/mechanisms/test_output_mounting.py",
+        "tests/operating_branches/test_certification.py",
+        "tests/v4/test_v4_009_closeout.py",
+        "tests/v4/test_v4_2b_artifact_integrity.py",
+        "tests/v4/test_v4_2b_clean_source.py",
+        "tests/v4/test_v4_2b_closeout.py",
+        "tests/v4/test_v4_2b_common_physical_bank.py",
+        "tests/v4/test_v4_2b_corrective_export.py",
+        "tests/v4/test_v4_2b_finite_edge_contract.py",
+        "tests/v4/test_v4_2b_lint_baseline.py",
+        "tests/v4/test_v4_2b_mounted_span_realization.py",
+        "tests/v4/test_v4_2b_paired_edge_admission.py",
+        "tests/v4/test_v4_2b_phase0_freeze.py",
+        "tests/v4/test_v4_2b_shared_topology.py",
+        "tests/v4/test_v4_2b_span_controlled_corrective_audit.py"
+      ],
+      "cwd": "/private/tmp/p05a4_work.RyAeODLq/work",
+      "exit": 0,
+      "source": "586633f95f4f6f188c82ca097a57bbe3ae49bba6",
+      "wall_seconds": 0.026
+    },
+    "v42b_mypy": {
+      "command": [
+        "/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python",
+        "-m",
+        "mypy",
+        "--follow-imports=silent",
+        "--cache-dir",
+        "/private/tmp/p05a5-follow-up/v42-mypy",
+        "src/inequality_mechanisms/adapters/finite_search_edges.py",
+        "src/inequality_mechanisms/adapters/paired_lattice_search.py",
+        "src/inequality_mechanisms/audits/v4_2b_artifact.py",
+        "src/inequality_mechanisms/audits/v4_artifact_guard.py",
+        "src/inequality_mechanisms/experiments/span_cases.py",
+        "src/inequality_mechanisms/experiments/v4/span_common_physical_bank.py",
+        "src/inequality_mechanisms/experiments/v4/span_controlled_corrective.py",
+        "src/inequality_mechanisms/experiments/v4/span_controlled_corrective_audit.py",
+        "src/inequality_mechanisms/experiments/v4/span_controlled_corrective_audit_config.py",
+        "src/inequality_mechanisms/experiments/v4/span_controlled_corrective_config.py",
+        "src/inequality_mechanisms/graphs/paired_edge_admission.py",
+        "src/inequality_mechanisms/mechanisms/operating_branch.py",
+        "src/inequality_mechanisms/mechanisms/output_mounting.py",
+        "src/inequality_mechanisms/visualization/v4/span_controlled_corrective.py",
+        "src/inequality_mechanisms/visualization/v4/span_controlled_corrective_audit.py"
+      ],
+      "cwd": "/private/tmp/p05a4_work.RyAeODLq/work",
+      "exit": 0,
+      "source": "586633f95f4f6f188c82ca097a57bbe3ae49bba6",
+      "wall_seconds": 1.858
+    },
+    "v42b_ruff": {
+      "command": [
+        "/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python",
+        "-m",
+        "ruff",
+        "check",
+        "--no-cache",
+        "scripts/generate_v4_2b_span_controlled_corrective.py",
+        "scripts/verify_v4_2b_artifact.py",
+        "src/inequality_mechanisms/adapters/finite_search_edges.py",
+        "src/inequality_mechanisms/adapters/paired_lattice_search.py",
+        "src/inequality_mechanisms/audits/v4_2b_artifact.py",
+        "src/inequality_mechanisms/audits/v4_artifact_guard.py",
+        "src/inequality_mechanisms/experiments/span_cases.py",
+        "src/inequality_mechanisms/experiments/v4/span_common_physical_bank.py",
+        "src/inequality_mechanisms/experiments/v4/span_controlled_corrective.py",
+        "src/inequality_mechanisms/experiments/v4/span_controlled_corrective_audit.py",
+        "src/inequality_mechanisms/experiments/v4/span_controlled_corrective_audit_config.py",
+        "src/inequality_mechanisms/experiments/v4/span_controlled_corrective_config.py",
+        "src/inequality_mechanisms/graphs/paired_edge_admission.py",
+        "src/inequality_mechanisms/mechanisms/operating_branch.py",
+        "src/inequality_mechanisms/mechanisms/output_mounting.py",
+        "src/inequality_mechanisms/visualization/v4/span_controlled_corrective.py",
+        "src/inequality_mechanisms/visualization/v4/span_controlled_corrective_audit.py",
+        "tests/mechanisms/test_output_mounting.py",
+        "tests/operating_branches/test_certification.py",
+        "tests/v4/test_v4_009_closeout.py",
+        "tests/v4/test_v4_2b_artifact_integrity.py",
+        "tests/v4/test_v4_2b_clean_source.py",
+        "tests/v4/test_v4_2b_closeout.py",
+        "tests/v4/test_v4_2b_common_physical_bank.py",
+        "tests/v4/test_v4_2b_corrective_export.py",
+        "tests/v4/test_v4_2b_finite_edge_contract.py",
+        "tests/v4/test_v4_2b_lint_baseline.py",
+        "tests/v4/test_v4_2b_mounted_span_realization.py",
+        "tests/v4/test_v4_2b_paired_edge_admission.py",
+        "tests/v4/test_v4_2b_phase0_freeze.py",
+        "tests/v4/test_v4_2b_shared_topology.py",
+        "tests/v4/test_v4_2b_span_controlled_corrective_audit.py"
+      ],
+      "cwd": "/private/tmp/p05a4_work.RyAeODLq/work",
+      "exit": 0,
+      "source": "586633f95f4f6f188c82ca097a57bbe3ae49bba6",
+      "wall_seconds": 0.027
+    },
+    "v43a_quality": {
+      "command": [
+        "/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python",
+        "scripts/check_v4_3a_quality.py"
+      ],
+      "cwd": "/private/tmp/p05a4_work.RyAeODLq/work",
+      "exit": 0,
+      "source": "586633f95f4f6f188c82ca097a57bbe3ae49bba6",
+      "wall_seconds": 1.764
+    },
+    "v44_quality": {
+      "command": [
+        "/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python",
+        "scripts/check_v4_4_quality.py"
+      ],
+      "cwd": "/private/tmp/p05a4_work.RyAeODLq/work",
+      "exit": 0,
+      "source": "586633f95f4f6f188c82ca097a57bbe3ae49bba6",
+      "wall_seconds": 2.093
+    }
+  },
+  "scientific_launches": 0,
+  "source_candidate": "586633f95f4f6f188c82ca097a57bbe3ae49bba6",
+  "unchanged_review_cases": 23
+}

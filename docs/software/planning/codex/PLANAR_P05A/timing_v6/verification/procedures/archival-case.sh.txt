@@ -1,0 +1,20 @@
+set -eu
+candidate=$(git rev-parse HEAD)
+test "$(git rev-parse HEAD)" = "$candidate"
+root=/private/tmp/p05a-v6.2b5WpfLw/final/full/custody
+test_path=tests/v4/test_v4_7_phase_c_resume_launch.py
+packet=docs/software/planning/codex/V4_8_PHASE_B
+evidence=results/v4_review/v4_7_fine_mixed_qualification_resume
+files=("$test_path" "$packet/phase_c_mixed_retry_manifest.json" "$packet/phase_c_mixed_retry_mission.json" "$packet/verification/phase_c_mixed_resume/ledger.json")
+for path in "${files[@]}"; do
+    mkdir -p "$root/$(dirname "$path")"
+    git show "$candidate:$path" > "$root/$path"
+done
+mkdir -p "$root/$evidence"
+for path in launch.json settlement.json; do
+    git -C /private/tmp/p05a-v5.VRCeN4RY/review show "af755db250d129c2538fd2e4fc32c686d8d66522:$evidence/$path" > "$root/$evidence/$path"
+done
+cd "$root"
+awk 'NR <= 6 {print $1 "  " $2}' /private/tmp/p05a-v5.VRCeN4RY/full/custody/expected.sha256 > expected.sha256
+shasum -a 256 -c expected.sha256
+/usr/bin/time -p /private/tmp/p05a-successor-run/qa-venv/bin/python -B -m pytest -q -p no:cacheprovider --tb=short --junitxml=/private/tmp/p05a-v6.2b5WpfLw/final/full/inherited_custody.xml "$test_path::test_retry_locks_censored_generation_and_reconciles_incremental_cost"

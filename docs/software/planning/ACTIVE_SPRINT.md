@@ -1,5 +1,59 @@
 # Active sprint
 
+## Planar path study on `codex/planar-load-paths`
+
+**Current focus on this branch.** On 2026-12-16 the owner returned the
+study to **P00** and explicitly activated the original **P00–P05**
+planar 2R implementation plan. The first review unit covers P00–P03.
+P04's separate synthetic loss contract and fixtures may proceed in
+parallel. See the [activation and gates](codex/PLANAR_PATHS/README.md)
+and [mission registry](codex/PLANAR_PATHS/mission.json).
+
+The [P05 HTML readout](codex/PLANAR_P05/index.html) is the historical
+baseline audit from `848fc6c8`. It retains the earlier descriptive
+results and its incomplete P05 disposition. The newly activated study
+uses its own prospective protocol, run admissions, and result roots.
+
+The V4.7 population campaign remains `incomplete_execution` at
+`insufficient_profile` with 15,360 frozen fine calibration cells
+outstanding. C4 remains closed. P06–P08, 3R, obstacles, full dynamics,
+hardware, games, paid infrastructure, and release remain outside the
+activated planar 2R study.
+
+## P05A bounded timing execution
+
+On 2026-12-18 the original 65/32/512 probe stopped during generation at
+the operator's request. Its authenticated charge is retained. The owner
+then authorized one [separately registered successor](codex/PLANAR_P05A/README.md)
+under the monitored one-attempt contract. Its allowance covers generation,
+independent replay and one sealed readback with zero numerical retries.
+The v2 worker stopped at its observer check with zero verified rows.
+On 2026-12-19 the owner approved one fresh v3 run under the same limits
+after the observer repair. The [third run](codex/PLANAR_P05A/timing_v3/REVIEW.md)
+also stopped in generation. All three starts are spent. The follow-up
+driver repair passed the software controls. The owner then authorized one
+fresh 65/32/512 v4 attempt under the same observed-memory, CPU and wall caps,
+with zero numerical retries. Its separate registry, archive and authority
+authenticated the three settled predecessors. The [v4 run](codex/PLANAR_P05A/timing_v4/REVIEW.md)
+reached the generation worker CPU cap before publication and verified
+zero rows. The owner then approved one fresh v5 timing attempt on
+draft PR #35 under the separately allocated 64 aggregate CPU-hour and
+80 elapsed-hour caps, with zero retries. The v5 archive and claim are
+separate from the four settled predecessors. The [v5 attempt](codex/PLANAR_P05A/timing_v5/REVIEW.md)
+published both generation shards and stopped at the replay observer-gap
+limit with zero verified rows. Spatial, calibration, deterministic and
+review IDs retain their dependency and resource gates.
+
+On 2026-12-23 the [v6 timing diagnostic](codex/PLANAR_P05A/timing_v6/REVIEW.md) verified
+**30/30 distinct rows on one task** at 65/32/512. Generation and
+independent replay agree. One sealed reader checked both phases and
+the required offline check exited 0. The run used 43.58 aggregate
+CPU-hours and 43.24 elapsed hours with zero retries. The review records
+the later loss of v1 and v2 temporary host files. Spatial, calibration,
+deterministic and later studies remain reserved. Owner review is pending.
+
+## Separate V4.8 mission
+
 **Current focus:** Owner-authorized continuous V4.4–V4.8 completion attempt on `codex/v4.8-completion-drive`, beginning with V4.4 review corrections and tracking. The owner authorized this expanded sequence on 2026-12-08: implementation and evidence through V4.8, then review. The [Codex completion package](codex/V4_8_COMPLETION/README.md) defines the execution and handoff. Historical evidence remains frozen.
 
 **Code authorization:** V4-400–V4-409 corrections and completion; V4-500–V4-509; V4-600–V4-609; V4-700–V4-709; V4-800–V4-809. Advance automatically after internal dependency gates; final owner review remains pending.

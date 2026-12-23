@@ -1,0 +1,138 @@
+{
+  "cases": {
+    "bounded_bursts": {
+      "capture": {
+        "stderr": {
+          "bytes": 0,
+          "fixture_receipts": [],
+          "receipt_errors": [],
+          "retained_prefix_bytes": 0,
+          "retained_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tail": ""
+        },
+        "stdout": {
+          "bytes": 273,
+          "fixture_receipts": [
+            {
+              "brief_child_kernel_rss": 6701056,
+              "brief_child_payload_bytes": 4194304,
+              "brief_child_pid": 38527,
+              "brief_child_spawn_to_reap_ns": 1184167,
+              "longer_child_payload_bytes": 8388608,
+              "longer_child_pid": 38528,
+              "root_payload_bytes": 25165824,
+              "root_pid": 38521
+            }
+          ],
+          "receipt_errors": [],
+          "retained_prefix_bytes": 273,
+          "retained_prefix_sha256": "24456974e7335b9801ac8806ff6b4edc0d86e59920ea0c7c99491c86d86ce266",
+          "tail": "P05A_EXECUTION {\"root_pid\": 38521, \"root_payload_bytes\": 25165824, \"brief_child_pid\": 38527, \"brief_child_payload_bytes\": 4194304, \"brief_child_kernel_rss\": 6701056, \"brief_child_spawn_to_reap_ns\": 1184167, \"longer_child_pid\": 38528, \"longer_child_payload_bytes\": 8388608}\n"
+        }
+      },
+      "case_started_utc": "2026-12-18T19:56:56.729513+00:00",
+      "case_status": "passed",
+      "command": [
+        "/private/tmp/p05a-timing-qualified-venv/bin/python",
+        "-I",
+        "-B",
+        "-S",
+        "-c",
+        "import os,resource,sys; f=int(sys.argv[1]); c=int(sys.argv[2]); resource.setrlimit(resource.RLIMIT_FSIZE,(f,f)); resource.setrlimit(resource.RLIMIT_CPU,(c,c)); os.execv(sys.executable,[sys.executable,'-B',*sys.argv[3:]])",
+        "134217728",
+        "120",
+        "-c",
+        "\nimport mmap\nimport os\nimport sys\nimport time\n\ndef allocate(mib):\n    size = mib * 2**20\n    region = mmap.mmap(-1, size)\n    for offset in range(0, size, mmap.PAGESIZE):\n        region[offset] = 1\n    return region\n\nimport json\nimport resource\nknown = allocate(24)\nstarted = time.monotonic_ns()\nbrief = os.fork()\nif brief == 0:\n    burst = allocate(4)\n    os._exit(0)\n_, _, brief_usage = os.wait4(brief, 0)\nbrief_ns = time.monotonic_ns() - started\nlonger = os.fork()\nif longer == 0:\n    burst = allocate(8)\n    time.sleep(.25)\n    os._exit(0)\nos.waitpid(longer, 0)\nprint(\"P05A_EXECUTION \" + json.dumps({\n    \"root_pid\": os.getpid(),\n    \"root_payload_bytes\": 24 * 2**20,\n    \"brief_child_pid\": brief,\n    \"brief_child_payload_bytes\": 4 * 2**20,\n    \"brief_child_kernel_rss\": brief_usage.ru_maxrss,\n    \"brief_child_spawn_to_reap_ns\": brief_ns,\n    \"longer_child_pid\": longer,\n    \"longer_child_payload_bytes\": 8 * 2**20,\n}))\n"
+      ],
+      "distinct_process_identities_observed": 2,
+      "elapsed_ns": 325642333,
+      "kernel_reaped_fixture": {
+        "max_rss_bytes": 34979840,
+        "system_cpu_seconds": 0.009500999999999999,
+        "user_cpu_seconds": 0.014692
+      },
+      "max_process_table_sample_gap_ns": 76387459,
+      "max_sampled_tree_rss_bytes": 45875200,
+      "observations": 5,
+      "observed_pids": [
+        38521,
+        38528
+      ],
+      "observed_processes_remaining_after_reap": 0,
+      "peak_concurrent_processes_observed": 2,
+      "returncode": 0,
+      "stop_reasons": [],
+      "usage_interpretation": "sampled RSS sum; kernel wait4 record for fixture"
+    },
+    "force_stop": {
+      "capture": {
+        "stderr": {
+          "bytes": 0,
+          "fixture_receipts": [],
+          "receipt_errors": [],
+          "retained_prefix_bytes": 0,
+          "retained_prefix_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "tail": ""
+        },
+        "stdout": {
+          "bytes": 88,
+          "fixture_receipts": [
+            {
+              "child_payload_bytes": 41943040,
+              "child_pid": 38616,
+              "root_pid": 38610
+            }
+          ],
+          "receipt_errors": [],
+          "retained_prefix_bytes": 88,
+          "retained_prefix_sha256": "500897308481ecd5157eb0259ce154cbbffe7c1cc31673054721768b54748aa5",
+          "tail": "P05A_EXECUTION {\"root_pid\": 38610, \"child_pid\": 38616, \"child_payload_bytes\": 41943040}\n"
+        }
+      },
+      "case_started_utc": "2026-12-18T19:56:57.079441+00:00",
+      "case_status": "held",
+      "command": [
+        "/private/tmp/p05a-timing-qualified-venv/bin/python",
+        "-I",
+        "-B",
+        "-S",
+        "-c",
+        "import os,resource,sys; f=int(sys.argv[1]); c=int(sys.argv[2]); resource.setrlimit(resource.RLIMIT_FSIZE,(f,f)); resource.setrlimit(resource.RLIMIT_CPU,(c,c)); os.execv(sys.executable,[sys.executable,'-B',*sys.argv[3:]])",
+        "134217728",
+        "120",
+        "-c",
+        "\nimport mmap\nimport os\nimport sys\nimport time\n\ndef allocate(mib):\n    size = mib * 2**20\n    region = mmap.mmap(-1, size)\n    for offset in range(0, size, mmap.PAGESIZE):\n        region[offset] = 1\n    return region\n\nimport json\nchild = os.fork()\nif child == 0:\n    time.sleep(.12)\n    burst = allocate(40)\n    time.sleep(4)\n    os._exit(0)\nprint(\"P05A_EXECUTION \" + json.dumps({\n    \"root_pid\": os.getpid(),\n    \"child_pid\": child,\n    \"child_payload_bytes\": 40 * 2**20,\n}), flush=True)\nos.waitpid(child, 0)\n"
+      ],
+      "distinct_process_identities_observed": 2,
+      "elapsed_ns": 272331209,
+      "kernel_reaped_fixture": {
+        "max_rss_bytes": 9961472,
+        "system_cpu_seconds": 0.007548999999999999,
+        "user_cpu_seconds": 0.014513
+      },
+      "max_process_table_sample_gap_ns": 97273125,
+      "max_sampled_tree_rss_bytes": 54558720,
+      "observations": 4,
+      "observed_pids": [
+        38610,
+        38616
+      ],
+      "observed_processes_remaining_after_reap": 0,
+      "peak_concurrent_processes_observed": 2,
+      "returncode": -9,
+      "stop_reasons": [
+        "sampled_rss"
+      ],
+      "usage_interpretation": "sampled RSS sum; kernel wait4 record for fixture"
+    }
+  },
+  "criterion_met": true,
+  "forced_child_seen_by_poll": true,
+  "hard_whole_tree_rss_bound": null,
+  "known_pids_remaining_after_force": [],
+  "longer_child_seen_by_poll": true,
+  "normal_profiler_rss_threshold_bytes": 1879048192,
+  "purpose": "bounded_nonscientific_local_watchdog_exercises",
+  "quick_child_seen_by_poll": false,
+  "wrapper_rss_threshold_bytes_for_forced_stop": 50331648
+}

@@ -1,0 +1,17 @@
+import sys, subprocess,time,json
+from pathlib import Path
+src=Path.cwd().resolve()
+sys.path[:0]=[str(src/"tests/planar_paths"),str(src/"src"),str(src/"scripts")]
+from p05a_software_qualification_fixture import create_p05a_software_qualification
+from inequality_mechanisms.audits.planar_p05a import P05A_SOFTWARE_QUALIFICATION_ID as run
+from inequality_mechanisms.experiments.planar_paths.p05a_bounded_timing import _supervise, _read_secret, DurableSupervisor
+from check_planar_p05a_timing_evidence import inspect_timing_evidence
+work=Path(sys.argv[1]).resolve()
+repo=create_p05a_software_qualification(src,work/"software")
+rev=subprocess.check_output(["git","rev-parse","HEAD"],text=True,cwd=repo).strip()
+folder=work/"custody"
+response=_supervise(repo,folder,run,rev,time.monotonic())
+authority=DurableSupervisor(folder/"authority.json",_read_secret(folder))
+evidence=inspect_timing_evidence(repo,authority,run_id=run)
+print(json.dumps({"monitor":response,"state":evidence["state"],"unique":evidence["verified_unique_rows"]}, indent=2))
+assert evidence["state"]=="verified" and evidence["verified_unique_rows"]==30
