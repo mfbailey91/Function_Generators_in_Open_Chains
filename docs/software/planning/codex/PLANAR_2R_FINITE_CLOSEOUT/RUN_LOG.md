@@ -43,3 +43,23 @@ The grant requires separate qualification before each start. Both
 identities remain unused at this commit. Draft PR #37 is open. Both
 disposable rehearsals and four stop controls passed on `0d6b99d9`.
 Run the gates on the committed grant before admission.
+
+## 2026-12-28 UTC · Qualification corrections
+
+The owner grant is `1c7c048814bb83a14c0cbcd1c51d5b3c6408b740`.
+The first full run on `38f47049` passed 3,470/3,473 directly, with
+427/428 focused. The P00 check used the old branch, the old destination
+test stopped at branch rejection, and the full-tree type count exceeded
+the frozen baseline by two errors in one module. The separate V4.7
+custody test passed with six matching inputs including both archived
+files. Its direct missing-file failure remains reported.
+
+`20b24a3cc051e8f69cc277647fdf612bc5e24108` types the optional keyword
+in the existing caller. The full-tree count returned to 379/67 without
+changing the baseline. Both reduced end-to-end fixtures and four forced
+phase stops passed again, with zero credit. The remaining historical
+destination test now uses a separate temporary Git repository, an exact
+copy of the registered mission, and the actual historical branch to
+exercise the original unregistered-path error. The live generation guard
+is unchanged. The targeted registry, admission and lint tests passed
+32/32. The source gate is being repeated before B. No starts spent.

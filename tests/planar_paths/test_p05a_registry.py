@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -200,15 +201,26 @@ def test_unknown_version_and_misplaced_candidate_do_not_fall_through(
         load_mission_registry(tmp_path, mission_path=fallback)
 
 
-def test_v1_guard_cannot_open_a_p05a_destination() -> None:
+def test_v1_guard_cannot_open_a_p05a_destination(tmp_path: Path) -> None:
+    # Exercise the path rejection on the actual v1 branch. A continuation
+    # must fail the earlier branch check and cannot reach this assertion.
+    mission = Path("docs/software/planning/codex/PLANAR_PATHS/mission.json")
+    fixture = tmp_path.resolve() / "v1"
+    subprocess.run(
+        ["git", "init", "-q", "-b", "codex/planar-load-paths", str(fixture)],
+        check=True,
+    )
+    (fixture / mission).parent.mkdir(parents=True)
+    (fixture / mission).write_bytes((REPO / mission).read_bytes())
     expected = (P05A_RESULT_PARENT / PROBE).as_posix()
     with pytest.raises(ProductionPathError, match="unregistered"):
         preflight_fresh_generation(
-            REPO,
+            fixture,
             registered_root=expected,
             inputs=CampaignInputs("0" * 64, "1" * 64, "2" * 64, "test"),
-            mission_path=Path("docs/software/planning/codex/PLANAR_PATHS/mission.json"),
+            mission_path=mission,
         )
+    assert not (fixture / expected).exists()
     assert not (REPO / expected).exists()
 
 
