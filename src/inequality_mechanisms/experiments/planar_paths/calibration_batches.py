@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from inequality_mechanisms.experiments.planar_paths.acceptance import (
     Attempt,
@@ -79,6 +79,10 @@ def calibration_batches(
     )
 
 
+class _BatchOptions(TypedDict, total=False):
+    work_contracts: Mapping[tuple[str, str, str], TimingWorkContract]
+
+
 def evaluate_batch(
     repo: Path,
     protocol: PlanarProtocol,
@@ -97,6 +101,9 @@ def evaluate_batch(
             | {"phase": "batch_validation"}
         )
     )
+    options: _BatchOptions = {}
+    if work_contracts is not None:
+        options["work_contracts"] = work_contracts
     for observation in iter_calibration_case(
         repo,
         protocol,
@@ -108,7 +115,7 @@ def evaluate_batch(
         include_primary=batch.primary,
         scope=scope,
         emit=emit,
-        **({"work_contracts": work_contracts} if work_contracts is not None else {}),
+        **options,
     ):
         if work_contracts is not None and observation["timed_results"]:
             work = work_contracts[
