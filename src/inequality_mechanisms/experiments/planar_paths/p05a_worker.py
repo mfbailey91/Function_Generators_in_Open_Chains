@@ -19,7 +19,10 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from inequality_mechanisms.audits.p05a_monitored_admission import MODE, TIMING_IDS
+from inequality_mechanisms.audits.p05a_monitored_admission import (
+    MONITORED_IDS,
+    mode_for,
+)
 from inequality_mechanisms.audits.planar_p05a import inspect_p05a_run
 from inequality_mechanisms.audits.v4_production_guard import (
     ProductionSourceError,
@@ -33,6 +36,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_diagnostic import (
     verify_admitted_diagnostic,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    SPATIAL_ID,
     V6_ID,
     monitored_timing_caps,
 )
@@ -281,20 +285,25 @@ def _report_failure(path: Path, exc: Exception) -> None:
 @contextmanager
 def _supervised_lifetime(ticket: Mapping[str, Any]) -> Iterator[None]:
     """Do not let a separately sessioned worker outlive its driver or observer."""
-    if ticket.get("resource_mode") != MODE:
+    run_id = ticket["run_id"]
+    if run_id not in MONITORED_IDS:
+        if "resource_mode" in ticket:
+            raise ValueError("P05A worker mode outside a monitored admission")
         yield
         return
     from .p05a_bounded_timing import bind_progress, job_path, require_worker_monitor
 
     path = Path(ticket["progress_path"])
-    run_id = ticket["run_id"]
-    if run_id not in TIMING_IDS or path != job_path(run_id) / "worker_progress.json":
+    if (
+        ticket.get("resource_mode") != mode_for(run_id)
+        or path != job_path(run_id) / "worker_progress.json"
+    ):
         raise ValueError("P05A monitored job destination differs")
     status = require_worker_monitor(path, run_id)
     role = "verify" if ticket["role"] == "readback" else ticket["attempt"]["phase"]
     if status["role"] != role or status["source_revision"] != ticket["source_revision"]:
         raise ValueError("P05A monitored worker dispatch differs")
-    if run_id == V6_ID:
+    if run_id in (V6_ID, SPATIAL_ID):
         bind_progress(path, run_id, expected=status)
     done = threading.Event()
 
@@ -327,6 +336,26 @@ def _supervised_lifetime(ticket: Mapping[str, Any]) -> Iterator[None]:
         guard.join()
 
 
+def _check_monitored_ticket(ticket: Mapping[str, Any]) -> None:
+    run_id = ticket["run_id"]
+    if run_id != SPATIAL_ID or ticket.get("resource_mode") != mode_for(run_id):
+        raise ValueError("P05A requires a fresh monitored spatial ticket")
+    phase = "verify" if ticket["role"] == "readback" else ticket["attempt"]["phase"]
+    limits = monitored_timing_caps(run_id).phase(phase)
+    if ticket["role"] == "phase" and (
+        phase not in PHASES
+        or ticket["attempt"].get("kind") != "initial"
+        or ticket["attempt"].get("cpu_cap_microseconds")
+        != limits.aggregate_cpu_seconds * 1_000_000
+    ):
+        raise ValueError("P05A spatial worker requires a single initial reservation")
+    if (
+        type(ticket["worker_cpu_seconds"]) is not int
+        or ticket["worker_cpu_seconds"] != limits.worker_cpu_seconds
+    ):
+        raise ValueError("P05A numerical worker CPU ticket differs from role")
+
+
 def main() -> int:
     """Consume only a supervisor control ticket and emit one bounded result."""
     repo = Path(sys.argv[2]).resolve(strict=True)
@@ -347,14 +376,8 @@ def main() -> int:
     if role not in ("phase", "readback"):
         raise ValueError("P05A worker role is not admitted")
     budget, capture = ticket["worker_cpu_seconds"], ticket["capture_bytes"]
-    if ticket["run_id"] in TIMING_IDS:
-        if ticket["run_id"] != V6_ID or ticket.get("resource_mode") != MODE:
-            raise ValueError("P05A requires a fresh monitored v6 ticket")
-        phase = "verify" if role == "readback" else ticket["attempt"]["phase"]
-        if (role == "phase" and phase not in PHASES) or budget != monitored_timing_caps(
-            V6_ID
-        ).phase(phase).worker_cpu_seconds:
-            raise ValueError("P05A numerical worker CPU ticket differs from role")
+    if ticket["run_id"] in MONITORED_IDS:
+        _check_monitored_ticket(ticket)
     _cap(resource.RLIMIT_CPU, budget)
     _cap(resource.RLIMIT_FSIZE, capture)
     with _supervised_lifetime(ticket):

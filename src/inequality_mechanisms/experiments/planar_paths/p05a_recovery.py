@@ -22,6 +22,7 @@ from functools import wraps
 from pathlib import Path
 from typing import (
     Any,
+    ClassVar,
     Concatenate,
     Literal,
     ParamSpec,
@@ -56,6 +57,10 @@ from inequality_mechanisms.audits.v4_production_guard import (
     load_mission_registry,
     sha256_file,
     verify_mission_locks,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    SPATIAL_ID,
+    SPATIAL_STOP_BYTES,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_storage import (
     StorageQuotaBusy,
@@ -106,14 +111,36 @@ class RecoveryLimits:
     rss_bytes: int
     max_attempts: int
 
+    # Keep the six-field ledger unchanged. The admitted scope selects the
+    # concrete limits type, never an extra field supplied in a recovery record.
+    _run_id: ClassVar[str | None] = None
+
+    @staticmethod
+    def for_run(run_id: str | None, **limits: int) -> RecoveryLimits:
+        cls = _SpatialRecoveryLimits if run_id == SPATIAL_ID else RecoveryLimits
+        return cls(**limits)
+
+    @property
+    def rss_stop(self) -> int:
+        return effective_rss_stop(self.rss_bytes, run_id=self._run_id)
+
     def __post_init__(self) -> None:
         if (
             any(type(value) is not int or value <= 0 for value in asdict(self).values())
             or self.combined_bytes < self.retained_bytes
             or self.combined_bytes < self.temporary_bytes
-            or self.rss_bytes > 2**31
+            or (
+                self.rss_bytes != SPATIAL_STOP_BYTES
+                if self._run_id == SPATIAL_ID
+                else self.rss_bytes > 2**31
+            )
         ):
             raise ProductionResumeError("invalid registered recovery limits")
+
+
+class _SpatialRecoveryLimits(RecoveryLimits):
+    __slots__ = ()
+    _run_id = SPATIAL_ID
 
 
 @dataclass(frozen=True, slots=True)
@@ -611,10 +638,7 @@ def _verified_charge(
         )
         and 0 < receipt.cpu_microseconds
         and 0 < receipt.rss_bytes
-        and (
-            receipt.status == "censored"
-            or receipt.rss_bytes <= effective_rss_stop(limits.rss_bytes)
-        )
+        and (receipt.status == "censored" or receipt.rss_bytes <= limits.rss_stop)
         and receipt.combined_bytes
         >= max(receipt.retained_bytes, receipt.temporary_bytes),
         "P05A meter receipt is inconsistent with the exact attempt or resource caps",
@@ -1871,7 +1895,9 @@ def _admitted_recovery_limits(
 
     try:
         configuration = json.loads(raw_config, object_pairs_hook=unique_keys)
-        limits = RecoveryLimits(**configuration["recovery_limits"])
+        limits = RecoveryLimits.for_run(
+            configuration.get("run_id"), **configuration["recovery_limits"]
+        )
         seconds = {
             phase: configuration["allowance"][key]
             for phase, key in _PHASE_FIELDS.items()

@@ -148,3 +148,58 @@ def test_v6_rejects_a_self_consistent_deployment_different_from_v5(timing):
     config["lifecycle"].update(memory.v6_sampling_policy())
     with pytest.raises(ValueError, match="original v5 deployment"):
         memory.derive_monitored_record(design, config, REPO)
+
+
+def test_only_spatial_contract_can_change_observed_ceiling(timing, monkeypatch):
+    from inequality_mechanisms.audits.p05a_monitored_admission import SPATIAL_MODE
+
+    timing_design, timing_config, _ = timing
+    run = memory.SPATIAL_ID
+    spatial = replace(
+        timing_design,
+        run_id=run,
+        settings=(129, 32, 256),
+        graph=verified_historical_dimensions(REPO, run),
+    )
+    ceiling, stop = 4 << 30, 3584 << 20
+    config = timing_config | {
+        "resource_mode": SPATIAL_MODE,
+        "run_id": run,
+        "settings": list(spatial.settings),
+        "limits": timing_config["limits"] | {"peak_rss_bytes": ceiling},
+        "recovery_limits": timing_config["recovery_limits"] | {"rss_bytes": stop},
+        "lifecycle": timing_config["lifecycle"]
+        | memory.v6_sampling_policy()
+        | {
+            "observed_ceiling_bytes": ceiling,
+            "observed_early_stop_bytes": stop,
+            "reserve_bytes": ceiling - stop,
+        },
+    }
+    with pytest.raises(ValueError, match="approved M4 Max deployment"):
+        memory.derive_monitored_record(spatial, config, REPO)
+    monkeypatch.setattr(memory, "_deployment", lambda *_: {"fixture": True})
+    record = memory.derive_monitored_record(spatial, config, REPO)
+    assert record["resource_mode"] == SPATIAL_MODE
+    assert record["known_component_bytes_by_stage"]["sealed_readback"] == 1_674_998_855
+    assert record["monitor"]["reserve_bytes"] == 512 << 20
+    assert record["static_v3_qualified"] is False
+    for field in record["monitor"]:
+        changed = config | {"lifecycle": config["lifecycle"] | {field: None}}
+        with pytest.raises(ValueError, match="stop policy"):
+            memory.derive_monitored_record(spatial, changed, REPO)
+    for field, key in (("limits", "peak_rss_bytes"), ("recovery_limits", "rss_bytes")):
+        with pytest.raises(ValueError, match="stop policy"):
+            memory.derive_monitored_record(
+                spatial,
+                config | {field: config[field] | {key: config[field][key] + 1}},
+                REPO,
+            )
+    with pytest.raises(ValueError, match="exact timing design"):
+        memory.derive_monitored_record(
+            spatial, config | {"resource_mode": timing_config["resource_mode"]}, REPO
+        )
+    with pytest.raises(ValueError, match="stop policy"):
+        memory.derive_monitored_record(
+            timing_design, timing_config | {"limits": config["limits"]}, REPO
+        )

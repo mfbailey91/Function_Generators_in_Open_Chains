@@ -1,4 +1,4 @@
-"""Exact resource limits for the registered one-shot timing attempts."""
+"""Exact resource limits for the registered one-shot diagnostic attempts."""
 
 from __future__ import annotations
 
@@ -6,6 +6,9 @@ from dataclasses import dataclass
 
 V5_ID = "p05a_probe_timing_v5"
 V6_ID = "p05a_probe_timing_v6"
+SPATIAL_ID = "p05a_probe_spatial_v1"
+SPATIAL_CEILING_BYTES = 4 * 1024**3
+SPATIAL_STOP_BYTES = 3584 * 1024**2
 
 V6_POLL_MS = 200
 V6_WARNING_GAP_MS = 2_000
@@ -77,6 +80,20 @@ _V5 = MonitoredTimingCaps(
 )
 
 
+_SPATIAL_PHASE = MonitoredPhaseCaps(93_600, 90_000, 115_200)
+_SPATIAL = MonitoredTimingCaps(
+    _SPATIAL_PHASE,
+    _SPATIAL_PHASE,
+    _SPATIAL_PHASE,
+    288_000,
+    360_000,
+    7_200,
+    14_400,
+)
+
+
 def monitored_timing_caps(run_id: str) -> MonitoredTimingCaps:
     """Return the published caps without granting any authority to launch."""
+    if run_id == SPATIAL_ID:
+        return _SPATIAL
     return _V5 if run_id in (V5_ID, V6_ID) else _ORIGINAL

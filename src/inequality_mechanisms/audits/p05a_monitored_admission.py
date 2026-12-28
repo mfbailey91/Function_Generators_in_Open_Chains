@@ -1,4 +1,4 @@
-"""Preserve the timing attempt chain and admit only the approved v6 diagnostic."""
+"""Preserve all timing attempts and admit only the approved spatial diagnostic."""
 
 from __future__ import annotations
 
@@ -28,15 +28,20 @@ from inequality_mechanisms.audits.v4_production_guard import (
     sha256_file,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    SPATIAL_CEILING_BYTES,
+    SPATIAL_STOP_BYTES,
+    V6_WALL_RESERVE_SECONDS,
+    monitored_timing_caps,
+    v6_sampling_policy,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    SPATIAL_ID as SPATIAL_ID,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
     V5_ID as V5_ID,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
     V6_ID as V6_ID,
-)
-from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
-    V6_WALL_RESERVE_SECONDS,
-    monitored_timing_caps,
-    v6_sampling_policy,
 )
 
 MODE = "monitored_timing_once_v1"
@@ -46,6 +51,9 @@ V3_ID = "p05a_probe_timing_v3"
 V4_ID = "p05a_probe_timing_v4"
 _TIMING_ORDER = (TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID, V6_ID)
 TIMING_IDS = frozenset(_TIMING_ORDER)
+SPATIAL_MODE = "monitored_spatial_once_v1"
+MONITORED_IDS = TIMING_IDS | {SPATIAL_ID}
+SPATIAL_BASELINE = "84a803f00ee0ce22acb70d1b0998119c731fd78d"
 V5_ADMISSION = "236e76badcb8cc2d2e41a5fdab44beec85c29c9a"
 V4_ADMISSION = "f449f27e061a93c9cca5c3406df31a441c50038f"
 V3_ADMISSION = "b1d50e123b5c1274f2988fa803aa2d6be65f16a6"
@@ -58,6 +66,12 @@ BUDGET = RunInput(
     (PLAN / "bounded_attempt.json").as_posix(),
     "4a628b3e74c5d072b922b2c959b2e08f91b59b5d547c0a6fa75a56fcf5d77596",
 )
+SPATIAL_BUDGET = RunInput(
+    (PLAN / "spatial_v1/admission.draft.json").as_posix(),
+    "0a97468dd190a1a6e9968fbf95851c85a00b5e0fe73fe8e592d0e069b2b2ec52",
+)
+SPATIAL_GEOMETRY = ADMISSIONS / f"{SPATIAL_ID}_geometry.json"
+SPATIAL_QUALIFICATION = ADMISSIONS / f"{SPATIAL_ID}_qualification.json"
 CLOCK = ADMISSIONS / f"{TIMING_ID}_clock.json"
 MEMORY = ADMISSIONS / f"{TIMING_ID}_memory.json"
 AUTHORIZATION = ADMISSIONS / f"{TIMING_ID}_authorization.json"
@@ -123,6 +137,14 @@ _CONFIG_KEYS = (
 _PIN_KEYS = ("resource_mode", "bounded_attempt", "memory_preflight", "authorization")
 
 
+def mode_for(run_id: str) -> str:
+    if run_id == SPATIAL_ID:
+        return SPATIAL_MODE
+    if run_id not in TIMING_IDS:
+        raise RunAdmissionError("P05A requires an exact monitored ID")
+    return MODE
+
+
 def clock_path(run_id: str) -> Path:
     return _admission_path(run_id, "clock")
 
@@ -136,8 +158,7 @@ def authorization_path(run_id: str) -> Path:
 
 
 def _admission_path(run_id: str, record: str) -> Path:
-    if run_id not in TIMING_IDS:
-        raise RunAdmissionError("P05A requires an exact monitored timing ID")
+    mode_for(run_id)
     return ADMISSIONS / f"{run_id}_{record}.json"
 
 
@@ -155,8 +176,8 @@ def pointer(path: Path, document: Mapping[str, Any]) -> dict[str, str]:
 
 
 def _approved_budget(run_id: str) -> dict[str, Any]:
-    if run_id not in (V5_ID, V6_ID):
-        raise RunAdmissionError("P05A phase-specific budgets require v5 or v6")
+    if run_id not in (V5_ID, V6_ID, SPATIAL_ID):
+        raise RunAdmissionError("P05A phase-specific budget is unavailable")
     caps = monitored_timing_caps(run_id)
     return {
         "max_cpu_seconds": caps.aggregate_cpu_seconds,
@@ -172,7 +193,18 @@ def _approved_budget(run_id: str) -> dict[str, Any]:
                 "phase_wall_termination_reserve_seconds": V6_WALL_RESERVE_SECONDS,
                 **v6_sampling_policy(),
             }
-            if run_id == V6_ID
+            if run_id in (V6_ID, SPATIAL_ID)
+            else {}
+        ),
+        **(
+            {
+                "observed_ceiling_bytes": SPATIAL_CEILING_BYTES,
+                "observed_early_stop_bytes": SPATIAL_STOP_BYTES,
+                "reserve_bytes": SPATIAL_CEILING_BYTES - SPATIAL_STOP_BYTES,
+                "memory_assurance": "observed_only",
+                "numerical_retries": 0,
+            }
+            if run_id == SPATIAL_ID
             else {}
         ),
     }
@@ -215,6 +247,10 @@ def _apply_phase_budgets(payload: dict[str, Any]) -> None:
 
 def budget(repo: Path, run_id: str = TIMING_ID) -> dict[str, Any]:
     """The supplied proposal is immutable and confers no authority on its own."""
+    if run_id == SPATIAL_ID:
+        from .p05a_spatial_admission import spatial_budget
+
+        return spatial_budget(repo)
     payload = _duplicate_safe_json(_verified_input_file(repo, BUDGET))
     if (
         run_id not in TIMING_IDS
@@ -238,6 +274,34 @@ def authorization(
     predecessor: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Keep the owner's instruction distinct from the scope applied here."""
+    if run_id == SPATIAL_ID:
+        if predecessor is not None:
+            raise RunAdmissionError("P05A spatial scope has no timing predecessor")
+        return {
+            "schema_version": "planar.paths.p05a.spatial_authorization.v1",
+            "owner_instruction": (
+                "Approved. Qualify and admit Study A on PR #35, then launch one "
+                "fresh 129/32/256 attempt with 80 CPU-hours, 100 elapsed hours, "
+                "4 GiB monitored memory and zero retries. Continue through verified "
+                "readback or a documented stop."
+            ),
+            "instruction_date": "2026-12-27",
+            "provenance": "Owner approval in Codex of the Study A draft on PR #35.",
+            "applied_scope": (
+                "One generation, one independent replay, one sealed numerical "
+                "readback and required offline verification. Include geometry "
+                "preparation in handoff costs. Sampled memory may miss transient "
+                "peaks. Stop at 3.5 GiB. No other scientific run is authorized."
+            ),
+            "reviewed_revision": SPATIAL_BASELINE,
+            "run_id": run_id,
+            "source_revision": source,
+            "resource_mode": SPATIAL_MODE,
+            "bounded_attempt": asdict(SPATIAL_BUDGET),
+            "static_v3_qualified": False,
+            "selected_ticks": 256,
+            "approved_budget": _approved_budget(run_id),
+        }
     if run_id in _PREDECESSOR_PINS:
         locked = _predecessor_input(predecessor, run_id)
         if run_id == V6_ID:
@@ -383,11 +447,14 @@ def authorization(
 
 def is_monitored(config: Mapping[str, Any]) -> bool:
     """Recognize a validated config. This predicate never grants admission."""
-    return config.get("resource_mode") == MODE
+    return config.get("resource_mode") == MODE or (
+        config.get("resource_mode") == SPATIAL_MODE
+        and config.get("run_id") == SPATIAL_ID
+    )
 
 
 def monitored_registry(mission: Mapping[str, Any]) -> bool:
-    """Permit only a contiguous chain of explicitly registered timing attempts."""
+    """Spatial admission requires the complete, separate timing history."""
     if "monitored_admissions" not in mission:
         return False
     selection = mission["monitored_admissions"]
@@ -397,15 +464,17 @@ def monitored_registry(mission: Mapping[str, Any]) -> bool:
         or "memory_qualifications" in mission
         or not isinstance(roster, Mapping)
         or not isinstance(selection, Mapping)
-        or set(selection)
-        not in tuple(
-            set(_TIMING_ORDER[:length]) for length in range(1, len(_TIMING_ORDER) + 1)
+        or (
+            set(selection) != MONITORED_IDS
+            and set(selection) != set(_TIMING_ORDER[: len(selection)])
         )
+        or not selection
         or any(
             not isinstance(pin, Mapping)
             or set(pin) != set(_pin_keys(run_id))
-            or pin["resource_mode"] != MODE
-            or pin["bounded_attempt"] != asdict(BUDGET)
+            or pin["resource_mode"] != mode_for(run_id)
+            or pin["bounded_attempt"]
+            != asdict(SPATIAL_BUDGET if run_id == SPATIAL_ID else BUDGET)
             or not isinstance(roster.get(run_id), Mapping)
             or roster[run_id].get("status") != "admitted"
             for run_id, pin in selection.items()
@@ -438,12 +507,19 @@ def config_body(
     """Build the complete workload before the derived runtime and memory digests."""
     run = spec["run"]
     run_id = run["run_id"]
+    if run_id == SPATIAL_ID and spec.get("source_revision") != source:
+        raise RunAdmissionError("P05A spatial work requires source-bound receipts")
     return {
         **run,
         "schema_version": "planar.paths.run_config.p05a.v1",
         "status": "admitted",
         "protocol_sha256": spec["protocol"]["sha256"],
-        "bounded_attempt": asdict(BUDGET),
+        "bounded_attempt": asdict(SPATIAL_BUDGET if run_id == SPATIAL_ID else BUDGET),
+        **(
+            {name: spec[name] for name in ("geometry", "qualification", "preparation")}
+            if run_id == SPATIAL_ID
+            else {}
+        ),
         "authorization": pointer(
             authorization_path(run_id),
             authorization(source, run_id, predecessor=predecessor),
@@ -471,25 +547,33 @@ def config_body(
 def _registered_resources(
     repo: Path, config: dict[str, Any], config_lock: dict[str, str]
 ) -> dict[str, Any]:
-    """Rebuild the whole plan from the frozen v5 plan and v6 config only."""
-    resources = json.loads(_git(repo, "show", f"{V5_ADMISSION}:{RESOURCE_PLAN}"))
+    """Layer only the selected registration onto the immutable prior plan."""
+    run_id = config["run_id"]
+    spatial = run_id == SPATIAL_ID
+    baseline = SPATIAL_BASELINE if spatial else V5_ADMISSION
+    resources = json.loads(_git(repo, "show", f"{baseline}:{RESOURCE_PLAN}"))
     if not isinstance(resources, dict):
         raise RunAdmissionError("P05A resource plan is malformed")
-    run_id = config["run_id"]
-    if run_id != V6_ID or resources["registered_budget"]["run_id"] != V5_ID:
-        raise RunAdmissionError("P05A requires the spent v5 timing registration")
-    resources["v5_spent_timing_registration"] = resources["registered_budget"]
-    predecessor = next(
-        row for row in resources["proposed_probes"] if row["run_id"] == V5_ID
-    )
-    resources["proposed_probes"].append({**predecessor, "run_id": run_id})
+    if spatial:
+        if resources["registered_budget"]["run_id"] != V6_ID:
+            raise RunAdmissionError("P05A requires the spent v6 timing registration")
+        resources["v6_spent_timing_registration"] = resources["registered_budget"]
+        resources["process_tree_rss_max_bytes"] = SPATIAL_CEILING_BYTES
+    else:
+        if run_id != V6_ID or resources["registered_budget"]["run_id"] != V5_ID:
+            raise RunAdmissionError("P05A requires the spent v5 timing registration")
+        resources["v5_spent_timing_registration"] = resources["registered_budget"]
+        predecessor = next(
+            row for row in resources["proposed_probes"] if row["run_id"] == V5_ID
+        )
+        resources["proposed_probes"].append({**predecessor, "run_id": run_id})
     resources.update(
         authorization="explicit_registered_admissions",
         registered_budget={
             "run_id": run_id,
-            "resource_mode": MODE,
+            "resource_mode": mode_for(run_id),
             "config": config_lock,
-            "bounded_attempt": asdict(BUDGET),
+            "bounded_attempt": asdict(SPATIAL_BUDGET if spatial else BUDGET),
             "static_v3_qualified": False,
             "allowance": config["allowance"],
             "lifecycle": config["lifecycle"],
@@ -505,6 +589,8 @@ def _registered_resources(
 
 
 def _pin_keys(run_id: str) -> tuple[str, ...]:
+    if run_id == SPATIAL_ID:
+        return (*_PIN_KEYS, "geometry", "qualification")
     return (*_PIN_KEYS, "predecessor") if run_id in _PREDECESSOR_PINS else _PIN_KEYS
 
 
@@ -540,7 +626,9 @@ def validate_workload(config: Mapping[str, Any], spec: Mapping[str, Any]) -> str
     try:
         first = config["timing_work"]["generation"]
         source = first["source_revision"]
-        if not isinstance(source, str):
+        if not isinstance(source, str) or (
+            spec["run"]["run_id"] == SPATIAL_ID and source != spec["source_revision"]
+        ):
             raise ValueError("invalid monitored revision")
         expected = config_body(spec, source, predecessor=config.get("predecessor"))
         for phase in PHASES:
@@ -786,7 +874,12 @@ def verify_monitored_scope(
 ) -> None:
     if validate_selector(mission, config):
         run_id = config["run_id"]
-        if run_id != V6_ID and not read_only:
+        if run_id == SPATIAL_ID:
+            from .p05a_spatial_admission import verify_spatial_scope
+
+            verify_spatial_scope(repo, mission, config, read_only=read_only)
+            return
+        if not read_only:
             raise RunAdmissionError(
                 "P05A previous timing is historical and cannot restart"
             )
@@ -817,7 +910,11 @@ def verify_monitored_scope(
                 separate_custody=run_id in (V5_ID, V6_ID),
             )
         source = validate_workload(config, budget(repo, run_id))
-        if run_id == V6_ID:
+        if run_id == V6_ID and SPATIAL_ID in mission["monitored_admissions"]:
+            _check_historical_admission(
+                repo, mission, V6_ID, _admission_at(repo, SPATIAL_BASELINE)
+            )
+        elif run_id == V6_ID:
             lock = mission["run_admissions"][run_id]["inputs"]["config"]
             plan = _registered_resources(repo, dict(config), lock)
             _verified_input_file(repo, RunInput(**pointer(RESOURCE_PLAN, plan)))

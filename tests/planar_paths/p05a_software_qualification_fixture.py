@@ -11,9 +11,10 @@ from pathlib import Path
 from typing import Any
 
 from inequality_mechanisms.audits.p05a_monitored_admission import (
+    MONITORED_IDS,
+    SPATIAL_ID,
     SUCCESSOR_ID,
     TIMING_ID,
-    TIMING_IDS,
     V3_ID,
     V4_ID,
     V5_ID,
@@ -65,17 +66,24 @@ def _write_json(path: Path, value: dict[str, Any]) -> None:
 
 
 def reserved_test_repo(source: Path, scratch: Path, run_id: str) -> Path:
-    """Keep refusal checks on a reserved registry even after timing opens."""
+    """Keep refusal checks on a reserved registry after a diagnostic opens."""
     run = inspect_p05a_run(source, run_id)
     if run.status == "reserved":
         return source
-    if run_id not in TIMING_IDS:
-        raise AssertionError("Only timing may leave the reserved state")
+    if run_id not in MONITORED_IDS:
+        raise AssertionError("Only monitored runs may leave the reserved state")
     repo = scratch / "reserved"
     manifest = repo / P05A_MISSION_REL
     manifest.parent.mkdir(parents=True)
     payload = json.loads(_git(source, "show", f"{_RESERVED}:{P05A_MISSION_REL}"))
-    order = (TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID, V6_ID)
+    order = (
+        SPATIAL_ID if run_id == SPATIAL_ID else TIMING_ID,
+        SUCCESSOR_ID,
+        V3_ID,
+        V4_ID,
+        V5_ID,
+        V6_ID,
+    )
     for successor in order[1 : order.index(run_id) + 1]:
         payload["stages"][0]["result_roots"].append(
             (P05A_RESULT_PARENT / successor).as_posix()
@@ -109,7 +117,7 @@ def _clone_database(source: Path, destination: Path) -> None:
             str(P05A_MISSION_REL.parent / "admissions"),
             *(
                 str(P05A_PROTOCOL_REL.parent / f"{run}.json")
-                for run in sorted(TIMING_IDS)
+                for run in sorted(MONITORED_IDS)
             ),
             str(P05A_RESULT_PARENT),
         )

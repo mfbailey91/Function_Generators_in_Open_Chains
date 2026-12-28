@@ -1,4 +1,4 @@
-"""One supervised P05A timing attempt, with sampled process-tree accounting.
+"""One supervised P05A diagnostic attempt, with sampled process-tree accounting.
 
 The outside process never does numerical work. Each of its three children
 operates the admitted execution API in a fresh interpreter. Each in turn
@@ -31,8 +31,10 @@ from typing import Any, NoReturn
 
 from inequality_mechanisms.audits.p05a_monitored_admission import (
     MODE,
+    MONITORED_IDS,
+    SPATIAL_MODE,
     TIMING_ID,
-    TIMING_IDS,
+    _approved_budget,
     budget,
 )
 from inequality_mechanisms.audits.p05a_monitored_admission import (
@@ -51,6 +53,9 @@ from inequality_mechanisms.experiments.planar_paths.p05a_meter import (
     DurableSupervisor,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    SPATIAL_CEILING_BYTES,
+    SPATIAL_ID,
+    SPATIAL_STOP_BYTES,
     V5_ID,
     V6_ID,
     V6_WALL_RESERVE_SECONDS,
@@ -66,7 +71,8 @@ from inequality_mechanisms.experiments.v4.population_phase_b_limits import _cpu
 from . import p05a_sampling as sampling
 from .p05a_tree import observed_starts, still_observed
 
-_SAMPLED = (V6_ID, P05A_SOFTWARE_QUALIFICATION_ID)
+_ACTIVE = (SPATIAL_ID, P05A_SOFTWARE_QUALIFICATION_ID)
+_SAMPLED = (V6_ID, *_ACTIVE)
 
 _ROLES = ("generation", "independent_replay", "verify")
 _WALL_TERMINATION_RESERVE = V6_WALL_RESERVE_SECONDS
@@ -125,8 +131,44 @@ def _digest(data: object) -> str:
 
 def job_path(run_id: str = TIMING_ID) -> Path:
     """Locate a fixed host-local claim across source checkouts."""
-    _check(run_id in TIMING_IDS, "Unknown monitored timing run")
+    _check(run_id in MONITORED_IDS, "Unknown monitored diagnostic run")
+    if run_id == SPATIAL_ID:
+        # HOME is configurable. A changed environment must never mint another
+        # identity for a spent claim.
+        import pwd
+
+        return (
+            Path(pwd.getpwuid(os.getuid()).pw_dir)
+            / "Library/Application Support/Function Generators in Open Chains"
+            / "P05A/Study A"
+            / SPATIAL_ID
+        )
     return Path("/tmp").resolve() / f"planar-{os.getuid()}-{run_id}"
+
+
+def _require_private_directory(path: Path) -> None:
+    info = path.lstat()
+    _check(
+        stat.S_ISDIR(info.st_mode)
+        and stat.S_IMODE(info.st_mode) == 0o700
+        and info.st_uid == os.getuid()
+        and path.resolve(strict=True) == path,
+        "Expected a private, unaliased P05A custody directory",
+    )
+
+
+def require_spatial_location(repo: Path) -> None:
+    """Require the durable execution checkout beside the private claim."""
+    parent = job_path(SPATIAL_ID).parent
+    _require_private_directory(parent)
+    _check(
+        repo == parent / "work" and repo.resolve(strict=True) == repo,
+        "Unexpected spatial execution checkout",
+    )
+
+
+def _rss_stop(run_id: str) -> int:
+    return SPATIAL_STOP_BYTES if run_id == SPATIAL_ID else 1792 * 1024**2
 
 
 _OBSERVER_KEYS = (
@@ -270,7 +312,7 @@ def driver_observer_failure(*, force: bool = False) -> str | None:
     """Only a monitored phase driver has an outer observer to check."""
     if _DRIVER_OBSERVER is not None:
         return _DRIVER_OBSERVER.failure(force=force)
-    if _CURRENT is not None and _CURRENT[2] in TIMING_IDS:
+    if _CURRENT is not None and _CURRENT[2] in MONITORED_IDS:
         return "observer_lost missing driver binding"
     return None
 
@@ -279,7 +321,7 @@ def bind_progress(
     path: Path, run_id: str | None = None, *, expected: Mapping[str, Any] | None = None
 ) -> None:
     global _PROGRESS
-    if run_id == V6_ID and _PROGRESS is not None:
+    if run_id in (V6_ID, SPATIAL_ID) and _PROGRESS is not None:
         require_bound_progress(path)
         return
     _PROGRESS = (path, require_worker_monitor(path, run_id, expected=expected))
@@ -291,7 +333,7 @@ def require_bound_progress(path: Path) -> None:
         raise RunAdmissionError("Missing P05A worker monitor binding")
     expected = _PROGRESS[1]
     latest = require_worker_monitor(path, expected=expected)
-    if latest["run_id"] == V6_ID:
+    if latest["run_id"] in (V6_ID, SPATIAL_ID):
         expected.update(latest)
 
 
@@ -379,17 +421,14 @@ def drive_phase() -> None:
             and job["token"] == _digest(dispatch["nonce"])
             and role == _ROLES[len(job["phases"])]
             and job["repo"] == str(repo)
-            and (run not in TIMING_IDS or folder == job_path(run)),
+            and (run not in MONITORED_IDS or folder == job_path(run)),
             "Invalid phase dispatch",
         )
-    if run in _SAMPLED:
-        _DRIVER_OBSERVER = _DriverObserver(folder / "worker_progress.json", job)
+    _check(run in _ACTIVE, "Historical timing dispatch")
+    _DRIVER_OBSERVER = _DriverObserver(folder / "worker_progress.json", job)
     _CURRENT = (authority, role, run)
     require_active_supervisor(authority, role, run)
     worker_source_revision(repo, job["source_revision"])
-    _check(run in _SAMPLED, "Historical timing dispatch")
-    if run == V6_ID and role == "generation":
-        _verify_previous_attempts(repo)
     identity = saved_diagnostic_identity(repo, run, authority)
     _check((role == "generation") == (identity is None), "Wrong identity handoff")
     if role == "verify":
@@ -427,8 +466,10 @@ def _watch_limits(row: Json, run_id: str = TIMING_ID) -> str | None:
     phase = caps.phase(row["role"])
     # The one-shot numerical lifecycle cannot spend the allowance approved
     # for offline verification and handoff. Keep time to stop and reap.
-    wall_reserve = _WALL_TERMINATION_RESERVE if run_id in (V5_ID, V6_ID) else 0
-    if row["peak_tree_rss_bytes"] > 1792 * 1024**2:
+    wall_reserve = (
+        _WALL_TERMINATION_RESERVE if run_id in (V5_ID, V6_ID, SPATIAL_ID) else 0
+    )
+    if row["peak_tree_rss_bytes"] > _rss_stop(run_id):
         return "observed_rss"
     if run_id in _SAMPLED:
         if row["max_gap_seconds"] > sampling.HARD:
@@ -475,6 +516,7 @@ def _sample(
     phase_start: float,
     baseline: float,
     driver: int,
+    run_id: str = TIMING_ID,
 ) -> None:
     own = os.getpid()
     _check(own in sample, "Missing process-tree observer")
@@ -506,7 +548,8 @@ def _sample(
         samples=row["samples"] + 1,
         observed_tree_rss_bytes=rss,
         peak_tree_rss_bytes=max(row["peak_tree_rss_bytes"], rss),
-        observed_ceiling_breach=row["observed_ceiling_breach"] or rss > 2**31,
+        observed_ceiling_breach=row["observed_ceiling_breach"]
+        or rss > (SPATIAL_CEILING_BYTES if run_id == SPATIAL_ID else 2**31),
         max_gap_seconds=max(row["max_gap_seconds"], now - last),
         total_wall_seconds=now - start,
         wall_seconds=now - phase_start,
@@ -626,6 +669,7 @@ def _teardown_sample(job: Json, row: Json, baseline: float, phase_start: float) 
         phase_start=phase_start,
         baseline=baseline,
         driver=-1,
+        run_id=job["run_id"],
     )
     sampling.record_interval(
         row,
@@ -688,6 +732,7 @@ def _observe(
                 phase_start=phase_start,
                 baseline=baseline,
                 driver=driver.pid,
+                run_id=run_id,
             )
             sampling.record_interval(
                 row,
@@ -978,9 +1023,9 @@ def _verify_totals(job: Json, identity: ProductionIdentity) -> None:
     online_wall = caps.wall_seconds - caps.handoff_wall_seconds
     _check(
         job["state"] == "completed"
-        and job["resource_mode"] == MODE
+        and job["resource_mode"] == (SPATIAL_MODE if run == SPATIAL_ID else MODE)
         and job["static_v3_qualified"] is False
-        and run in (*TIMING_IDS, P05A_SOFTWARE_QUALIFICATION_ID)
+        and run in (*MONITORED_IDS, P05A_SOFTWARE_QUALIFICATION_ID)
         and identity.campaign_id.rsplit("/", 1)[-1] == run
         and job["identity"] == asdict(identity)
         and job["source_revision"] == identity.source_revision
@@ -989,7 +1034,10 @@ def _verify_totals(job: Json, identity: ProductionIdentity) -> None:
         and job["total_cpu_seconds"] <= online_cpu
         and _positive(job["total_wall_seconds"])
         and job["total_wall_seconds"] <= online_wall
-        and (run not in (V5_ID, V6_ID) or job.get("approved_caps") == asdict(caps))
+        and (
+            run not in (V5_ID, V6_ID, SPATIAL_ID)
+            or job.get("approved_caps") == asdict(caps)
+        )
         and (
             run not in _SAMPLED
             or (
@@ -1007,7 +1055,7 @@ def _verify_totals(job: Json, identity: ProductionIdentity) -> None:
             and row["samples"] > 0
             and type(row["returncode"]) is int
             and row["returncode"] == 0
-            and 0 < row["peak_tree_rss_bytes"] <= 1792 * 1024**2
+            and 0 < row["peak_tree_rss_bytes"] <= _rss_stop(run)
             and row["observed_ceiling_breach"] is False
             and not row.get("stop")
             and all(
@@ -1056,7 +1104,7 @@ def verified_monitor_report(
         job = state[_KEY]
     run = job["run_id"]
     _check(
-        run not in TIMING_IDS or authority.path.parent == job_path(run),
+        run not in MONITORED_IDS or authority.path.parent == job_path(run),
         "Wrong monitor authority",
     )
     _verify_totals(job, identity)
@@ -1134,7 +1182,7 @@ def _supervise(
 
     _check(
         (
-            run_id == V6_ID
+            run_id == SPATIAL_ID
             and folder == job_path(run_id)
             and prepared is not None
             and prepared.path.parent == folder
@@ -1151,7 +1199,7 @@ def _supervise(
         run_id=run_id,
         state="running",
         source_revision=revision,
-        resource_mode=MODE,
+        resource_mode=SPATIAL_MODE if run_id == SPATIAL_ID else MODE,
         static_v3_qualified=False,
         start=start,
         start_civil=time.time() - (time.monotonic() - start),
@@ -1163,7 +1211,7 @@ def _supervise(
             "Worker CPU is measured at reap. Total includes all supervised processes."
         ),
     )
-    if run_id == V6_ID:
+    if run_id == SPATIAL_ID:
         job["approved_caps"] = asdict(caps)
     if prepared is not None:
         with authority._transaction(write=True) as state:
@@ -1227,7 +1275,7 @@ def _supervise(
 
 
 def _lock_path() -> Path:
-    return Path("/tmp").resolve() / f"planar-{os.getuid()}-p05a-timing.lock"
+    return job_path(SPATIAL_ID).parent / "spatial.lock"
 
 
 def _lock_host(fd: int) -> None:
@@ -1281,9 +1329,11 @@ def _coordinator_limits(run_id: str, *, apply: bool = True) -> None:
 def coordinate(lock_fd: int) -> None:
     """Enter the signed starting claim only with the inherited host lock."""
     repo = Path.cwd().resolve(strict=True)
-    folder = job_path(V6_ID)
+    folder = job_path(SPATIAL_ID)
     try:
         _lock_host(lock_fd)
+        require_spatial_location(repo)
+        _require_private_directory(folder)
         _check(
             sys.flags.isolated
             and sys.dont_write_bytecode
@@ -1296,13 +1346,13 @@ def coordinate(lock_fd: int) -> None:
         _check(
             initial["state"] == "starting"
             and initial["repo"] == str(repo)
-            and initial["run_id"] == V6_ID
+            and initial["run_id"] == SPATIAL_ID
             and not os.path.lexists(repo / initial["root"]),
             "The detached coordinator lost its fresh successor claim",
         )
         _write(folder / "status.json", dict(initial, pid=os.getpid()))
         try:
-            _coordinator_limits(V6_ID)
+            _coordinator_limits(SPATIAL_ID)
         except BaseException as exc:
             failed = dict(
                 initial, state="failed", reason=f"{type(exc).__name__}: {exc}"[:500]
@@ -1315,7 +1365,7 @@ def coordinate(lock_fd: int) -> None:
         _supervise(
             repo,
             folder,
-            V6_ID,
+            SPATIAL_ID,
             initial["source_revision"],
             initial["start"],
             prepared=authority,
@@ -1327,52 +1377,34 @@ def coordinate(lock_fd: int) -> None:
 def _ready_successor(repo: Path) -> Json:
     from inequality_mechanisms.audits.p05a_launch_readiness import launch_readiness
 
-    spec = budget(repo, V6_ID)
-    ready = launch_readiness(repo, V6_ID)
+    spec = budget(repo, SPATIAL_ID)
+    ready = launch_readiness(repo, SPATIAL_ID)
     _check(
         ready["decision"] == "ready"
         and not ready["blockers"]
-        and ready.get("run_id") == V6_ID
-        and ready.get("resource_mode") == MODE
+        and ready.get("run_id") == SPATIAL_ID
+        and ready.get("resource_mode") == SPATIAL_MODE
+        and ready.get("approved_budget") == _approved_budget(SPATIAL_ID)
         and ready["registry_status"] == "admitted"
         and ready["verified_predecessor_locks"] == 36
-        and list(ready["shape"]) == [65, 32, 512]
+        and list(ready["shape"]) == [129, 32, 256]
         and ready["registered_root"] == spec["destination"]
         and not os.path.lexists(repo / spec["destination"]),
         f"Admission held: {ready}",
     )
-    _coordinator_limits(V6_ID, apply=False)
+    _coordinator_limits(SPATIAL_ID, apply=False)
     return ready
 
 
-def _verify_previous_attempts(repo: Path) -> None:
-    from inequality_mechanisms.audits.p05a_monitored_admission import (
-        _predecessor_input,
-    )
-    from inequality_mechanisms.audits.planar_p05a import load_p05a_diagnostic_admission
-    from inequality_mechanisms.audits.planar_paths import _verified_input_file
-    from inequality_mechanisms.audits.v4_production_guard import _duplicate_safe_json
-
-    from .p05a_successor_custody import v5_censored_predecessor
-
-    _, config = load_p05a_diagnostic_admission(repo, V6_ID)
-    locked = _predecessor_input(config["predecessor"], V6_ID)
-    submitted = _duplicate_safe_json(_verified_input_file(repo, locked))
-    _check(
-        submitted["run_id"] == V5_ID and submitted == v5_censored_predecessor(repo),
-        "Live timing stop differs from the v6 predecessor pin",
-    )
-
-
 def launch(repo: Path, run_id: str) -> Json:
-    """Start the single committed successor in a detached process."""
-    _check(run_id == V6_ID, "Only the exact successor may be launched")
+    """Claim one spatial run, then enter its coordinator in a new session."""
+    _check(run_id == SPATIAL_ID, "Only the exact successor Study A may be launched")
     _check(sys.flags.isolated and sys.dont_write_bytecode, "Use isolated -I -B")
     folder = job_path(run_id)
+    require_spatial_location(repo)
     with _host_lock() as fd:
         _check(not os.path.lexists(folder), "This host has a successor claim already")
         ready = _ready_successor(repo)
-        _verify_previous_attempts(repo)
         probe_monitor()
         initial = {
             "run_id": run_id,
@@ -1424,6 +1456,8 @@ def status(run_id: str) -> Json:
     path = folder / "status.json"
     if not os.path.lexists(folder):
         return {"run_id": run_id, "state": "not_started", "status_path": str(path)}
+    if run_id == SPATIAL_ID:
+        _require_private_directory(folder)
     row = _read(path)
     _check(row.get("run_id") == run_id, "Timing status belongs to a different run")
     return row

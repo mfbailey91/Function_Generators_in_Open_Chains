@@ -8,15 +8,21 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from weakref import WeakValueDictionary
 
+from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    SPATIAL_ID,
+    SPATIAL_STOP_BYTES,
+)
+
 Inode = tuple[int, int]
 RSS_STOP = 1792 * 1024**2
 
 
-def effective_rss_stop(recovery_rss_bytes: int) -> int:
-    """Reserve 256 MiB for detection and teardown even under a 2 GiB allowance."""
+def effective_rss_stop(recovery_rss_bytes: int, *, run_id: str | None = None) -> int:
+    """Clamp the allowance to the exact scope's observed stop, even for readers."""
     if type(recovery_rss_bytes) is not int or recovery_rss_bytes <= 0:
         raise ValueError("Invalid P05A recovery RSS allowance")
-    return min(RSS_STOP, recovery_rss_bytes)
+    stop = SPATIAL_STOP_BYTES if run_id == SPATIAL_ID else RSS_STOP
+    return min(stop, recovery_rss_bytes)
 
 
 class StorageQuotaBusy(RuntimeError):

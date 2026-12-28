@@ -10,6 +10,8 @@ from scripts.check_planar_p05a_candidate import _timing_roots_present, verify_ca
 
 from inequality_mechanisms.audits.p05a_monitored_admission import (
     MODE,
+    MONITORED_IDS,
+    SPATIAL_MODE,
     SUCCESSOR_ID,
     TIMING_ID,
     TIMING_IDS,
@@ -64,7 +66,7 @@ def test_amendment_preserves_contract_and_historical_smoke() -> None:
     )
 
 
-def test_live_candidate_preserves_all_holds_except_explicit_timing() -> None:
+def test_live_candidate_preserves_all_holds_except_explicit_monitored_probes() -> None:
     registry = load_mission_registry(REPO, mission_path=P05A_MISSION_REL)
     assert any(lock.path == str(PLANAR_RESULT_PARENT) for lock in registry.locks)
     report = verify_candidate(REPO)
@@ -83,11 +85,22 @@ def test_live_candidate_preserves_all_holds_except_explicit_timing() -> None:
     assert report["runs"] == expected
     assert report["scientific_status"] == "incomplete_execution"
     assert report["verified_probe_rows"] == (
-        None if any((parent / run_id).exists() for run_id in TIMING_IDS) else 0
+        None if any((parent / run_id).exists() for run_id in MONITORED_IDS) else 0
     )
-    with pytest.raises(RunAdmissionError, match="reserved"):
-        preflight_p05a_fresh(REPO, PROBE)
-    assert not (parent / PROBE).exists()
+    for run_id, state in expected.items():
+        if state == "reserved":
+            with pytest.raises(RunAdmissionError, match="reserved"):
+                preflight_p05a_fresh(REPO, run_id)
+            assert not (parent / run_id).exists()
+    if expected[PROBE] == "admitted":
+        assert report["spatial_resource_mode"] == SPATIAL_MODE
+        assert report["spatial_root_present"] == (parent / PROBE).exists()
+    else:
+        assert report["spatial_resource_mode"] is None
+    with pytest.raises(RunAdmissionError, match="historical"):
+        from inequality_mechanisms.audits.planar_p05a import verify_p05a_admitted_inputs
+
+        verify_p05a_admitted_inputs(REPO, inspect_p05a_run(REPO, V6_ID))
     with pytest.raises(ProductionPathError, match="unregistered"):
         inspect_p05a_run(REPO, "p05_probe_spatial_fine_v1")
 
@@ -151,19 +164,22 @@ def test_timing_output_presence_requires_each_exact_admission(tmp_path):
         TIMING_IDS, True
     )
     (parent / PROBE).mkdir()
+    assert _timing_roots_present(tmp_path, MONITORED_IDS) == dict.fromkeys(
+        MONITORED_IDS, True
+    )
     with pytest.raises(ValueError, match="unexpected"):
         _timing_roots_present(tmp_path, TIMING_IDS)
 
 
 @pytest.mark.parametrize(
-    "run_id", [TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID, V6_ID]
+    "run_id", [TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID, V6_ID, PROBE]
 )
 def test_timing_output_alias_is_rejected_even_if_admitted(tmp_path, run_id):
     parent = tmp_path / P05A_RESULT_PARENT
     parent.mkdir(parents=True)
     (parent / run_id).symlink_to(tmp_path, target_is_directory=True)
     with pytest.raises(ProductionPathError, match="symlink"):
-        _timing_roots_present(tmp_path, TIMING_IDS)
+        _timing_roots_present(tmp_path, MONITORED_IDS)
 
 
 @pytest.mark.parametrize("version", ["planar.paths.mission.v1", "unknown"])

@@ -837,3 +837,22 @@ raise SystemExit(pytest.main(sys.argv[1:]))
 
 Here `O` points to a disposable directory outside the checkout. Await the
 owner's decision on CPU, elapsed time and sampled RSS before proceeding.
+
+## 2026-12-28 UTC · Study A owner approval and source preparation
+
+The owner approved one fresh spatial 129/32/256 attempt against the
+[reviewed limits](spatial_v1/admission.draft.json) at `84a803f0`.
+The 80 CPU-hour and 100 elapsed-hour totals cover geometry preparation,
+generation, independent replay, sealed numerical readback, handoffs
+and required offline verification. The sampled 4 GiB ceiling has a
+3.5 GiB early stop. Sampling may miss brief peaks. No numerical retries.
+All timing starts are spent. No other study is authorized.
+
+Prepared the scoped driver, meter, worker, verifier and registry on PR #35.
+Use a private durable M4 Max checkout, isolated Python 3.11.15, NumPy
+2.4.6, SciPy 1.17.1, threadpoolctl 3.6.0 and one numerical thread.
+The interpreter, processor, package, library and archive-volume
+fingerprints matched the v6 deployment. Two new development tests first
+failed due to a missing fixture field and an incorrect argument list.
+Corrected both tests and confirmed the affected cases. The spatial ID
+remains reserved until the separate qualification and admission commit.

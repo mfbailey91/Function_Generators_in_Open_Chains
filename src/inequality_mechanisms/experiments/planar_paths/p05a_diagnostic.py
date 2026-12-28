@@ -25,7 +25,11 @@ from inequality_mechanisms.audits.p05a_memory import (
     verified_historical_dimensions,
     verify_runtime_dimensions,
 )
-from inequality_mechanisms.audits.p05a_monitored_admission import budget, is_monitored
+from inequality_mechanisms.audits.p05a_monitored_admission import (
+    budget,
+    is_monitored,
+    mode_for,
+)
 from inequality_mechanisms.audits.p05a_qualification import DIAGNOSTIC_SHAPES
 from inequality_mechanisms.audits.planar_paths import (
     PlanarRunAdmission,
@@ -49,6 +53,7 @@ from inequality_mechanisms.experiments.planar_paths.loss_study import (
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_graph import ExpectedGraphCache
 from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    SPATIAL_ID,
     V6_ID,
     monitored_timing_caps,
 )
@@ -257,12 +262,17 @@ def _worker_monitor(
 ) -> Path | None:
     """Require live supervision before constructing even the diagnostic graph."""
     if not is_monitored(config):
+        if run_id == SPATIAL_ID:
+            raise RunAdmissionError(
+                "P05A spatial worker needs a live supervisor ticket"
+            )
         if ticket and ("resource_mode" in ticket or "progress_path" in ticket):
             raise RunAdmissionError("P05A unexpected monitored worker ticket")
         return None
-    caps = monitored_timing_caps(V6_ID)
+    caps = monitored_timing_caps(run_id)
     if (
-        run_id != V6_ID
+        run_id not in (V6_ID, SPATIAL_ID)
+        or config["resource_mode"] != mode_for(run_id)
         or ticket is None
         or ticket.get("resource_mode") != config["resource_mode"]
         or ticket.get("run_id") != run_id
@@ -311,6 +321,8 @@ def load_admitted_diagnostic_scope(
     admission, config = load_p05a_diagnostic_admission(
         repo, run_id, read_only=read_only
     )
+    if is_monitored(config) and run_id != SPATIAL_ID:
+        raise RunAdmissionError("Historical P05A numerical scopes are closed")
     monitor_path = _worker_monitor(repo, run_id, config, _worker_ticket, read_only)
     reduced = run_id == P05A_SOFTWARE_QUALIFICATION_ID
     expected_shape = _SMALL if reduced else DIAGNOSTIC_SHAPES.get(run_id)
@@ -357,7 +369,7 @@ def load_admitted_diagnostic_scope(
     )
     verify_runtime_dimensions(dimensions, nodes=nodes, directed_edges=edges)
     historical_edges = int(graph.arrays["b_edges"].sum())
-    if monitor_path is not None and budget(repo)["expected_graph_counts"] != {
+    if monitor_path is not None and budget(repo, run_id)["expected_graph_counts"] != {
         "nodes": nodes,
         "directed_edges": edges,
         "historical_b_directed_edges": historical_edges,

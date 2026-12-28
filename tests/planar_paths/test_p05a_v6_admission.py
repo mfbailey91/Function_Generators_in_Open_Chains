@@ -125,7 +125,7 @@ def test_v6_resource_plan_retains_five_distinct_spent_budgets():
     assert expected["replay_and_retry_allowance"]["retry_cpu_seconds"] == 0
 
 
-@pytest.mark.parametrize("run_id", sorted(admission.TIMING_IDS - {V6_ID}))
+@pytest.mark.parametrize("run_id", sorted(admission.TIMING_IDS))
 def test_preparation_cli_refuses_spent_ids_before_any_output(tmp_path, run_id):
     destination = tmp_path / "staging"
     result = subprocess.run(
@@ -144,7 +144,10 @@ def test_preparation_cli_refuses_spent_ids_before_any_output(tmp_path, run_id):
         text=True,
     )
     assert result.returncode == 2
-    assert f"Prepare only the separately authorized {V6_ID}" in result.stderr
+    assert (
+        f"Prepare only the separately authorized {admission.SPATIAL_ID}"
+        in result.stderr
+    )
     assert not destination.exists()
 
 

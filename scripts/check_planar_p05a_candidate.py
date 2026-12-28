@@ -13,8 +13,11 @@ from inequality_mechanisms.audits.p05a_calibration import (
 from inequality_mechanisms.audits.p05a_memory_monitored import MONITORED_MEMORY_SCHEMA
 from inequality_mechanisms.audits.p05a_monitored_admission import (
     MODE,
-    TIMING_IDS,
+    MONITORED_IDS,
+    SPATIAL_ID,
+    SPATIAL_MODE,
     memory_path,
+    mode_for,
     monitored_registry,
 )
 from inequality_mechanisms.audits.planar_p05a import (
@@ -57,8 +60,8 @@ from inequality_mechanisms.search.timed_paths_streaming import streaming_memory
 def _timing_roots_present(
     repo: Path, admitted_timings: frozenset[str]
 ) -> dict[str, bool]:
-    """Allow only exact admitted timing directories, including the spent one."""
-    if not admitted_timings.issubset(TIMING_IDS):
+    """Allow only explicitly monitored destinations, including spent runs."""
+    if not admitted_timings.issubset(MONITORED_IDS):
         raise ValueError("P05A has an unknown timing admission")
     parent = repo / P05A_RESULT_PARENT
     _assert_no_symlink_components(repo, parent, label="P05A results parent")
@@ -96,7 +99,7 @@ def verify_candidate(repo: Path) -> dict[str, object]:
     for root in mission.result_roots:
         run = inspect_p05a_run(repo, Path(root).name)
         statuses[run.run_id] = run.status
-        if monitored and run.run_id in TIMING_IDS and run.status == "admitted":
+        if monitored and run.run_id in MONITORED_IDS and run.status == "admitted":
             _, config, _ = _verify_admitted_contract(repo, run, read_only=True)
             pin = _input_lock(config["memory_preflight"], label="monitored record")
             if pin.path != memory_path(run.run_id).as_posix():
@@ -104,7 +107,7 @@ def verify_candidate(repo: Path) -> dict[str, object]:
             record = _duplicate_safe_json(_verified_input_file(repo, pin))
             if (
                 record.get("schema_version") != MONITORED_MEMORY_SCHEMA
-                or record.get("resource_mode") != MODE
+                or record.get("resource_mode") != mode_for(run.run_id)
                 or record.get("static_v3_qualified") is not False
                 or record.get("run_id") != run.run_id
                 or record.get("protocol_sha256") != protocol.digest
@@ -147,6 +150,7 @@ def verify_candidate(repo: Path) -> dict[str, object]:
             "fine_timing_old_observed_dimensions": (22_203, 159_456, 512),
         }.items()
     }
+    spatial_present = occupied.pop(SPATIAL_ID, False)
     return {
         "schema_version": "planar.paths.p05a.software_readback.v1",
         "status": "pass",
@@ -172,7 +176,11 @@ def verify_candidate(repo: Path) -> dict[str, object]:
         "timing_root_present": any(occupied.values()),
         "timing_roots_present": occupied,
         "timing_resource_mode": MODE if monitored else None,
-        "verified_probe_rows": None if any(occupied.values()) else 0,
+        "spatial_resource_mode": SPATIAL_MODE
+        if SPATIAL_ID in admitted_timings
+        else None,
+        "spatial_root_present": spatial_present,
+        "verified_probe_rows": None if spatial_present or any(occupied.values()) else 0,
         "verified_calibration_attempts": 0,
         "verified_deterministic_attempts": 0,
         "numerical_gate": inventory["status"],

@@ -43,6 +43,8 @@ from inequality_mechanisms.audits.v4_production_guard import (
     _duplicate_safe_json,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    SPATIAL_ID,
+    SPATIAL_STOP_BYTES,
     V6_ID,
     V6_WALL_RESERVE_SECONDS,
     MonitoredPhaseCaps,
@@ -115,7 +117,7 @@ def _digest(data: object) -> str:
 
 
 def readback_measurement_valid(
-    receipt: Mapping[str, Any], limits: Mapping[str, int]
+    receipt: Mapping[str, Any], limits: Mapping[str, int], *, run_id: str | None = None
 ) -> bool:
     """Require actual spending for every settlement and bounds for success."""
     status = receipt.get("status")
@@ -149,7 +151,13 @@ def readback_measurement_valid(
         and 0 < wall <= limits["wall_seconds"]
         and type(sampled) is int
         and sampled >= 0
-        and max(rss, sampled) <= effective_rss_stop(limits.get("rss_bytes", _RSS_STOP))
+        and max(rss, sampled)
+        <= effective_rss_stop(
+            limits.get(
+                "rss_bytes", SPATIAL_STOP_BYTES if run_id == SPATIAL_ID else _RSS_STOP
+            ),
+            run_id=run_id,
+        )
         and isinstance(science, str)
         and re.fullmatch(r"[0-9a-f]{64}", science) is not None
         and all(
@@ -531,7 +539,11 @@ class DurableSupervisor:
                     "manifest_sha256" not in read
                     or receipt.get("manifest_sha256") == read["manifest_sha256"]
                 )
-                and readback_measurement_valid(receipt, read["limits"])
+                and readback_measurement_valid(
+                    receipt,
+                    read["limits"],
+                    run_id=state.get("bounded_timing_v1", {}).get("run_id"),
+                )
             )
             read["receipt"] = json.loads(_bytes(dict(receipt)))
 
@@ -700,8 +712,8 @@ class AttemptMeter:
         self._req = request
         self._root = root.resolve(strict=True)
         self._caps = (
-            monitored_timing_caps(V6_ID).phase(request.phase)
-            if self._root.name == V6_ID
+            monitored_timing_caps(self._root.name).phase(request.phase)
+            if self._root.name in (V6_ID, SPATIAL_ID)
             else rehearsal_caps
         )
         if self._caps is not None:
@@ -716,7 +728,9 @@ class AttemptMeter:
         try:
             ledger = _duplicate_safe_json(self._root / "resume.json")
             key = _supervisor_key(ledger)
-            self._limits = RecoveryLimits(**ledger["p05a"]["limits"])
+            self._limits = RecoveryLimits.for_run(
+                self._root.name, **ledger["p05a"]["limits"]
+            )
             _check(
                 self._root.parts[-len(Path(ledger["registered_root"]).parts) :]
                 == Path(ledger["registered_root"]).parts
@@ -831,7 +845,7 @@ class AttemptMeter:
     def _stop_reason(self) -> str | None:
         limits = self._limits
         rss = self._observed_rss() if self._worker_rss else self._peak_rss
-        if rss > effective_rss_stop(limits.rss_bytes):
+        if rss > limits.rss_stop:
             return "rss"
         if (
             self._retained > limits.retained_bytes
@@ -942,8 +956,8 @@ class AttemptMeter:
                 and entry["started"]
                 and entry["result"] is None
             )
-        # Older contracts retain their conservative elapsed-time proxy. V6
-        # has explicit worker, supervisor, termination and wall allocations.
+        # Older contracts keep their conservative elapsed-time proxy. V6 and
+        # Study A have separate worker, supervisor, termination and wall limits.
         start = time.monotonic_ns()
         legacy_soft = limit * 95 // 100
         clock = _WorkerClock()
@@ -1109,7 +1123,7 @@ class AttemptMeter:
             if (
                 observer_stop is not None
                 or self._stop_reason() is not None
-                or rss > effective_rss_stop(self._limits.rss_bytes)
+                or rss > self._limits.rss_stop
             ):
                 self._status = "censored"
             if interrupted and self._status == "completed":

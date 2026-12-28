@@ -1,4 +1,4 @@
-"""Live deployment checks for the one monitored P05A timing admission.
+"""Live deployment checks for the monitored P05A diagnostics.
 
 This record describes a sampled stop policy. No sampled peak, available
 headroom or component estimate is a proof of whole-process containment.
@@ -22,11 +22,12 @@ from inequality_mechanisms.audits.p05a_memory import (
     verified_historical_dimensions,
 )
 from inequality_mechanisms.audits.p05a_monitored_admission import (
-    MODE,
+    MONITORED_IDS,
+    SPATIAL_ID,
     TIMING_ID,
-    TIMING_IDS,
     V5_ID,
     V6_ID,
+    mode_for,
     v5_admission,
 )
 from inequality_mechanisms.audits.p05a_qualification import (
@@ -40,6 +41,8 @@ from inequality_mechanisms.audits.v4_production_guard import (
     _duplicate_safe_json,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    SPATIAL_CEILING_BYTES,
+    SPATIAL_STOP_BYTES,
     v6_sampling_policy,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
@@ -113,7 +116,7 @@ def capture_monitored_environment(
     """Sample host, volume, numerical dispatch and a functioning live RSS gauge."""
     if not (sys.flags.isolated and sys.flags.dont_write_bytecode):
         raise ValueError("P05A monitored timing requires isolated Python -I -B")
-    if run_id not in TIMING_IDS:
+    if run_id not in MONITORED_IDS:
         raise ValueError("P05A monitored environment requires an exact timing ID")
     root = repo.resolve(strict=True) / P05A_RESULT_PARENT / run_id
     try:
@@ -158,6 +161,22 @@ def _deployment(design: DiagnosticDesign, repo: Path) -> dict[str, Any]:
         "packages": env["packages"],
         "rss_probe": "darwin_proc_pidinfo",
     }
+    if design.run_id == SPATIAL_ID:
+        # Preserve the measured deployment and independently check the proposed
+        # interpreter and introspection tool versions. No live timing authority.
+        from importlib.metadata import version
+
+        lock = RunInput(
+            "docs/software/planning/codex/PLANAR_P05A/admissions/p05a_probe_timing_v6_memory.json",
+            "cd583f376d7b02e45890630642e3d5369a4fcb454a949ddacf8a12803efcfdc9",
+        )
+        reference = _duplicate_safe_json(_verified_input_file(repo, lock))
+        if (
+            digest(observed) != digest(reference["deployment"])
+            or platform.python_version() != "3.11.15"
+            or version("threadpoolctl") != "3.6.0"
+        ):
+            raise ValueError("P05A spatial requires the approved M4 Max deployment")
     if design.run_id == V6_ID:
         # Admission must reproduce the original host and qualified runtime,
         # including the interpreter, storage and single-threaded BLAS/LAPACK.
@@ -174,11 +193,14 @@ def derive_monitored_record(
 ) -> dict[str, Any]:
     """Bind the adopted workload to the deployment without supplying v3 bounds."""
     layout = (1024, 16 << 20, 2048, 4 << 20)
+    spatial = design.run_id == SPATIAL_ID
+    ceiling = SPATIAL_CEILING_BYTES if spatial else PROCESS_TREE_CEILING
+    stop = SPATIAL_STOP_BYTES if spatial else _STOP
     if (
-        config.get("resource_mode") != MODE
+        config.get("resource_mode") != mode_for(design.run_id)
         or config.get("run_id") != design.run_id
-        or design.run_id not in TIMING_IDS
-        or design.settings != (65, 32, 512)
+        or design.run_id not in MONITORED_IDS
+        or design.settings != ((129, 32, 256) if spatial else (65, 32, 512))
         or digest(config.get("settings")) != digest(design.settings)
         or design.graph != verified_historical_dimensions(repo, design.run_id)
         or (
@@ -194,12 +216,12 @@ def derive_monitored_record(
     lifecycle = config["lifecycle"]
     required = {
         "memory_assurance": "observed_only",
-        "observed_early_stop_bytes": _STOP,
-        "observed_ceiling_bytes": PROCESS_TREE_CEILING,
-        "reserve_bytes": WATCHDOG_RESERVE,
+        "observed_early_stop_bytes": stop,
+        "observed_ceiling_bytes": ceiling,
+        "reserve_bytes": ceiling - stop,
         **(
             v6_sampling_policy()
-            if design.run_id == V6_ID
+            if design.run_id == V6_ID or spatial
             else {
                 "independent_monitor_poll_target_ms": 200,
                 "independent_monitor_max_gap_ms": 2000,
@@ -210,19 +232,19 @@ def derive_monitored_record(
     if (
         not isinstance(lifecycle, Mapping)
         or digest({key: lifecycle.get(key) for key in required}) != digest(required)
-        or digest(config["recovery_limits"]["rss_bytes"]) != digest(_STOP)
-        or digest(config["limits"]["peak_rss_bytes"]) != digest(PROCESS_TREE_CEILING)
+        or digest(config["recovery_limits"]["rss_bytes"]) != digest(stop)
+        or digest(config["limits"]["peak_rss_bytes"]) != digest(ceiling)
     ):
         raise ValueError("P05A monitored stop policy differs from the adopted limits")
     # The two layouts are identical. No retry is permitted in this admission.
     components = component_reservations(design)
     del components["retry"]
     known = {stage: sum(values.values()) for stage, values in components.items()}
-    if max(known.values()) > _STOP:
+    if max(known.values()) > stop:
         raise ValueError("P05A known components alone exceed the monitored stop")
     return {
         "schema_version": MONITORED_MEMORY_SCHEMA,
-        "resource_mode": MODE,
+        "resource_mode": mode_for(design.run_id),
         "static_v3_qualified": False,
         "run_id": design.run_id,
         "study_id": P05A_STUDY_ID,

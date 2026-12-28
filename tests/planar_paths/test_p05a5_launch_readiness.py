@@ -8,6 +8,8 @@ from inequality_mechanisms.audits import p05a_launch_readiness as readiness
 from inequality_mechanisms.audits.p05a_launch_readiness import launch_readiness
 from inequality_mechanisms.audits.p05a_monitored_admission import (
     MODE,
+    MONITORED_IDS,
+    SPATIAL_MODE,
     SUCCESSOR_ID,
     TIMING_ID,
     TIMING_IDS,
@@ -15,6 +17,7 @@ from inequality_mechanisms.audits.p05a_monitored_admission import (
     V4_ID,
     V5_ID,
     V6_ID,
+    mode_for,
 )
 from inequality_mechanisms.audits.planar_p05a import inspect_p05a_run
 from inequality_mechanisms.audits.v4_production_guard import (
@@ -63,6 +66,18 @@ def test_diagnostic_readiness_respects_the_registered_stage(run_id):
     if run.status == "reserved":
         assert blockers >= RESERVED_BLOCKERS
         assert not (REPO / run.registered_root).exists()
+    elif run_id == SPATIAL:
+        assert run.status == "admitted" and report["resource_mode"] == SPATIAL_MODE
+        assert not blockers.intersection(RESERVED_BLOCKERS)
+        assert tuple(report["shape"]) == (129, 32, 256)
+        assert report["static_v3_qualified"] is False
+        assert report["approved_budget"]["max_cpu_seconds"] == 288000
+        assert report["approved_budget"]["max_wall_seconds"] == 360000
+        assert report["approved_budget"]["observed_early_stop_bytes"] == 3584 * 2**20
+        assert "live_monitor" in report
+        assert ("fresh_destination" in blockers) == (
+            REPO / run.registered_root
+        ).exists()
     else:
         assert run_id in TIMING_IDS and run.status == "admitted"
         assert report["resource_mode"] == MODE
@@ -77,6 +92,7 @@ def test_diagnostic_readiness_respects_the_registered_stage(run_id):
         assert ("historical_censor" in blockers) == (run_id in (V4_ID, V5_ID))
         assert ("live_monitor" in report) == (run_id == V6_ID)
         if run_id == V6_ID:
+            assert "historical_completion" in blockers
             assert report["approved_budget"]["max_cpu_seconds"] == 230_400
             assert report["approved_budget"]["max_wall_seconds"] == 288_000
             assert report["approved_budget"]["independent_monitor_max_gap_ms"] == 5000
@@ -110,6 +126,6 @@ def test_failed_identity_checks_keep_other_blockers_visible(monkeypatch, run_id)
     if report["registry_status"] == "reserved":
         assert blockers >= RESERVED_BLOCKERS
     else:
-        assert run_id in TIMING_IDS and report["resource_mode"] == MODE
+        assert run_id in MONITORED_IDS and report["resource_mode"] == mode_for(run_id)
         assert not blockers.intersection(RESERVED_BLOCKERS)
     assert _outputs() == before

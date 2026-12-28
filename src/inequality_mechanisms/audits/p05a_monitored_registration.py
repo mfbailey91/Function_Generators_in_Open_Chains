@@ -1,4 +1,4 @@
-"""Produce candidate files for a separate timing admission commit, never a run."""
+"""Stage the spatial admission from clean S, with no launch or claim."""
 
 from __future__ import annotations
 
@@ -11,29 +11,26 @@ from inequality_mechanisms.audits.p05a_memory_monitored import (
     verify_monitored_record,
 )
 from inequality_mechanisms.audits.p05a_monitored_admission import (
-    ADMISSIONS,
     RESOURCE_PLAN,
-    SUCCESSOR_ID,
-    TIMING_ID,
-    V3_ID,
-    V4_ID,
-    V5_ADMISSION,
-    V5_ID,
-    V6_ID,
-    V6_PREDECESSOR,
-    _check_v5_locks,
+    SPATIAL_BASELINE,
+    SPATIAL_GEOMETRY,
+    SPATIAL_ID,
+    SPATIAL_QUALIFICATION,
     _registered_resources,
     authorization,
     authorization_path,
-    budget,
     clock_path,
     config_body,
     memory_path,
-    mission_pin,
     pointer,
-    v5_admission,
-    validate_selector,
     validate_workload,
+)
+from inequality_mechanisms.audits.p05a_spatial_admission import (
+    SPATIAL_CONFIG,
+    SPATIAL_RECORDS,
+    check_spatial_source,
+    spatial_budget,
+    spatial_registry,
 )
 from inequality_mechanisms.audits.planar_p05a import (
     P05A_DIAGNOSTIC_SHARDS,
@@ -48,7 +45,6 @@ from inequality_mechanisms.audits.planar_paths import (
     PLANAR_MISSION_BRANCH,
     RunAdmissionError,
     RunInput,
-    _committed_file,
     _verified_input_file,
 )
 from inequality_mechanisms.audits.v4_production_guard import (
@@ -59,18 +55,10 @@ from inequality_mechanisms.audits.v4_production_guard import (
     load_mission_registry,
     verify_mission_locks,
 )
-from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
-    P05A_PROTOCOL_REL,
-)
-from inequality_mechanisms.experiments.planar_paths.p05a_successor_custody import (
-    v5_censored_predecessor,
-)
 from inequality_mechanisms.experiments.planar_paths.p05a_worker import (
     worker_source_revision,
 )
 from inequality_mechanisms.experiments.v4.population_phase_b_limits import PhaseBBudget
-
-_REVIEWED_V5 = "5e14c4beec19e577def6ffd09ed55ccc5fee862e"
 
 
 def _source(
@@ -86,10 +74,12 @@ def _source(
         )
     from inequality_mechanisms.experiments.planar_paths.p05a_bounded_timing import (
         job_path,
+        require_spatial_location,
     )
 
+    require_spatial_location(repo)
     if os.path.lexists(job_path(run_id)):
-        raise RunAdmissionError("P05A external timing job already exists")
+        raise RunAdmissionError("P05A external spatial job already exists")
     registry = load_mission_registry(repo, mission_path=P05A_MISSION_REL)
     if len(verify_mission_locks(repo, registry)) != 36:
         raise RunAdmissionError("P05A registration requires all 36 predecessor locks")
@@ -101,7 +91,7 @@ def _source(
         or run.registered_root != destination
         or os.path.lexists(target)
     ):
-        raise RunAdmissionError("P05A timing destination is not fresh and reserved")
+        raise RunAdmissionError("P05A spatial destination is not fresh and reserved")
     for path in records:
         _assert_no_symlink_components(repo, repo / path, label="P05A admission record")
         if os.path.lexists(repo / path):
@@ -121,11 +111,10 @@ def _derive_workload(
     spec: dict[str, Any],
     source: str,
     memory_file: Path,
-    predecessor: dict[str, str],
 ) -> tuple[dict[str, Any], dict[str, Any], tuple[tuple[str, str], ...]]:
     """Recompute the execution fingerprint and monitored memory record on source S."""
     shards = _candidate_shards(spec["expected_shards"])
-    config = config_body(spec, source, predecessor=predecessor)
+    config = config_body(spec, source)
     _verify_diagnostic_capacity(
         config,
         config["allowance"],
@@ -156,87 +145,53 @@ def _check_unchanged_source(repo: Path, source: str) -> None:
 
 
 def successor_registration_files(repo: Path) -> dict[Path, dict[str, Any]]:
-    """Prepare v6 after all five spent predecessors and their inputs authenticate."""
+    """Never prepare another timing run from the previous CLI."""
+    raise RunAdmissionError("P05A timing successor registration is retired")
+
+
+def spatial_registration_files(
+    repo: Path, geometry_file: Path, qualification_file: Path
+) -> dict[Path, dict[str, Any]]:
+    """Authenticate the two independent preparations before writing any output."""
     repo = repo.resolve(strict=True)
-    run_id = V6_ID
-    spec = budget(repo, run_id)
-    config_file = P05A_PROTOCOL_REL.parent / f"{run_id}.json"
-    clock_file, auth_file, memory_file = (
-        clock_path(run_id),
-        authorization_path(run_id),
-        memory_path(run_id),
-    )
+    geometry = _duplicate_safe_json(geometry_file)
+    qualification = _duplicate_safe_json(qualification_file)
+    if not isinstance(geometry, dict) or not isinstance(qualification, dict):
+        raise RunAdmissionError("P05A spatial registration needs both records")
+    spec = spatial_budget(repo, geometry=geometry, qualification=qualification)
     source = _source(
-        repo,
-        _REVIEWED_V5,
-        spec["destination"],
-        run_id,
-        (config_file, clock_file, auth_file, memory_file, V6_PREDECESSOR),
+        repo, SPATIAL_BASELINE, spec["destination"], SPATIAL_ID, SPATIAL_RECORDS
     )
-    mission = _duplicate_safe_json(_committed_file(repo, P05A_MISSION_REL.as_posix()))
-    previous = v5_admission(repo)
-    _check_v5_locks(mission, previous)
+    check_spatial_source(repo, source)
     if (
-        mission["monitored_admissions"] != previous["monitored_admissions"]
-        or {
-            name: row
-            for name, row in mission["run_admissions"].items()
-            if name != run_id
-        }
-        != previous["run_admissions"]
+        source != spec["source_revision"]
         or spec["expected_shards"] != P05A_DIAGNOSTIC_SHARDS
     ):
-        raise RunAdmissionError("P05A source changed previously registered admissions")
-    # The reservation belongs in the mission alone. No new config, admission
-    # receipt or budget may be present at S, and all historical pins must stand.
-    for path in (
-        ADMISSIONS,
-        RESOURCE_PLAN,
-        P05A_PROTOCOL_REL.parent / f"{TIMING_ID}.json",
-        P05A_PROTOCOL_REL.parent / f"{SUCCESSOR_ID}.json",
-        P05A_PROTOCOL_REL.parent / f"{V3_ID}.json",
-        P05A_PROTOCOL_REL.parent / f"{V4_ID}.json",
-        P05A_PROTOCOL_REL.parent / f"{V5_ID}.json",
-    ):
-        if _git(repo, "rev-parse", f"{source}:{path}") != _git(
-            repo, "rev-parse", f"{V5_ADMISSION}:{path}"
-        ):
-            raise RunAdmissionError(f"P05A predecessor inputs changed at {path}")
+        raise RunAdmissionError("P05A spatial preparation source or shards differ")
 
-    predecessor = v5_censored_predecessor(repo)
-    predecessor_input = pointer(V6_PREDECESSOR, predecessor)
-    config, memory, shards = _derive_workload(
-        repo, spec, source, memory_file, predecessor_input
+    # The spatial config already exists on S as a reservation without limits.
+    # No prior admission file may be replaced.
+    _verified_input_file(
+        repo,
+        RunInput(
+            str(SPATIAL_CONFIG),
+            "5ddf0a4b2971d0b7f176c75cfb0116192ffc1b96e6b5095a66678f39476f35fa",
+        ),
     )
-    previous_inputs = previous["run_admissions"][V5_ID]["inputs"]
-    inputs = {
-        "config": pointer(config_file, config),
-        "bank": previous_inputs["bank"],
-        "task": previous_inputs["task"],
-    }
+    config, memory, _ = _derive_workload(repo, spec, source, memory_path(SPATIAL_ID))
+    mission = spatial_registry(repo, config)
+    inputs = mission["run_admissions"][SPATIAL_ID]["inputs"]
     for role in ("bank", "task"):
         _verified_input_file(repo, RunInput(**inputs[role]))
-    mission["monitored_admissions"][run_id] = mission_pin(config)
-    mission["run_admissions"][run_id] = {
-        "status": "admitted",
-        "reason": (
-            "One 65/32/512 timing attempt after the v5 replay gap censor with "
-            "64 CPU-hours, 80 wall-hours and zero retries."
-        ),
-        "inputs": inputs,
-        "expected_shards": dict(shards),
-    }
-    validate_selector(mission, config)
     resources = _registered_resources(repo, config, inputs["config"])
-    if v5_censored_predecessor(repo) != predecessor:
-        raise RunAdmissionError("P05A predecessor changed during registration")
     _check_unchanged_source(repo, source)
     return {
         P05A_MISSION_REL: mission,
         RESOURCE_PLAN: resources,
-        config_file: config,
-        clock_file: spec["clock_record_on_adoption"],
-        auth_file: authorization(source, run_id, predecessor=predecessor_input),
-        memory_file: memory,
-        V6_PREDECESSOR: predecessor,
+        SPATIAL_CONFIG: config,
+        clock_path(SPATIAL_ID): spec["clock_record_on_adoption"],
+        authorization_path(SPATIAL_ID): authorization(source, SPATIAL_ID),
+        memory_path(SPATIAL_ID): memory,
+        SPATIAL_GEOMETRY: geometry,
+        SPATIAL_QUALIFICATION: qualification,
     }

@@ -19,7 +19,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, BinaryIO, Literal, cast
 
-from inequality_mechanisms.audits.p05a_monitored_admission import is_monitored
+from inequality_mechanisms.audits.p05a_monitored_admission import is_monitored, mode_for
 from inequality_mechanisms.audits.p05a_qualification import digest
 from inequality_mechanisms.audits.planar_p05a import (
     P05A_SOFTWARE_QUALIFICATION_ID,
@@ -44,6 +44,7 @@ from inequality_mechanisms.experiments.planar_paths.p05a_meter import (
     numerical_worker_environment,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    SPATIAL_ID,
     V5_ID,
     V6_ID,
     MonitoredPhaseCaps,
@@ -389,7 +390,7 @@ def execute_diagnostic_phase(
     if is_monitored(config):
         from .p05a_bounded_timing import require_active_supervisor
 
-        if run_id != V6_ID:
+        if run_id != SPATIAL_ID or config["resource_mode"] != mode_for(run_id):
             raise RunAdmissionError("Historical P05A writers are closed")
         require_active_supervisor(authority, phase, run_id)
     if authority.path.is_relative_to(repo):
@@ -720,10 +721,12 @@ def _watch_readback(
     deadline: float,
     rss_limit: int,
     measured: dict[str, Any] | None = None,
+    *,
+    run_id: str | None = None,
 ) -> tuple[int, int]:
     """Supervise the dedicated reader and join it even on an interrupted caller."""
     rss = _rss_monitor()
-    rss_limit = effective_rss_stop(rss_limit)
+    rss_limit = effective_rss_stop(rss_limit, run_id=run_id)
     peak = 0
     _check_readback_observer(peak, force=True)
     with subprocess.Popen(
@@ -828,7 +831,7 @@ def _prepare_readback(
     if is_monitored(config):
         role_cpu = (
             monitored_timing_caps(run_id).verify.worker_cpu_seconds
-            if run_id in (V5_ID, V6_ID)
+            if run_id in (V5_ID, V6_ID, SPATIAL_ID)
             else config["limits"]["worker_cpu_seconds"]
         )
         worker_cpu = min(worker_cpu, role_cpu)
@@ -880,6 +883,7 @@ def _readback_process(
             deadline,
             config["recovery_limits"]["rss_bytes"],
             measured,
+            run_id=run_id,
         )
         report = _frame_available(output, capture)
         if (
@@ -922,7 +926,7 @@ def readback_diagnostic_seal(
     if is_monitored(config):
         from .p05a_bounded_timing import require_active_supervisor
 
-        if run_id != V6_ID:
+        if run_id != SPATIAL_ID or config["resource_mode"] != mode_for(run_id):
             raise RunAdmissionError("Historical P05A readers are closed")
         require_active_supervisor(authority, "verify", run_id)
     if _campaign_inputs(run).campaign_id != expected_identity.campaign_id:
@@ -965,7 +969,10 @@ def readback_diagnostic_seal(
         )
         children = resource.getrusage(resource.RUSAGE_CHILDREN)
         rss = _rss_peak(resource.getrusage(resource.RUSAGE_SELF)) + _rss_peak(children)
-        if rss > effective_rss_stop(config["recovery_limits"]["rss_bytes"]):
+        rss_stop = effective_rss_stop(
+            config["recovery_limits"]["rss_bytes"], run_id=run_id
+        )
+        if rss > rss_stop:
             raise _ReadbackLimit("P05A readback RSS exhausted before reservation", rss)
         cpu = time.process_time() + _cpu(resource.getrusage(resource.RUSAGE_CHILDREN))
         if (
@@ -984,7 +991,7 @@ def readback_diagnostic_seal(
         "manifest_sha256": manifest_digest,
         "verifier_revision": verifier_revision,
     }
-    measured = data if run_id in (V6_ID, P05A_SOFTWARE_QUALIFICATION_ID) else None
+    measured = data if run_id in (SPATIAL_ID, P05A_SOFTWARE_QUALIFICATION_ID) else None
     try:
         science, metrics = _readback_process(
             repo,
@@ -1013,7 +1020,7 @@ def readback_diagnostic_seal(
         elapsed = time.monotonic() - start
         cpu = time.process_time() + _cpu(children) - cpu_start
         rss = _rss_peak(resource.getrusage(resource.RUSAGE_SELF)) + _rss_peak(children)
-        if run_id == V6_ID:
+        if run_id == SPATIAL_ID:
             worker = data.get("worker_cpu_microseconds", 0) / 1e6
             stop = measured_stop(
                 monitored_timing_caps(run_id).verify,
@@ -1027,8 +1034,7 @@ def readback_diagnostic_seal(
         if (
             elapsed > limits["wall_seconds"]
             or cpu > limits["cpu_seconds"]
-            or max(rss, data.get("sampled_parent_and_worker_rss_bytes", 0))
-            > effective_rss_stop(config["recovery_limits"]["rss_bytes"])
+            or max(rss, data.get("sampled_parent_and_worker_rss_bytes", 0)) > rss_stop
         ):
             data["status"] = "censored"
         data.update(

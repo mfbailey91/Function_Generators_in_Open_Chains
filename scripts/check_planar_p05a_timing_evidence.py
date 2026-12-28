@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inspect timing admission and authenticated evidence without a numerical debit."""
+"""Inspect diagnostic admission and evidence without a numerical debit."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ from typing import Any
 
 from inequality_mechanisms.audits.p05a_launch_readiness import launch_readiness
 from inequality_mechanisms.audits.p05a_monitored_admission import (
+    MONITORED_IDS,
     TIMING_ID,
-    TIMING_IDS,
     is_monitored,
 )
 from inequality_mechanisms.audits.p05a_qualification import PHASES
@@ -94,7 +94,9 @@ def _check_readback(
     )
     if (
         not isinstance(measurement, Mapping)
-        or not readback_measurement_valid(measurement, config["sealed_verification"])
+        or not readback_measurement_valid(
+            measurement, config["sealed_verification"], run_id=config.get("run_id")
+        )
         or set(digests) != set(PHASES)
         or set(digests.values()) != {receipt.get("science_sha256")}
         or receipt.get("identity") != asdict(package.identity)
@@ -108,7 +110,7 @@ def _check_readback(
             measurement["observed_rss_bytes"],
             measurement["sampled_parent_and_worker_rss_bytes"],
         )
-        > effective_rss_stop(recovery["rss_bytes"])
+        > effective_rss_stop(recovery["rss_bytes"], run_id=config.get("run_id"))
         or measurement["input_bytes"]
         > MAX_CONTROL_BYTES + HEADER.size + MAX_FRAME_BYTES
         or measurement["capture_bytes"] > MAX_FRAME_BYTES
@@ -195,7 +197,7 @@ def inspect_timing_evidence(
     repo: Path, authority: DurableSupervisor | None = None, *, run_id: str = TIMING_RUN
 ) -> dict[str, Any]:
     """Count unique rows only after custody and the settled reader both agree."""
-    if run_id not in TIMING_IDS and run_id != P05A_SOFTWARE_QUALIFICATION_ID:
+    if run_id not in MONITORED_IDS and run_id != P05A_SOFTWARE_QUALIFICATION_ID:
         raise ValueError("The timing evidence check has no adapter for this run")
     repo = repo.resolve(strict=True)
     run = inspect_p05a_run(repo, run_id)
@@ -310,7 +312,7 @@ def inspect_timing_evidence(
         _check_monitored_charges(
             package,
             monitor,
-            effective_rss_stop(config["recovery_limits"]["rss_bytes"]),
+            effective_rss_stop(config["recovery_limits"]["rss_bytes"], run_id=run_id),
             receipts,
         )
         report["monitor"] = monitor
@@ -336,7 +338,7 @@ def main() -> None:
     from run_planar_p05a_diagnostic import _secret
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run-id", choices=sorted(TIMING_IDS), default=TIMING_RUN)
+    parser.add_argument("--run-id", choices=sorted(MONITORED_IDS), default=TIMING_RUN)
     parser.add_argument("--authority", type=Path)
     parser.add_argument("--key-file", type=Path)
     parser.add_argument("--require-verified", action="store_true")

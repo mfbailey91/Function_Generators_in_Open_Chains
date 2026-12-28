@@ -13,8 +13,9 @@ from inequality_mechanisms.audits.p05a_memory import (
     verified_historical_dimensions,
 )
 from inequality_mechanisms.audits.p05a_monitored_admission import (
+    SPATIAL_ID,
+    SPATIAL_MODE,
     SUCCESSOR_ID,
-    TIMING_ID,
     TIMING_IDS,
     V3_ID,
     V4_ID,
@@ -64,6 +65,9 @@ from inequality_mechanisms.audits.v4_production_guard import (
 from inequality_mechanisms.experiments.planar_paths.loss_study import (
     StreamedTiming,
     nominal_loss_model,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    SPATIAL_CEILING_BYTES,
 )
 from inequality_mechanisms.experiments.planar_paths.p05a_protocol import (
     P05A_PROTOCOL_REL,
@@ -266,9 +270,7 @@ def verify_p05a_admitted_inputs(
 ) -> CampaignInputs:
     """Validate all admission inputs, including the live diagnostic deployment."""
     identity, config, limits = _verify_admitted_contract(repo, run, read_only=read_only)
-    if run.run_id in (TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID) and is_monitored(
-        config
-    ):
+    if run.run_id in TIMING_IDS and is_monitored(config):
         # Historical captures retain the deployment fingerprint at admission.
         # They cannot qualify a new run on the current source or environment.
         pointer = _input_lock(
@@ -287,7 +289,7 @@ def _verify_admitted_contract(
 ) -> tuple[CampaignInputs, Mapping[str, Any], PhaseBBudget]:
     """Inspect static contracts only. This cannot authorize an output operation."""
     identity = _campaign_inputs(run)
-    if run.run_id in (TIMING_ID, SUCCESSOR_ID, V3_ID, V4_ID, V5_ID) and not read_only:
+    if run.run_id in TIMING_IDS and not read_only:
         raise RunAdmissionError(f"P05A {run.run_id} is historical and cannot restart")
     assert run.config and run.bank and run.task
     _committed_file(repo, P05A_MISSION_REL.as_posix())
@@ -340,6 +342,7 @@ def _verify_admitted_contract(
         config
     ):
         raise RunAdmissionError("P05A timing successor requires a monitored admission")
+    spatial = run.run_id == SPATIAL_ID and config.get("resource_mode") == SPATIAL_MODE
     admission = config.get("allowance")
     diagnostic = run.run_id in {*_PILOTS, P05A_SOFTWARE_QUALIFICATION_ID}
     fields = (
@@ -358,7 +361,8 @@ def _verify_admitted_contract(
         or type(admission.get("retry_cpu_seconds")) is not int
         or admission["retry_cpu_seconds"] < (0 if diagnostic else 1)
         or admission["retained_bytes"] > admission["peak_combined_bytes"]
-        or admission["peak_rss_bytes"] > 2 * 1024**3
+        or admission["peak_rss_bytes"]
+        > (SPATIAL_CEILING_BYTES if spatial else PROCESS_TREE_CEILING)
         or type(admission.get("workers")) is not int
         or admission.get("workers") != 1
         or type(admission.get("numeric_threads")) is not int
@@ -430,7 +434,7 @@ def _verify_admitted_contract(
         != _DIAGNOSTIC_TASK
     ):
         raise ProductionSourceError("P05A pilot shape differs from its declared work")
-    if run.run_id in TIMING_IDS:
+    if run.run_id in TIMING_IDS or spatial:
         _verify_timing_clock_adoption(repo, config)
     if run.run_id not in _PILOTS and not read_only:
         raise RunAdmissionError(
@@ -546,7 +550,7 @@ def _verify_timing_clock_adoption(repo: Path, config: Mapping[str, Any]) -> None
             "protocol_sha256": P05A_PROTOCOL_SHA256,
             "ticks_ladder": [128, 256, 512],
             "reference_ticks": 256,
-            "selected_ticks": 512,
+            "selected_ticks": 256 if run_id == SPATIAL_ID else 512,
             "straight_joint_speed": 0.10,
             "deadline_factor": 1.5,
         }
@@ -801,7 +805,10 @@ def _verify_memory_budget(repo: Path, config: Mapping[str, Any], ceiling: int) -
             verify_monitored_record,
         )
 
-        if type(ceiling) is not int or ceiling != PROCESS_TREE_CEILING:
+        required = (
+            SPATIAL_CEILING_BYTES if run_id == SPATIAL_ID else PROCESS_TREE_CEILING
+        )
+        if type(ceiling) is not int or ceiling != required:
             raise RunAdmissionError("P05A monitored ceiling differs")
         try:
             design = _memory_design(repo, config)
