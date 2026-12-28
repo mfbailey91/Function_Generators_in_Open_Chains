@@ -1,0 +1,33 @@
+#!/bin/bash
+# Run in a clean source checkout. Use a new absolute path outside the repository.
+set -eu
+export REPO="$PWD" OUT="${1:?output folder}"
+d=docs/software/planning/codex/PLANAR_2R_FINITE_CLOSEOUT
+test ! -e "$OUT"
+test -z "$(git status --porcelain)"
+mkdir "$OUT" "$OUT/full"
+git rev-parse HEAD > "$OUT/revision"
+export PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg
+export PYTHONPATH="$PWD:$PWD/src:$PWD/tests/planar_paths"
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 BLIS_NUM_THREADS=1
+python -B -m pip list --format=freeze > "$OUT/environment.txt"
+run_check(){
+    local name="$1"
+    shift
+    local result=0
+    /usr/bin/time -p "$@" > "$OUT/$name.log" 2>&1 || result=$?
+    echo "$result" > "$OUT/$name.exit"
+}
+run_check full python -B "$d/project.py.txt" full &
+run_check project python -B "$d/project.py.txt" checks &
+run_check timing_parity python -B scripts/check_planar_p05a_timing_parity.py &
+run_check archival bash "$d/archival.sh.txt" &
+run_check focused python -B -m pytest -q -p no:cacheprovider --tb=short --junitxml="$OUT/focused.xml" \
+  tests/planar_paths/test_finite*.py tests/planar_paths/test_acceptance.py \
+  tests/planar_paths/test_calibration*.py tests/planar_paths/test_p05a{1_operands,2_graph,3_timing_proof,_spatial_*,_admitted_worker,_v6_*,_registry,_monitored_admission,_timing_evidence,_tree,_memory,_driver_guard}.py &
+wait
+date -u
+test "$(git rev-parse HEAD)" = "$(cat "$OUT/revision")"
+test -z "$(git status --porcelain)"
+for f in "$OUT"/*.exit; do echo "$f $(cat "$f")"; done
+# Inspect individual XML/receipts even if every launcher returned 0.

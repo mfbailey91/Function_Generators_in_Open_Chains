@@ -1,0 +1,106 @@
+"""Local Playwright readback of the offline atlas. Requires Chrome and Playwright."""
+
+import hashlib
+import json
+import sys
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+if not __debug__:
+    raise SystemExit("Assertions required")
+path = Path(sys.argv[1]).resolve(strict=True)
+errors = []
+with sync_playwright() as playwright:
+    browser = playwright.chromium.launch(channel="chrome", headless=True)
+    context = browser.new_context(
+        offline=True, accept_downloads=True, viewport={"width": 1320, "height": 990}
+    )
+    page = context.new_page()
+    page.set_default_timeout(7000)
+    page.on("pageerror", lambda exc: errors.append(str(exc)))
+    page.on(
+        "request",
+        lambda req: (
+            errors.append(req.url) if req.url.startswith(("http:", "https:")) else None
+        ),
+    )
+    page.goto(path.as_uri())
+    mode = page.evaluate("data.mode")
+    count = page.evaluate("Object.keys(data.blocks).length")
+    if mode != "references":
+        assert page.locator("#view tbody tr").count() == 24
+        page.select_option("#bank", "neutral")
+        page.select_option("#case", "span_j1_145_j2_145")
+        for obj in ("travel", "load", "loss"):
+            page.select_option("#measure", obj)
+            assert page.locator("#view tbody tr").count() == 4
+        page.select_option("#grid", "33/16")
+        page.select_option("#domain", "historical_b")
+        if len(sys.argv) > 2:
+            page.screenshot(path=sys.argv[2] + "-plan.png")
+        page.get_by_role("button", name="Motions", exact=True).click()
+        opts = page.locator("#block option").evaluate_all("(els)=>els.map(e=>e.value)")
+        assert len(opts) == count == (1 if mode == "fixture" else 24)
+        for key in opts:
+            page.select_option("#block", key)
+            page.get_by_text("Reading local route").wait_for(state="hidden")
+            page.locator(".fm2r").first.wait_for()
+        page.select_option("#objective", "loss")
+        page.get_by_text("Reading local route").wait_for(state="hidden")
+        page.select_option("#objective", "travel")
+        page.locator("input[type=range]").first.wait_for()
+        if len(sys.argv) > 2:
+            page.screenshot(path=sys.argv[2] + "-motion.png")
+    page.get_by_role("button", name="Timing", exact=True).click()
+    assert page.locator("tbody").first.locator("tr").count() == (
+        2 if mode == "references" else 4
+    )
+    assert page.evaluate("data.timed.length") == (24 if mode == "references" else 48)
+    for a in ("fourbar", "span_matched_gearbox", "identity_on_shared_q"):
+        for d in ("historical_b", "full_paired"):
+            for policy in ("timed_loss", "timed_loss_no_wait"):
+                page.select_option("#timed-arm", a)
+                page.select_option("#timed-domain", d)
+                page.select_option("#policy", policy)
+                for b in page.locator("tbody").first.locator("button").all():
+                    b.click()
+                    if page.locator("input[type=range]").count():
+                        page.locator("input[type=range]").first.evaluate(
+                            """e=>{e.value=e.max;e.dispatchEvent(new Event('input'))}"""
+                        )
+                        assert page.locator("svg").count() > 1
+    page.locator("nav button").get_by_text("Timing", exact=True).click()
+    if len(sys.argv) > 2:
+        page.screenshot(path=sys.argv[2] + "-timing.png")
+    for width in (390, 768, 1280):
+        page.set_viewport_size({"width": width, "height": 945})
+        for nav in page.locator("nav button").all():
+            nav.click()
+            page.get_by_text("Reading local route").wait_for(state="hidden")
+            assert page.evaluate("document.documentElement.scrollWidth<=innerWidth"), (
+                width,
+                nav.inner_text(),
+            )
+            if width == 390 and nav.inner_text() == "Timing" and len(sys.argv) > 2:
+                page.screenshot(path=sys.argv[2] + "-mobile.png")
+    page.get_by_role("button", name="Audit", exact=True).click()
+    exports = page.evaluate("data.exports")
+    for name, contents in exports.items():
+        with page.expect_download() as saved:
+            page.get_by_role("button", name=name, exact=True).click()
+        assert saved.value.path().read_bytes() == contents.encode()
+    assert not errors, errors
+    print(
+        json.dumps(
+            {
+                "mode": mode,
+                "blocks": count,
+                "passed": True,
+                "exports": len(exports),
+                "widths": [390, 768, 1280],
+                "page_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                "chrome": browser.version,
+            }
+        )
+    )
+    browser.close()
