@@ -1,0 +1,81 @@
+"""Compare recorded work and matched objectives without replaying any solver."""
+from pathlib import Path
+import hashlib
+import json
+import math
+
+here = Path(__file__).resolve().parents[1]
+v6 = here.parents[1] / 'timing_v6' / 'verification'
+if not __debug__:
+    raise SystemExit('Use assertions')
+
+
+def read(folder, name):
+    return json.loads((folder / name).read_bytes())
+
+
+def extract(folder):
+    evidence = read(folder, "terminal-cli-required-check.json")
+    status = read(folder, "terminal-status.json")
+    assert evidence["verified_unique_rows"] == 30 and evidence["state"] == "verified"
+    target = read(folder, "archive/batches/generation/primary.json")
+    assert len({r["duration"] for r in evidence["timed_rows"]}) == 1
+    observations = {}
+    for role in ("generation", "independent_replay"):
+        raw = (folder / (role + "-measurements.json")).read_bytes()
+        charges = read(folder, "terminal-authority-receipts.json")
+        assert hashlib.sha256(raw).hexdigest() == charges[role]["meter"]["journal_sha256"]
+        events = json.loads(raw)["events"]
+        passes = [p for p in events if p.get("phase") == "timing_pass_completed"]
+        terminals = [p for p in events if p.get("phase") == "timing_terminal"]
+        proofs = [p for p in events if p["event"] == "p05a_timing_proof"]
+        assert len(proofs) == len(terminals) == 12
+        assert len({(p["arm_id"], p["domain"], p["policy"]) for p in terminals}) == 12
+        assert all(p["complete"] and not p["reused"] and p["passes_completed"] == 2 for p in proofs)
+        # Pass counters are cumulative. Take exactly one terminal counter per key.
+        attempts = sum(p["details"]["attempted_relaxations_cumulative"] for p in terminals)
+        assert attempts == sum(t["attempted_relaxations"] for t in evidence["timed_rows"])
+        observations[role] = dict(
+            producer_passes=len(passes),
+            producer_relaxations=attempts,
+            producer_cpu_seconds=math.fsum(p["details"]["cpu_seconds"] for p in terminals),
+            proof_evaluated_cells=sum(p["evaluated_cells"] for p in proofs),
+            proof_relaxations=sum(p["performed_relaxations"] for p in proofs),
+            proof_cpu_including_setup_seconds=math.fsum(p["cpu_seconds"] for p in proofs),
+            setup_stage_cpu_seconds={
+                p["stage_id"].split("/")[-1]:p["elapsed_cpu_seconds"]
+                for p in events if p["event"] == "stage_completed"
+                and not p["stage_id"].endswith("fixed_and_timed_loss")
+            },
+        )
+    timed = evidence["timed_rows"]
+    physical = {k: evidence["identity"][k] for k in ("bank_digest", "task_digest")}
+    physical.update(task=target["task"], deadline=timed[0]["duration"])
+    counts = {domain: sorted({t["reachability"]["structurally_eligible_edges"] for t in timed
+                              if t["domain"] == domain}) for domain in ("historical_b", "full_paired")}
+    return dict(physical=physical, writers=observations, eligible_edge_counts=counts,
+                minimum_hops=sorted({t["reachability"]["optimistic_minimum_hops"] for t in timed}),
+                peak_sampled_bytes=max(p["peak_tree_rss_bytes"] for p in status["phases"]),
+                cpu_seconds=read(folder, "offline-accounting.json")["aggregate_cpu_seconds"])
+
+
+def outcomes(folder):
+    return {(g["arm_id"], g["domain"]):g for g in read(folder, "summary.json")["arm_domain_rows"]}
+
+
+prior, current = extract(v6), extract(here)
+assert prior["physical"] == current["physical"]
+old, new = outcomes(v6), outcomes(here)
+assert set(old) == set(new) and len(new) == 6
+name, no_wait = "timed_loss_with_waits", "timed_loss_no_waits"
+comparisons = {}
+for arm in sorted({key[0] for key in new}):
+    full = new[arm, "full_paired"]
+    historical = new[arm, "historical_b"]
+    comparisons[arm] = dict(
+        timed_loss_reduction_pct_full_vs_b_with_waits=100 * (1 - full[name]["value"] / historical[name]["value"]),
+        timed_loss_reduction_pct_waits_vs_no_waits_on_b=100 * (1 - historical[name]["value"] / historical[no_wait]["value"]),
+        change_pct_full_vs_v6_with_waits=100 * (full[name]["value"] / old[arm, "full_paired"][name]["value"] - 1),
+        full_timed_policies_equal=full[name]["value"] == full[no_wait]["value"],
+    )
+print(json.dumps(dict(v6=prior, study_a=current, effects=comparisons), indent=2, sort_keys=True, allow_nan=False))

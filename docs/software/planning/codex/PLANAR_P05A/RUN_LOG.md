@@ -856,3 +856,50 @@ fingerprints matched the v6 deployment. Two new development tests first
 failed due to a missing fixture field and an incorrect argument list.
 Corrected both tests and confirmed the affected cases. The spatial ID
 remains reserved until the separate qualification and admission commit.
+
+## 2026-12-28 UTC · Study A qualified, admitted and started once
+
+[Source and admission checks](spatial_v1/verification/software/NOTES.md)
+reconciled 3,415 tests on S `d6356b83` and A `4a2b3d6e`. Both passed
+the pinned historical control. The focused source exit race passed in
+isolation and A passed 516/516 directly. No skips. The first disposable
+fixture stopped on a wrapper child, the fresh fixture verified 30/30.
+The graph matched and all 36 locks passed. Clock opened 07:53:01 UTC.
+PR #35 was merged externally during qualification. The admitted head
+did not change. The coordinator started at 08:20:50 UTC. The only start
+is spent. See [monitor-only handoff](spatial_v1/EXECUTION.md). No
+verified spatial rows at launch. All other studies remain reserved.
+
+## 2026-12-28 15:18 UTC · Study A sealed numerical reader active
+
+Both authenticated writer checks exited 0. All four shard hashes match
+the receipts. The generation and independent replay science digests agree
+at `d8659e6ec53e259c96465c52178cd1ddd6a84d057eb89ab79cf71af17e53f1c7`.
+Generation used 12,428.406 CPU-seconds and replay 12,354.855. Neither
+flagged a monitor interval. Sealed and offline verification still pending,
+0/30 credited. Do not launch or resume either writer.
+
+## 2026-12-28 19:32 UTC · Study A verified, zero retries
+
+The sealed reader checked both 12-proof sets. Authenticated terminal
+capture, required offline verification and bounded settlement exited 0.
+The [review packet](spatial_v1/RESULTS.md) records 30 distinct successful
+objectives on one physical task and the unresolved four-bar straight-line
+control. Both writer digests match. Full consumption was 41,120.133974
+CPU-seconds and 41,951.378495 elapsed seconds. The largest observed
+tree RSS was 2,617,458,688 bytes across 193,509 phase samples with no
+warning gaps. Monitoring may miss short peaks.
+
+During review copying, a relative versus absolute path assertion stopped
+after the first member. Its bytes already matched the original inventory.
+The corrected copy verified that file and added only the missing members.
+All seven original files stayed unchanged. The public reconciliation
+verified four shards, two fresh proof sets, three charges and all 30 rows.
+Keep the admitted checkout and private custody intact. No further launches.
+All other scientific work remains reserved. Human review is pending.
+
+The combined read-only check initially returned 127 because a zsh loop
+variable named `path` replaced the executable search path. Renaming
+the variable restored tool lookup. All 104 v6 and 68 spatial public
+hashes, both public reconciliations, both ZIP inventories, the eight
+admission pins, displayed objectives and comparison then passed.

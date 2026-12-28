@@ -1,0 +1,122 @@
+"""Reconcile same-source real software checks, never a scientific run."""
+from pathlib import Path
+import subprocess,sys,json,hashlib,os,collections
+from xml.etree import ElementTree as ET
+
+assert __debug__
+here=Path(__file__).resolve().parent
+mode=sys.argv[1]
+gates=Path(sys.argv[2]).resolve()
+full=gates/"full"
+root=Path.cwd()
+assert mode in ("S","A")
+run="p05a_probe_spatial_v1"
+
+def git(*args):
+    return subprocess.check_output(["git",*args],text=True).strip()
+
+def load(path):
+    return json.loads(path.read_bytes())
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+def cases(paths):
+    result={}
+    for path in paths:
+        for node in ET.parse(path).iter("testcase"):
+            label=node.get("classname")+"::"+node.get("name")
+            assert label not in result, label
+            issues=[x for x in node if x.tag in {"error","failure","skipped"}]
+            result[label]=(issues[0].tag,issues[0].get("message","")[:800]) if issues else ("passed","")
+    assert result
+    return result
+
+def check_exit(name, expected=0):
+    assert int((gates/(name+".exit")).read_text())==expected,name
+    if (gates/(name+".revision")).is_file():
+        assert (gates/(name+".revision")).read_text().strip()==rev
+
+def gate(name,expected=0):
+    raw=load(full/(name+".receipt.json"))
+    assert raw["source"]==rev and raw["exit"]==expected,(name,raw["exit"])
+
+s=(here/"S").read_text().strip()
+rev=(here/mode).read_text().strip()
+assert rev==(gates/"revision").read_text().strip()==git("rev-parse","HEAD")
+assert not git("status","--porcelain")
+assert not git("diff","--name-only","84a803f0",rev,"--","results")
+assert not os.path.lexists(root/"results/planar_paths/planar_2r_p05a_v1"/run)
+assert not os.path.lexists(here.parent/run)
+assert not (root/".git/objects/info/alternates").exists()
+check_exit("full")
+gate("collect")
+partitions=load(full/"partition.json")
+allxml=sorted(full.glob("all-*.xml"))
+assert len(allxml)==len(partitions)
+for file in allxml:
+    rows=cases([file])
+    gate(file.stem,int(any(r[0]!="passed" for r in rows.values())))
+rows=cases(allxml)
+assert len(rows)==len(load(full/"collected-nodes.json"))
+focus=cases([gates/"focused.xml"])
+focus_bad={k:v for k,v in focus.items() if v[0]!="passed"}
+check_exit("focused",int(bool(focus_bad)))
+check_exit("archival")
+assert (gates/"archival.log").read_text().count(": OK")==6
+historical="tests.v4.test_v4_7_phase_c_resume_launch::test_retry_locks_censored_generation_and_reconciles_incremental_cost"
+assert cases([full/"inherited_custody.xml"])=={historical:("passed","")}
+direct_bad={k:v for k,v in rows.items() if v[0]!="passed"}
+if historical in direct_bad:
+    assert "campaign member launch.json" in direct_bad[historical][1]
+isolated=cases([gates/"isolated.xml"])
+check_exit("isolated")
+assert all(x[0]=="passed" for x in isolated.values())
+for key,issue in (direct_bad|focus_bad).items():
+    assert issue[0]=="failure" and (key==historical or key in isolated),(key,issue)
+summary=dict(run_id=run,source_revision=s,checked_revision=rev,status="pass",
+    tests_passed=len(rows),tests_failed=0,tests_skipped=0,numerical_retries=0,
+    focused=len(focus),full_direct_failures=direct_bad,focused_direct_failures=focus_bad,
+    verified_archival_inputs=6,isolated_passed=sorted(isolated),
+    disposition="direct outcomes plus pinned archival case and unchanged isolated controls",
+    test_result_sha256={str(p.relative_to(gates)):sha(p) for p in [*allxml,full/"inherited_custody.xml",gates/"focused.xml",gates/"isolated.xml",full/"collected-nodes.json"]})
+if mode=="S":
+    for name in ("timing_parity","project"): check_exit(name)
+    checks={}
+    for name in ("candidate","clock","science","protocol","p01","p03","p05","ruff","ruff_format","mypy","v42b_ruff","v42b_format","v42b_mypy","v43a_quality","v44_quality","p05_probe_spatial_fine_v1","p05_probe_timing_fine_v1"):
+        expected=int(name.startswith("p05_probe_"))
+        gate(name,expected)
+        if expected: assert load(full/(name+".log"))["status"]=="censored"
+        checks[name]=expected
+    assert load(full/"candidate.log")["runs"][run]=="reserved"
+    tag=sys.argv[3]
+    rehearsal=here/(tag+".log")
+    evidence=json.JSONDecoder().raw_decode(rehearsal.read_text().lstrip())[0]
+    mon=evidence["monitor"]
+    assert git("-C",str(here/tag/"software"),"rev-parse","HEAD^")==s
+    assert mon["run_id"]=="p05a_software_qualification_v1" and evidence["unique"]==30 and evidence["state"]=="verified"
+    assert mon["science_sha256"]=="e4714cc597f974f5c420ed40654c46686d2cdc768cc1aab5cfa6623fb01bfe03"
+    assert [x["role"] for x in mon["phases"]]==["generation","independent_replay","verify"]
+    assert all(x["worker_seconds"]>0 and x["supervision_seconds"]>=0 and x["returncode"]==0 for x in mon["phases"])
+    summary.update(verified_disposable_rows=evidence["unique"],disposable_log_sha256=sha(rehearsal),
+        disposable_science_sha256=mon["science_sha256"],project_checks=checks,
+        initial_disposable_stop="unreaped additional descendant from caffeinate wrapper, before spatial admission",
+        initial_status_sha256=sha(here/"disposable-S1/custody/status.json"))
+    target=here/"qualified-S.json"
+else:
+    assert git("rev-parse","HEAD^")==s
+    expected=load(here/"registration-S.json")
+    assert len(expected)==8 and set(git("diff","--name-only",s,rev).splitlines())=={i["path"] for i in expected}
+    assert all(sha(Path(i["path"]))==i["sha256"] for i in expected)
+    ready=load(here/"preflight-A.json")
+    assert ready["decision"]=="ready" and not ready["blockers"] and ready["source_revision"]==rev
+    assert ready["run_id"]==run and ready["shape"]==[129,32,256] and ready["verified_predecessor_locks"]==36
+    assert ready["live_monitor"]["status"]=="observed" and ready["registry_status"]=="admitted"
+    assert load(here/"candidate-A.json")["status"]=="pass"
+    summary.update(admission=rev,source=s,source_receipt_sha256=sha(here/"qualified-S.json"),
+        preflight_sha256=sha(here/"preflight-A.json"),approved_budget=ready["approved_budget"])
+    target=here/"launch-checks.json"
+with target.open("x") as handle:
+    json.dump(summary,handle,indent=2,sort_keys=True,allow_nan=False)
+    handle.write("\n")
+print(rev, len(rows), len(focus), "reconciled")

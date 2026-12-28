@@ -1,0 +1,75 @@
+"""Meter geometry, registration and final read-only preflight outside the worker."""
+import json, time, resource, sys, subprocess, os, hashlib
+from pathlib import Path
+
+out=Path(__file__).resolve().parent
+repo=out.parent/"work"
+assert sys.flags.isolated and sys.flags.dont_write_bytecode and __debug__
+assert Path.cwd().resolve()==repo and Path(sys.executable)==repo.parent/"runtime/bin/python"
+os.umask(0o077)
+run="p05a_probe_spatial_v1"
+task=sys.argv[1]
+assert task in ("geometry","registration","preflight")
+started=time.monotonic()
+civil=time.time()
+
+def cpu():
+    r=resource.getrusage(resource.RUSAGE_CHILDREN)
+    return time.process_time()+r.ru_utime+r.ru_stime
+
+def git(*args):
+    return subprocess.check_output(["git",*args],cwd=repo,text=True).strip()
+
+def read(name):
+    return json.loads((out/name).read_bytes())
+
+def power():
+    status=subprocess.check_output(["pmset","-g","batt"],text=True)
+    print(status,flush=True)
+    assert 'AC Power' in status and 'discharging' not in status
+
+def invoke(name,command):
+    with (out/(name+".json")).open('xb') as data,(out/(name+".stderr")).open('xb') as err:
+        result=subprocess.run([sys.executable,"-I","-B",*command],cwd=repo,stdout=data,stderr=err)
+    (out/(name+".exit")).write_text(str(result.returncode)+"\n")
+    assert result.returncode==0,name
+    return read(name+".json")
+
+revision=git("rev-parse","HEAD")
+source=(out/"S").read_text().strip()
+assert revision==((out/"A").read_text().strip() if task=="preflight" else source)
+assert git("branch","--show-current")=="codex/planar-load-paths" and not git("status","--porcelain")
+assert read("qualified-S.json")["status"]=="pass" and read("qualified-S.json")["source_revision"]==source
+assert not os.path.lexists(repo.parent/run) and not os.path.lexists(repo/"results/planar_paths/planar_2r_p05a_v1"/run)
+power()
+if task!="geometry":
+    charges=read("geometry-cost.json")
+    assert time.time()-charges["started_civil"]<12600
+with (out/(task+"-cost.json")).open('x') as receipt:
+    try:
+        if task=="geometry":
+            result=invoke("geometry-run",["docs/software/planning/codex/PLANAR_P05A/spatial_v1/procedures/prepare_geometry.py"])
+            assert result==read("geometry.json") and result["revision"]==revision
+            print({k:result[k] for k in ("nodes","directed_edges","historical_b_directed_edges","sampled_peak_tree_bytes","aggregate_cpu_seconds","aggregate_wall_seconds")},"graph",result["graph_identity"]["sha256"])
+        elif task=="registration":
+            files=invoke("registration-S",["scripts/prepare_planar_p05a_monitored.py","--run-id",run,"--output-dir",out/"registration-S","--geometry-receipt",out/"geometry.json","--qualification-receipt",out/"qualified-S.json"])
+            assert len(files)==8 and len({x["path"] for x in files})==8
+            for item in files:
+                path=out/"registration-S"/item["path"]
+                assert path.resolve().is_relative_to(out/"registration-S")
+                assert hashlib.sha256(path.read_bytes()).hexdigest()==item["sha256"]
+                print(item["path"],item["sha256"])
+        else:
+            report=invoke("preflight-A",[out/"readiness.py"])
+            assert report["decision"]=="ready" and not report["blockers"]
+            print("ready",report["run_id"],report["source_revision"])
+            candidate=invoke("candidate-A",["-c",'import sys,runpy;sys.path[:0]=["src","scripts"];runpy.run_path("scripts/check_planar_p05a_candidate.py",run_name="__main__")'])
+            assert candidate["runs"][run]=="admitted" and candidate["status"]=="pass"
+    finally:
+        json.dump(dict(task=task,revision=revision,started_civil=civil,started_monotonic=started,
+             cpu_seconds=cpu(),elapsed_seconds=max(time.monotonic()-started,time.time()-civil)),receipt,indent=2)
+if task=="preflight":
+    cumulative=sum(read(name+"-cost.json")["cpu_seconds"] for name in ("geometry","registration","preflight"))
+    assert 0<read("geometry.json")["aggregate_cpu_seconds"]<=cumulative<5400
+    with (out/"prelaunch-cost.json").open("x") as f:
+        json.dump(dict(cpu_seconds=cumulative,admission=revision),f,indent=2)
