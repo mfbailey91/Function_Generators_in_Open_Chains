@@ -20,8 +20,12 @@
       256,
       512
     ],
-    "adoption_scope": "p05a_probe_timing_v6",
-    "selected_ticks": 512
+    "adoption_scope": "p05a_probe_spatial_v1",
+    "selected_ticks": 256,
+    "adopted_by_diagnostic": {
+      "p05a_probe_timing_v6": 512,
+      "p05a_probe_spatial_v1": 256
+    }
   },
   "corrective_01": {
     "authorization": "software_and_isolated_checks",
@@ -58,15 +62,14 @@
   },
   "diagnostic_generation": "spatial_v1_completed",
   "diagnostic_replay": "spatial_v1_completed",
-  "draft_pull_request": "https://github.com/mfbailey91/Function_Generators_in_Open_Chains/pull/35",
   "final_software_source_revision": "d6356b83828a5f879ab9c2fb01d2bcc61ccace59",
-  "handoff_status": "study_a_one_start_spent_monitor_only",
+  "handoff_status": "study_a_verified_human_review_pending_no_retry",
   "historical_v1_custody": "verified",
   "launch_authorization": "explicit_registered_admissions",
-  "numerical_gate": "timing_v6_verified_spatial_v1_launched_others_reserved",
+  "numerical_gate": "timing_v6_and_spatial_v1_verified_other_runs_reserved",
   "owner_review": "pending",
   "predecessor_revision": "2779579936c7fda384468a4cbb0ee282b91a5ead",
-  "production_supervisor_meter": "study_a_sampled_memory_admitted",
+  "production_supervisor_meter": "verified_for_timing_v6_and_spatial_v1_sampled_only",
   "protocol_sha256": "1fd14ffeec5bab5db2080033aeb1c4525280b1bbaaa4a6970b385c00464b9405",
   "required_before_probes": [
     "maintain_live_monitored_timing_deployment",
@@ -739,8 +742,8 @@
       32,
       256
     ],
-    "status": "running",
-    "decision": "qualified_admitted_single_attempt_claimed",
+    "status": "verified",
+    "decision": "single_authorized_attempt_completed",
     "worksheet_revision": "f6254137a0ae9afe4858a6219bec05c3e4cf3061",
     "timing_evidence_revision": "4ff8fae28c539b5ba0a630d5be7b58974a899501",
     "proposal": "spatial_v1/REVIEW.md",
@@ -756,7 +759,7 @@
     "owner_approval": "2026-12-27_PST_one_fresh_attempt",
     "authorized_cpu_seconds": 288000,
     "starts": 1,
-    "verified_unique_rows": 0,
+    "verified_unique_rows": 30,
     "required_unique_rows": 30,
     "authorized_elapsed_seconds": 360000,
     "authorized_observed_ceiling_bytes": 4294967296,
@@ -783,19 +786,40 @@
     "source_revision": "d6356b83828a5f879ab9c2fb01d2bcc61ccace59",
     "admission_revision": "4a2b3d6e7078d92efa796a9c8e5f871a46b0e518",
     "started_utc": "2026-12-28T08:20:50.205675+00:00",
-    "phase_at_checkpoint": "verify",
+    "phase_at_checkpoint": "settled",
     "coordinator_pid": 84969,
     "launch_receipt": "spatial_v1/verification/launch.json",
     "checks": "spatial_v1/verification/launch-checks.json",
     "retry_permitted": false,
-    "offline_verification": "pending",
+    "offline_verification": "verified",
     "graph_sha256": "964e51b0d74bc6c2efa0548a52d07251ba2346be8218d6dc10741c9cd755e15d",
     "writer_science_sha256": "d8659e6ec53e259c96465c52178cd1ddd6a84d057eb89ab79cf71af17e53f1c7",
     "settled_writers": [
       "generation",
       "independent_replay"
     ],
-    "published_shards": 4
+    "published_shards": 4,
+    "required_offline_exit": 0,
+    "verified_utc": "2026-12-28T19:32:12.515590+00:00",
+    "aggregate_cpu_seconds": 41120.133974,
+    "aggregate_elapsed_seconds": 41951.37849497795,
+    "peak_sampled_tree_rss_bytes": 2617458688,
+    "flagged_intervals": 0,
+    "proof_events_by_phase": {
+      "generation": 12,
+      "independent_replay": 12
+    },
+    "attempts_remaining": 0,
+    "manifest_sha256": "299b1a4ba0abbc45aca085ae248134d05bb35e15273900cc99fbe0fe9d2515b8",
+    "report": "spatial_v1/RESULTS.md",
+    "summary": "spatial_v1/verification/summary.json",
+    "owner_review": "pending"
   },
-  "source_pull_request_35": "merged_externally_into_codex/v4.8-final-continuation-review_at_480f873c9e3f6102eeb2953074e8f8072ecd7201"
+  "source_pull_request_35": "merged_externally_into_codex/v4.8-final-continuation-review_at_480f873c9e3f6102eeb2953074e8f8072ecd7201",
+  "verified_diagnostic_rows_by_run": {
+    "p05a_probe_timing_v6": 30,
+    "p05a_probe_spatial_v1": 30
+  },
+  "verified_diagnostic_rows_scope": "30 unique keys per diagnostic on one common physical task",
+  "source_pull_request": "https://github.com/mfbailey91/Function_Generators_in_Open_Chains/pull/35"
 }

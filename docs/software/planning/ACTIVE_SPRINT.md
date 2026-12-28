@@ -53,8 +53,11 @@ the later loss of v1 and v2 temporary host files. Calibration,
 deterministic and later studies remain reserved. Owner review is pending.
 
 [Study A](codex/PLANAR_P05A/spatial_v1/EXECUTION.md) spent its single 129/32/256
-start on 2026-12-28. The approved limits are 80 CPU-hours, 100 elapsed
-hours and 4 GiB monitored memory. Verification is pending. Do not restart.
+start on 2026-12-28. [Verified results](codex/PLANAR_P05A/spatial_v1/RESULTS.md)
+cover 30/30 rows on one task, with 11.42 aggregate CPU-hours, 11.65
+elapsed hours, 2.44 GiB peak sampled memory and zero retries.
+Calibration, deterministic work and later studies remain reserved.
+Human review is pending.
 
 ## Separate V4.8 mission
 

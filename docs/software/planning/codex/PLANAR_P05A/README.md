@@ -1,8 +1,11 @@
 # P05A planar 2R timing diagnostic
 
 [Study A](spatial_v1/EXECUTION.md) spent its single 129/32/256
-start on 2026-12-28. The approved limits are 80 CPU-hours, 100 elapsed
-hours and 4 GiB monitored memory. Verification is pending. Do not restart.
+start on 2026-12-28. [Verified results](spatial_v1/RESULTS.md)
+cover 30/30 rows on one task, with 11.42 aggregate CPU-hours, 11.65
+elapsed hours, 2.44 GiB peak sampled memory and zero retries.
+Calibration, deterministic work and later studies remain reserved.
+Human review is pending.
 
 On 2026-12-23 the [v6 timing diagnostic](timing_v6/REVIEW.md) verified
 **30/30 distinct rows on one task** at 65/32/512. Generation and

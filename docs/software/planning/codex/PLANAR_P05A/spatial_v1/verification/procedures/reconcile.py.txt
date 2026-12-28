@@ -1,0 +1,196 @@
+"""Public record consistency only. No numerical execution or access to host custody."""
+import gzip
+import hashlib
+import itertools
+import json
+import math
+from pathlib import Path
+
+if not __debug__:
+    raise SystemExit("Use Python with assertions enabled")
+base = Path(__file__).resolve().parents[1]
+writers = ("generation", "independent_replay")
+roles = (*writers, "verify")
+
+
+def data(name):
+    return json.loads((base / name).read_bytes())
+
+
+def sha(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def canonical(item):
+    return json.dumps(item, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+status = data("terminal-status.json")
+cli = data("terminal-cli-required-check.json")
+receipts = data("terminal-authority-receipts.json")
+summary = data("summary.json")
+cost = data("offline-accounting.json")
+assert cli == json.loads(gzip.decompress((base / "terminal-offline-evidence.json.gz").read_bytes()))
+assert cli["state"] == summary["state"] == "verified"
+assert cli["verified_unique_rows"] == summary["verified_unique_rows"] == 30
+assert cli["identity"] == status["identity"] == receipts["identity"]["identity"]
+assert cli["identity"]["source_revision"] == summary["admission_revision"] == cost["admission"]
+assert all(status[k] == v for k, v in cli["monitor"].items())
+assert status["state"] == "completed" and cost["within_budget"] is True
+assert all(int((base / (name + ".exit")).read_text()) == 0 for name in (
+    "offline-supervisor", "terminal-cli-required-check", "terminal-capture"))
+assert cost["required_offline_check_exit"] == cost["terminal_capture_exit"] == 0
+assert status["total_cpu_seconds"] + cost["offline_cpu_seconds"] == cost["aggregate_cpu_seconds"]
+assert cost["aggregate_cpu_seconds"] == summary["aggregate_cpu_seconds"] <= 288000
+assert cost["aggregate_wall_seconds"] == summary["aggregate_elapsed_seconds"] <= 360000
+assert 0 < cost["offline_cpu_seconds"] <= 7200
+assert 0 < cost["aggregate_wall_seconds"] - status["total_wall_seconds"] <= 14400
+
+run = "p05a_probe_spatial_v1"
+launch, ready, checks = [data(n + ".json") for n in ("launch", "preflight-A", "launch-checks")]
+assert summary["source_revision"] == checks["source"] == "d6356b83828a5f879ab9c2fb01d2bcc61ccace59"
+assert summary["admission_revision"] == checks["admission"] == "4a2b3d6e7078d92efa796a9c8e5f871a46b0e518"
+assert all(doc["run_id"] == run for doc in (summary, status, cli, launch, checks, ready, cost))
+assert all(launch[k] == status[k] for k in ("source_revision", "started_utc", "start", "repo", "root", "pid"))
+assert ready["decision"] == "ready" and ready["blockers"] == [] and ready["verified_predecessor_locks"] == 36
+assert ready["shape"] == [129, 32, 256] and ready["source_revision"] == summary["admission_revision"]
+assert checks["status"] == "pass" and checks["tests_passed"] == 3415 and checks["focused"] == 516
+budget = ready["approved_budget"]
+assert checks["approved_budget"] == budget
+assert budget["observed_early_stop_bytes"] == 3584 * 2**20 and budget["observed_ceiling_bytes"] == 4 * 2**30
+assert budget["max_cpu_seconds"] == status["approved_caps"]["aggregate_cpu_seconds"] == 288000
+assert budget["max_wall_seconds"] == status["approved_caps"]["wall_seconds"] == 360000
+assert budget["numerical_retries"] == summary["numerical_retries"] == 0
+assert status["sampling_policy"] == {k: budget[k] for k in status["sampling_policy"]}
+assert status["total_wall_seconds"] == sum(p["wall_seconds"] for p in status["phases"])
+# The coordinator includes a small outer debit beyond the three phase charges.
+assert 0 <= status["total_cpu_seconds"] - sum(p["cpu_seconds"] for p in status["phases"]) < 0.001
+assert summary["phase_samples"] == sum(p["samples"] for p in status["phases"])
+assert summary["peak_sampled_tree_rss_bytes"] == max(p["peak_tree_rss_bytes"] for p in status["phases"])
+assert summary["flagged_intervals"] == 0
+export = data("export-receipts.json")
+assert export["initial_writers"] == 2 and export["reader_reservations"] == 1
+assert export["pending_attempts"] == export["numerical_retries"] == 0
+assert all(export[k] is True for k in ("signed_status_matches", "writer_measurement_hashes_match",
+                                      "reader_receipt_matches", "direct_worker_usage_matches"))
+assert cost["administrative_cpu_included_seconds"] == data("watcher-charge.json")["cpu_seconds"]
+assert cost["preparation_cpu_included_seconds"] == data("geometry-cost.json")["cpu_seconds"]
+assert cost["preparation_cpu_included_seconds"] < cost["administrative_cpu_included_seconds"] < cost["offline_cpu_seconds"]
+assert summary["verified_utc"] == cost["offline_end_utc"]
+assert summary["scientific_digests"] == cli["scientific_digests"]
+assert summary["proof_events_by_phase"] == cli["readback"]["measurement"]["proof_events_by_phase"]
+assert summary["graph_sha256"] == cli["graph_sha256"] == "964e51b0d74bc6c2efa0548a52d07251ba2346be8218d6dc10741c9cd755e15d"
+pins = {p["path"]: p["sha256"] for p in data("registration-S.json")}
+assert len(pins) == 8
+assert pins[f"configs/planar_paths_p05a/{run}.json"] == cli["identity"]["config_digest"]
+inventory = data("terminal-archive-inventory.json")
+assert summary["archive_bytes"] == sum(item["bytes"] for item in inventory.values())
+root = base / "archive"
+assert len(inventory) == 7
+assert {str(p.relative_to(root)) for p in root.rglob("*") if p.is_file()} == set(inventory)
+for name, item in inventory.items():
+    raw = (root / name).read_bytes()
+    assert (root / name).resolve() == root / name
+    assert item == {"bytes": len(raw), "sha256": sha(raw)}
+manifest = data("archive/manifest.json")
+assert manifest["identity"] == cli["identity"]
+assert manifest["status"] == manifest["package_status"] == "completed"
+assert not manifest["missing_shard_ids"] and manifest["pending_shard"] is None
+assert cli["manifest_sha256"] == inventory["manifest.json"]["sha256"]
+assert cli["ledger_sha256"] == manifest["resume_sha256"] == inventory["resume.json"]["sha256"]
+assert manifest["attempt_journal_sha256"] == inventory["attempt_journal.jsonl"]["sha256"]
+assert cli["shards"] == {s["shard_id"]: s["sha256"] for s in manifest["completed_shards"]}
+assert set(cli["shards"]) == {f"{w}/{f}" for w in writers for f in ("primary", "timed")}
+for key, value in cli["shards"].items():
+    assert value == inventory[f"batches/{key}.json"]["sha256"]
+journal = [json.loads(line) for line in (root / "attempt_journal.jsonl").read_bytes().splitlines()]
+assert [e["kind"] for e in journal] == [
+    "run", *(["reserve", "publication", "publication", "settle"] * 2), "seal"]
+assert [e["record"] for e in journal if e["kind"] == "reserve"] == [receipts[w]["attempt"] for w in writers]
+assert [e["record"] for e in journal if e["kind"] == "settle"] == cli["metered_attempts"]
+assert cli["readback"] == receipts["verify"]
+assert cli["readback"]["measurement"]["proof_events_by_phase"] == dict.fromkeys(writers, 12)
+assert cli["readback"]["measurement"]["manifest_sha256"] == cli["manifest_sha256"]
+assert [p["role"] for p in status["phases"]] == list(roles)
+for role, phase in zip(roles, status["phases"]):
+    receipt = receipts[role]
+    charge = receipt["measurement" if role == "verify" else "meter"]
+    assert receipt["identity"] == cli["identity"] and charge["status"] == "completed"
+    assert receipt["science_sha256"] == status["science_sha256"]
+    assert phase["returncode"] == 0 and not phase["flagged_count"] and not phase["degraded_sampling"]
+    # The recorded run had zero warnings, a stronger observation than the 5 s stop.
+    assert 0 < phase["max_gap_seconds"] <= 2 and phase["peak_tree_rss_bytes"] < 3584 * 2**20
+    assert phase["flagged_intervals"] == [] and phase["flagged_seconds"] == 0
+    assert phase["max_gap_seconds"] == max(phase["max_civil_gap_seconds"], phase["max_monotonic_gap_seconds"])
+    assert phase["observed_ceiling_breach"] is False and phase["samples"] == phase["sequence"] > 0
+    assert status["approved_caps"][role] == budget["phase_budgets"][role]
+    assert phase["charge_sha256"] == sha(json.dumps(charge, sort_keys=True, allow_nan=False).encode())
+    assert type(charge["cpu_microseconds"]) is int
+    assert 0 < charge["cpu_microseconds"] == phase["charged_microseconds"] <= math.floor(phase["cpu_seconds"] * 10**6) + 2
+    caps = status["approved_caps"][role]
+    assert 0 < phase["cpu_seconds"] <= caps["aggregate_cpu_seconds"]
+    assert 0 < phase["wall_seconds"] <= caps["wall_seconds"]
+    assert 0 < phase["worker_seconds"] <= caps["worker_cpu_seconds"]
+    assert 0 <= phase["supervision_seconds"] < caps["supervisor_cpu_seconds"]
+    assert phase["supervision_seconds"] == phase["cpu_seconds"] - phase["worker_seconds"]
+    if role == "verify":
+        assert charge["worker_exit"] == 0 and charge["worker_pid"] == phase["worker_pid"]
+        assert charge["worker_cpu_microseconds"] / 10**6 == phase["worker_seconds"]
+        continue
+    checkpoint = data(role + "-checkpoint.json")
+    assert int((base / (role + "-checkpoint.exit")).read_text()) == 0
+    assert checkpoint["phase"] == phase and checkpoint["phase_receipt"] == receipt
+    assert checkpoint["verified_unique_rows"] == 0 and checkpoint["admission"] == summary["admission_revision"]
+    assert set(checkpoint["shards"]) == {role + "/primary", role + "/timed"}
+    for shard, item in checkpoint["shards"].items():
+        assert item["sha256"] == cli["shards"][shard] and item["path"] == f"batches/{shard}.json"
+        assert item["bytes"] == inventory[item["path"]]["bytes"]
+    measurements = (base / (role + "-measurements.json")).read_bytes()
+    assert sha(measurements) == charge["journal_sha256"]
+    m = json.loads(measurements)
+    assert m["request"] == receipt["attempt"] and m["request"]["kind"] == "initial"
+    assert m["children_cpu_microseconds"] + m["parent_cpu_microseconds"] == charge["cpu_microseconds"]
+    child, = m["children"]
+    assert child["exit"] == 0 and child["pid"] == phase["worker_pid"]
+    assert child["cpu_microseconds"] / 10**6 == phase["worker_seconds"]
+    primary, timed = [data(f"archive/batches/{role}/{family}.json") for family in ("primary", "timed")]
+    assert primary["rows"] == cli["primary_rows"] and timed["rows"] == cli["timed_rows"]
+    assert primary["phase"] == timed["phase"] == role
+    assert primary["task"] == timed["task"] and primary["graph"] == timed["graph"]
+    graph = primary["graph"]
+    assert graph["sha256"] == cli["graph_sha256"]
+    assert (graph["node_count"], graph["edge_count"]) == (88211, 636592)
+    assert len(primary["rows"]) == 18 and len(timed["rows"]) == 12
+    assert all(row["ticks"] == 256 and row["reachability"]["reason"] == "certified_optimum"
+               and row["move_ticks"] + row["wait_ticks"] == 256 for row in timed["rows"])
+    task_ids = {k: graph[k] for k in ("case_id", "bank_id", "task_id")}
+    obs = dict(task_ids, status="completed", schema_version="planar.paths.p05a.solver_observation.v4",
+               task=primary["task"], measured_graph=graph, route_results=primary["rows"],
+               timed_results=timed["rows"], resolution=dict(grid_n=129, edge_n_samples=32, timed_ticks=256))
+    assert sha(canonical(obs)) == cli["scientific_digests"][role] == status["science_sha256"]
+    proofs = [e for e in m["events"] if e["event"] == "p05a_timing_proof"]
+    assert len(proofs) == 12 and all(e["complete"] is True and e["reused"] is False
+                                     and e["diagnostic_phase"] == role and e["horizon"] == 256 for e in proofs)
+    assert all(p["passes_completed"] == p["passes_started"] == 2
+               and p["graph_sha256"] == graph["sha256"]
+               and p["denied_cells"] == p["denied_blocks"] == p["denied_relaxations"] == 0 for p in proofs)
+    assert {canonical(e["key"]) for e in proofs} == {
+        canonical(dict(task_ids, arm_id=row["arm_id"], domain_id=row["domain"],
+                       objective="timed_loss" if row["policy"] == "with_waits" else "timed_loss_no_wait"))
+        for row in timed["rows"]}
+
+arms = ("fourbar", "span_matched_gearbox", "identity_on_shared_q")
+domains = ("historical_b", "full_paired")
+objectives = ("travel", "load", "loss", "timed_loss_with_waits", "timed_loss_no_waits")
+rows = {}
+for row in cli["primary_rows"] + cli["timed_rows"]:
+    timed = "policy" in row
+    name = "timed_loss_" + row["policy"] if timed else row["objective"]
+    key = (row["arm_id"], row["domain"], name)
+    assert key not in rows and row["status"] == "success"
+    rows[key] = row["loss" if timed else "value"]
+assert set(rows) == set(itertools.product(arms, domains, objectives))
+assert len(cli["arm_domain_rows"]) == 6 and summary["arm_domain_rows"] == cli["arm_domain_rows"]
+assert rows == {(g["arm_id"], g["domain"], k): g[k]["value"]
+                for g in cli["arm_domain_rows"] for k in objectives}
+print("Public records agree for 4 shards, 2 sets of 12 fresh proofs, 3 charges and 30 unique rows.")
