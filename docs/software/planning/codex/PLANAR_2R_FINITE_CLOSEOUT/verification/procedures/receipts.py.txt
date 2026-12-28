@@ -1,0 +1,69 @@
+"""Gather logs for one closed test checkout. Never publish native keys or samples."""
+
+import hashlib
+import json
+import os
+import sys
+import zipfile
+from pathlib import Path
+from audit import run
+
+base = Path(sys.argv[1])
+target = base / sys.argv[2]
+gates = run(target)
+assert gates["completed_partitions"] == gates["expected_partitions"] == 16
+assert gates["full_direct"]["total"] == gates["collected"]
+assert gates["focused"]["total"] > 0
+assert set(gates["launch_exits"]) >= {
+    "archival",
+    "full",
+    "project",
+    "focused",
+    "timing_parity",
+}
+gates["reconciled"] = {}
+if sys.argv[2] not in ("S1", "S2"):
+    assert (
+        gates["launch_exits"]["project"]
+        == gates["launch_exits"]["timing_parity"]
+        == gates["launch_exits"]["full"]
+        == gates["launch_exits"]["archival"]
+        == 0
+    )
+    assert all(
+        v == int(k.startswith("p05_probe_"))
+        for k, v in gates["individual_exits"].items()
+    )
+    assert (
+        gates["isolated"]["passed"] == gates["isolated"]["total"]
+        and gates["launch_exits"]["isolated"] == 0
+    )
+    for group in ["focused", "full_direct"]:
+        counts = gates[group]
+        assert not counts.get("error", 0) and not counts.get("skipped", 0)
+        for failure in counts["issues"]:
+            n = failure["id"]
+            if (
+                n
+                == "tests/v4/test_v4_7_phase_c_resume_launch.py::test_retry_locks_censored_generation_and_reconciles_incremental_cost"
+            ):
+                assert (
+                    "launch.json" in failure["message"]
+                    and gates["archival"]["passed"] == 1
+                )
+            else:
+                assert n in gates["isolated_nodes"]
+        gates["reconciled"][group] = dict(passed=counts["total"], failed=0, skipped=0)
+out = base / "export" / target.name
+out.mkdir(parents=True, exist_ok=True)
+with zipfile.ZipFile(out / "logs.zip", "x", compression=zipfile.ZIP_DEFLATED) as arc:
+    for p in sorted([*target.iterdir(), *(target / "full").iterdir()]):
+        if p.is_file() and (
+            p.suffix
+            in {".txt", ".json", ".exit", ".log", ".xml", ".stderr", ".revision"}
+            or p.name == "revision"
+        ):
+            arc.write(p, p.relative_to(target))
+gates["archive_sha256"] = hashlib.sha256((out / "logs.zip").read_bytes()).hexdigest()
+(out / "checks.json").write_text(json.dumps(gates, indent=2, sort_keys=True) + "\n")
+print(gates["source"], gates["full_direct"], gates["focused"], gates["launch_exits"])

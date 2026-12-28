@@ -63,3 +63,23 @@ copy of the registered mission, and the actual historical branch to
 exercise the original unregistered-path error. The live generation guard
 is unchanged. The targeted registry, admission and lint tests passed
 32/32. The source gate is being repeated before B. No starts spent.
+
+## 2026-12-28 23:55:22 UTC · Study B started
+
+The clean [source](verification/software/S3/checks.json) is
+`6a9f650c41a7755498901f21d3d76ddab53d7175`. Its sole admission child
+`7b6483e7ac7a10a5bc99acca05696889d39897a1` adds only
+`admissions/p05b_timed_01.json`. Both passed 429/429 focused and
+3,473/3,474 directly, with 3,474/3,474 after the inherited six-hash
+archival check. [Direct failures and custody](verification/software/NOTES.md)
+are retained. The two shapes, four proof bindings, exact host, projected
+bounds, twelve tree locks and a second identical preflight passed.
+
+The [single B start](verification/study_b/launch.json) was spent in its
+durable checkout. The independent driver monitors the numerical worker.
+The power assertion is a sibling. Keep the checkout and private ledger
+untouched. On resumption use `finite2r status B` from the review checkout
+on the same Mac. Never repeat the launch. A claim without a terminal
+receipt still consumes the start. Do not count any rows before verified
+settlement, the host check and offline comparison. R is authorized but
+unspent and requires its own source qualification after B settles.
