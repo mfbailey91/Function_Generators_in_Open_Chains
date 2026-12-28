@@ -856,3 +856,16 @@ fingerprints matched the v6 deployment. Two new development tests first
 failed due to a missing fixture field and an incorrect argument list.
 Corrected both tests and confirmed the affected cases. The spatial ID
 remains reserved until the separate qualification and admission commit.
+
+## 2026-12-28 UTC · Study A qualified, admitted and started once
+
+[Source and admission checks](spatial_v1/verification/software/NOTES.md)
+reconciled 3,415 tests on S `d6356b83` and A `4a2b3d6e`. Both passed
+the pinned historical control. The focused source exit race passed in
+isolation and A passed 516/516 directly. No skips. The first disposable
+fixture stopped on a wrapper child, the fresh fixture verified 30/30.
+The graph matched and all 36 locks passed. Clock opened 07:53:01 UTC.
+PR #35 was merged externally during qualification. The admitted head
+did not change. The coordinator started at 08:20:50 UTC. The only start
+is spent. See [monitor-only handoff](spatial_v1/EXECUTION.md). No
+verified spatial rows at launch. All other studies remain reserved.

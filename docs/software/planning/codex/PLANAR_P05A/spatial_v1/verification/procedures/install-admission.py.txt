@@ -1,0 +1,39 @@
+"""Copy only validated registration files to clean, pinned S and stage them."""
+from pathlib import Path
+import hashlib, json, os, subprocess, sys
+assert __debug__
+root = Path.cwd()
+review = root.parent / 'review'
+source = (review/'S').read_text().strip()
+def git(*args):
+    return subprocess.check_output(['git',*args],text=True).strip()
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+assert git('rev-parse','HEAD')==source and git('branch','--show-current')=='codex/planar-load-paths'
+assert not git('status','--porcelain')
+d='docs/software/planning/codex/PLANAR_P05A'
+name='p05a_probe_spatial_v1'
+existing={d+'/mission.json',d+'/resource_plan.json',f'configs/planar_paths_p05a/{name}.json'}
+fresh={f'{d}/admissions/{name}_{suffix}.json' for suffix in ('authorization','clock','memory','geometry','qualification')}
+files=json.loads((review/'registration-S.json').read_bytes())
+assert len(files)==8 and {v['path'] for v in files} == existing|fresh
+assert not os.path.lexists(root.parent/name)
+for item in files:
+    path=item['path']
+    src=review/'registration-S'/path
+    dst=root/path
+    assert src.resolve()==src and dst.resolve()==dst and src.is_file()
+    assert sha(src)==item['sha256'] and os.path.lexists(dst)==(path in existing)
+    assert dst.parent.is_dir()
+    json.loads(src.read_bytes())
+for item in files:
+    path=item['path']
+    src=review/'registration-S'/path
+    dst=root/path
+    with dst.open('wb' if path in existing else 'xb') as stream:
+        stream.write(src.read_bytes())
+    assert sha(dst)==item['sha256']
+git('add','--',*sorted(existing|fresh))
+assert set(git('diff','--cached','--name-only').splitlines())==existing|fresh
+git('diff','--cached','--check')
+print(git('diff','--cached','--stat'))

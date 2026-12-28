@@ -1,0 +1,22 @@
+"""Archive public gate logs and receipts, excluding test inputs and private custody."""
+from pathlib import Path
+import sys, os, shutil, hashlib, json, zipfile
+tag=sys.argv[1]
+o=Path(os.environ['O'])/tag
+f=o/'full'
+q=Path(os.environ['Q'])/'review'/'software'/tag
+q.mkdir(mode=0o700,parents=True)
+def include(p):
+    return p.is_file() and not p.is_symlink() and (p.name in ['revision'] or p.suffix in ['.json','.xml','.stderr','.exit','.log','.revision'])
+def hash(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+paths=[p for folder in (o,f) for p in folder.iterdir() if include(p)]
+with zipfile.ZipFile(q/'logs.zip','x',compression=zipfile.ZIP_DEFLATED) as z:
+    for p in sorted(paths):
+        z.write(p,p.relative_to(o))
+    for p in ['archive.sh','gates.sh','gate.sh','isolated.sh','project.py']:
+        z.write(o.parent/p,'procedures/'+p+'.txt')
+(q/'SHA256SUMS').write_text("".join(hash(p)+"  "+str(p.relative_to(o))+"\n" for p in sorted(paths)))
+with zipfile.ZipFile(q/'logs.zip') as z:
+    assert z.testzip() is None
+    assert all(hashlib.sha256(z.read(str(p.relative_to(o)))).hexdigest()==hash(p) for p in paths)
+print(len(paths),hash(q/'logs.zip'))

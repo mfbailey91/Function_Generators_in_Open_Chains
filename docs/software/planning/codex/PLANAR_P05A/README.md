@@ -1,16 +1,15 @@
 # P05A planar 2R timing diagnostic
 
-The [Study A spatial budget proposal](spatial_v1/REVIEW.md) covers one
-129/32/256 attempt. Owner approval of time, CPU and the proposed
-spatial-only memory policy is pending. The probe remains reserved at
-0/30 rows. No launch or clock adoption has occurred.
+[Study A](spatial_v1/EXECUTION.md) spent its single 129/32/256
+start on 2026-12-28. The approved limits are 80 CPU-hours, 100 elapsed
+hours and 4 GiB monitored memory. Verification is pending. Do not restart.
 
 On 2026-12-23 the [v6 timing diagnostic](timing_v6/REVIEW.md) verified
 **30/30 distinct rows on one task** at 65/32/512. Generation and
 independent replay agree. One sealed reader checked both phases and
 the required offline check exited 0. The run used 43.58 aggregate
 CPU-hours and 43.24 elapsed hours with zero retries. The review records
-the later loss of v1 and v2 temporary host files. Spatial, calibration,
+the later loss of v1 and v2 temporary host files. Calibration,
 deterministic and later studies remain reserved. Owner review is pending.
 
 The [third timing attempt](timing_v3/REVIEW.md) stopped in generation
