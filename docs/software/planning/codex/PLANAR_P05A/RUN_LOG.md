@@ -869,3 +869,12 @@ PR #35 was merged externally during qualification. The admitted head
 did not change. The coordinator started at 08:20:50 UTC. The only start
 is spent. See [monitor-only handoff](spatial_v1/EXECUTION.md). No
 verified spatial rows at launch. All other studies remain reserved.
+
+## 2026-12-28 15:18 UTC · Study A sealed numerical reader active
+
+Both authenticated writer checks exited 0. All four shard hashes match
+the receipts. The generation and independent replay science digests agree
+at `d8659e6ec53e259c96465c52178cd1ddd6a84d057eb89ab79cf71af17e53f1c7`.
+Generation used 12,428.406 CPU-seconds and replay 12,354.855. Neither
+flagged a monitor interval. Sealed and offline verification still pending,
+0/30 credited. Do not launch or resume either writer.
