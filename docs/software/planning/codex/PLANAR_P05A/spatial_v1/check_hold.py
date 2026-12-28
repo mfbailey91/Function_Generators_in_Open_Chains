@@ -75,7 +75,7 @@ def check():
     assert ready["decision"] == "held" and ready["registry_status"] == "reserved"
     assert ready["registered_root"] == draft["destination"]
     assert (
-        ready["shape"] == draft["run"]["settings"]
+        ready["shape"] == tuple(draft["run"]["settings"])
         and ready["processor"] == draft["target_host"]
     )
     assert ready["verified_predecessor_locks"] == 36
