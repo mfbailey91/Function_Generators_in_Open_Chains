@@ -52,6 +52,11 @@ CPU-hours and 43.24 elapsed hours with zero retries. The review records
 the later loss of v1 and v2 temporary host files. Spatial, calibration,
 deterministic and later studies remain reserved. Owner review is pending.
 
+The [Study A spatial budget proposal](codex/PLANAR_P05A/spatial_v1/REVIEW.md) covers one
+129/32/256 attempt. Owner approval of time, CPU and the proposed
+spatial-only memory policy is pending. The probe remains reserved at
+0/30 rows. No launch or clock adoption has occurred.
+
 ## Separate V4.8 mission
 
 **Current focus:** Owner-authorized continuous V4.4–V4.8 completion attempt on `codex/v4.8-completion-drive`, beginning with V4.4 review corrections and tracking. The owner authorized this expanded sequence on 2026-12-08: implementation and evidence through V4.8, then review. The [Codex completion package](codex/V4_8_COMPLETION/README.md) defines the execution and handoff. Historical evidence remains frozen.

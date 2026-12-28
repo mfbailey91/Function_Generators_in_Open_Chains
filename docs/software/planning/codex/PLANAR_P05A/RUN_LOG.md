@@ -777,3 +777,34 @@ The v6 original archive and authority remain in place, with an owner-only
 local backup of the closed records. The review tree holds the seven
 byte-matched public archive files. No retry, other scientific run,
 merge or release was performed. Human review remains pending.
+
+## 2026-12-28 UTC · Study A spatial admission draft
+
+At the owner's request, prepare the 129/32/256 resource decision on draft
+PR #35 and wait for approval. [Proposal](spatial_v1/REVIEW.md) and
+[prospective limits](spatial_v1/admission.draft.json) use v6 evidence at
+`4ff8fae2` and the censored 129/32/64 predecessor. No authority, graph,
+production directory, timing retry or spatial measurement was created.
+The registered spatial clock and limits remain unset. All four existing
+holds remain visible. The 30 verified diagnostic rows belong to v6.
+
+On the M4 Max, Python 3.11.15, NumPy 2.4.6, SciPy 1.17.1 and threadpoolctl
+3.6.0, the v6 checksum and public reconciliation commands in the proposal
+exited 0. All 104 entries matched. Original temporary v6 custody was no
+longer available at review time. Public checks cannot replace fresh host
+authentication. Preserve the original successful verification and the
+private backup. Use durable storage for future authorized work.
+
+Ruff initially skipped the documentation directory. Explicit file checks
+found import placement and formatting issues. After correction, both
+`ruff check` and `ruff format --check` on the two scripts exited 0. The
+first host check at `b03ef90b` exited 1 comparing a shape tuple with its
+JSON list. At `f6254137` the ordered comparison, software candidate and
+[host reservation](spatial_v1/hold.json) checks exited 0 with 36 locks.
+Ran `python3 -IB "$D/spatial_v1/worksheet.py" --print`, captured
+the draft outside the clean checkout and verified it with the default
+read-only command. A disposable copy passed unchanged. Each separate
+edit to launch authority, retry count, memory stop, padded proof cap,
+owner approval, tick count and predecessor censor status exited 1 as
+expected. Independent review identified proof padding in the forecast.
+The final sensitivity table includes it. No scientific credit was added.

@@ -1,5 +1,10 @@
 # P05A planar 2R timing diagnostic
 
+The [Study A spatial budget proposal](spatial_v1/REVIEW.md) covers one
+129/32/256 attempt. Owner approval of time, CPU and the proposed
+spatial-only memory policy is pending. The probe remains reserved at
+0/30 rows. No launch or clock adoption has occurred.
+
 On 2026-12-23 the [v6 timing diagnostic](timing_v6/REVIEW.md) verified
 **30/30 distinct rows on one task** at 65/32/512. Generation and
 independent replay agree. One sealed reader checked both phases and
