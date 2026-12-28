@@ -32,3 +32,14 @@ original branch or the explicitly pinned finite branch with verified
 Study A ancestry and lock checks. P00 generation still requires the
 original branch. The revised checker and all 28 admission tests passed
 in development. Keep the direct failures in the qualification record.
+
+## 2026-12-28 UTC · Owner decision
+
+The owner selected “Authorize both bounded starts” after reviewing the
+phase limits, monitoring risk, 3.5 GiB early stop and 4 GiB ceiling.
+The [decision](owner.json) binds the design and both schedules. B has
+32 CPU / 48 elapsed hours, R has 24 / 36. No transfers or retries.
+The grant requires separate qualification before each start. Both
+identities remain unused at this commit. Draft PR #37 is open. Both
+disposable rehearsals and four stop controls passed on `0d6b99d9`.
+Run the gates on the committed grant before admission.
