@@ -440,3 +440,19 @@ def test_checkout_and_spent_start_have_distinct_paths(tmp_path, monkeypatch, stu
     (private / admission.RUNS[study]).mkdir()
     with pytest.raises(DENIED, match="already spent"):
         admission.preflight(checkout, study)
+
+
+def test_read_only_continuation_does_not_authorize_historical_generation(repo):
+    from scripts.check_planar_paths_protocol import _verify_review_branch
+
+    current = guard.load_mission_registry(ROOT, mission_path=MISSION)
+    original = guard.load_mission_registry(ROOT, mission_path=guard.PLANAR_MISSION_REL)
+    with pytest.raises(ValueError, match="Unexpected original branch"):
+        _verify_review_branch(repo, current.branch)
+    with pytest.raises(DENIED, match="generation requires mission branch"):
+        guard._assert_mission_branch(repo, original)
+    subprocess.run(
+        ["git", "switch", "-q", "--orphan", "unregistered"], cwd=repo, check=True
+    )
+    with pytest.raises(ValueError, match="Unknown review branch"):
+        _verify_review_branch(repo, original.branch)
