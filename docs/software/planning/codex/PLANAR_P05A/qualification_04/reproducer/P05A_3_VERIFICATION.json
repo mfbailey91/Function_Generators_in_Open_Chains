@@ -1,0 +1,380 @@
+{
+  "scope": "Independent software review only. No diagnostic, funding or deployment.",
+  "source": "cbe52ac457f2eacaf17de95f95beb867e2326a6e",
+  "date": "2026-12-17",
+  "branch": "codex/planar-load-paths",
+  "environment": {
+    "os": "macOS-15.7.9-arm64-arm-64bit",
+    "python": "3.11.15",
+    "numpy": "2.4.6",
+    "scipy": "1.17.1",
+    "pytest": "9.1.1",
+    "threadpoolctl": "3.6.0",
+    "numerical_threads_requested": 1
+  },
+  "fresh": {
+    "previous_external": {
+      "collected": 21,
+      "result": "all passed",
+      "skips": 0,
+      "pytest_exit": 0,
+      "pytest_report": "21 passed in 109.26s (0:01:49)",
+      "passed_by_module": {
+        "test_p05a2_review": 19,
+        "test_p05a3_fixture_control": 2
+      },
+      "command": "python -B -m pytest -q -p no:cacheprovider --tb=short \"$PREV/test_p05a2_review.py\" \"$PREV/test_p05a3_fixture_control.py\""
+    },
+    "focused": {
+      "collected": 155,
+      "result": "all passed",
+      "skips": 0,
+      "pytest_exit": 0,
+      "pytest_report": "155 passed in 150.10s (0:02:30)",
+      "passed_by_module": {
+        "test_p05a3_custody": 11,
+        "test_p05a3_physics": 23,
+        "test_p05a3_timing_proof": 13,
+        "test_p05a_memory": 13,
+        "test_p05a_registry": 10,
+        "test_p05a2_portable_recovery": 19,
+        "test_p05a_recovery": 29,
+        "test_v4_production_guard": 37
+      },
+      "command": "python -B -m pytest -q -p no:cacheprovider --tb=short tests/planar_paths/test_p05a3_custody.py tests/planar_paths/test_p05a3_physics.py tests/planar_paths/test_p05a3_timing_proof.py tests/planar_paths/test_p05a_memory.py tests/planar_paths/test_p05a_registry.py tests/planar_paths/test_p05a2_portable_recovery.py tests/planar_paths/test_p05a_recovery.py tests/v4/test_v4_production_guard.py"
+    },
+    "new_external": {
+      "baseline_command": "python -B $PACKET/check_p05a4_baseline.py",
+      "expected_failures": 8,
+      "passes": 13,
+      "pytest_exit": 1,
+      "checker_exit": 0,
+      "summary": [
+        "8 failed, 13 passed in 65.16s (0:01:05)",
+        "pytest exit 1",
+        "PRE-FIX BASELINE MATCH | 8 expected failures, 13 passes. No launch decision."
+      ],
+      "case_signatures": "P05A_4_BASELINE.json",
+      "original_control": "Original fixed, direct and matched load losses 0.03487545846959243 0.025747741774255792 0.03487545846959243",
+      "small_proof_output": [
+        "9 256 TimingProof(minimum_hops=5, eligible_edges=304, structural_reason=None, certified=0.04130910357254081, optimistic=0.04130910357254081, complete=True, reason=None, counters=TimingCounters(attempted_cells=20299219, evaluated_cells=77715, attempted_relaxations=14482922, cache_peak_bytes=1261568, label_bytes=351576, cpu_seconds=0.22386999999999802, worker_peak_rss_bytes=124469248), reused=False)",
+        "9 512 TimingProof(minimum_hops=5, eligible_edges=304, structural_reason=None, certified=None, optimistic=None, complete=False, reason='relaxation_limit', counters=TimingCounters(attempted_cells=53793491, evaluated_cells=151635, attempted_relaxations=40001040, cache_peak_bytes=2463232, label_bytes=701784, cpu_seconds=0.5744930000000004, worker_peak_rss_bytes=126009344), reused=False)",
+        "9 512 80022528 TimingProof(minimum_hops=5, eligible_edges=304, structural_reason=None, certified=0.041282066289829625, optimistic=0.041282066289829625, complete=True, reason=None, counters=TimingCounters(attempted_cells=76464467, evaluated_cells=151635, attempted_relaxations=58957938, cache_peak_bytes=2463232, label_bytes=701784, cpu_seconds=0.7958540000000021, worker_peak_rss_bytes=126042112), reused=False)",
+        "17 256 TimingProof(minimum_hops=8, eligible_edges=1104, structural_reason=None, certified=None, optimistic=None, complete=False, reason='relaxation_limit', counters=TimingCounters(attempted_cells=57305379, evaluated_cells=3799331, attempted_relaxations=40001287, cache_peak_bytes=4193280, label_bytes=1091736, cpu_seconds=1.4257799999999996, worker_peak_rss_bytes=146882560), reused=False)",
+        "neutral_000 64 4194304 40000000 TimingProof(minimum_hops=8, eligible_edges=7306, structural_reason=None, certified=None, optimistic=None, complete=False, reason='transition_cell_limit', counters=TimingCounters(attempted_cells=9677250, evaluated_cells=3998274, attempted_relaxations=3706858, cache_peak_bytes=4193280, label_bytes=567320, cpu_seconds=1.100715000000001, worker_peak_rss_bytes=155648000), reused=False)",
+        "neutral_000 64 16777216 40000000 TimingProof(minimum_hops=8, eligible_edges=7306, structural_reason=None, certified=0.0387267201614225, optimistic=0.0387267201614225, complete=True, reason=None, counters=TimingCounters(attempted_cells=25280322, evaluated_cells=417474, attempted_relaxations=9176806, cache_peak_bytes=6766592, label_bytes=567320, cpu_seconds=0.47033799999999815, worker_peak_rss_bytes=156385280), reused=False)",
+        "neutral_000 128 25165824 40000000 TimingProof(minimum_hops=8, eligible_edges=7312, structural_reason=None, certified=None, optimistic=None, complete=False, reason='relaxation_limit', counters=TimingCounters(attempted_cells=74492995, evaluated_cells=826435, attempted_relaxations=40001783, cache_peak_bytes=13411840, label_bytes=1125912, cpu_seconds=1.1414370000000034, worker_peak_rss_bytes=158744576), reused=False)",
+        "neutral_000 128 25165824 80000000 TimingProof(minimum_hops=8, eligible_edges=7312, structural_reason=None, certified=0.03733518643710106, optimistic=0.03733518643710106, complete=True, reason=None, counters=TimingCounters(attempted_cells=92898371, evaluated_cells=826435, attempted_relaxations=50797020, cache_peak_bytes=13411840, label_bytes=1125912, cpu_seconds=1.3408960000000008, worker_peak_rss_bytes=162906112), reused=False)",
+        "application_000 64 4194304 40000000 TimingProof(minimum_hops=8, eligible_edges=10696, structural_reason=None, certified=None, optimistic=None, complete=False, reason='transition_cell_limit', counters=TimingCounters(attempted_cells=5657074, evaluated_cells=3999730, attempted_relaxations=1231391, cache_peak_bytes=4193280, label_bytes=791960, cpu_seconds=1.0847260000000034, worker_peak_rss_bytes=168886272), reused=False)",
+        "application_000 64 16777216 40000000 TimingProof(minimum_hops=8, eligible_edges=10696, structural_reason=None, certified=0.5842773149273947, optimistic=0.5842773149273947, complete=True, reason=None, counters=TimingCounters(attempted_cells=30654962, evaluated_cells=559090, attempted_relaxations=11610292, cache_peak_bytes=9060864, label_bytes=791960, cpu_seconds=0.6093270000000004, worker_peak_rss_bytes=172113920), reused=False)",
+        "application_000 128 25165824 40000000 TimingProof(minimum_hops=8, eligible_edges=10696, structural_reason=None, certified=None, optimistic=None, complete=False, reason='relaxation_limit', counters=TimingCounters(attempted_cells=75065843, evaluated_cells=1087987, attempted_relaxations=40000972, cache_peak_bytes=17655296, label_bytes=1571736, cpu_seconds=1.2827249999999992, worker_peak_rss_bytes=173506560), reused=False)",
+        "application_000 128 25165824 80000000 TimingProof(minimum_hops=8, eligible_edges=10696, structural_reason=None, certified=0.5471424431260534, optimistic=0.5471424431260534, complete=True, reason=None, counters=TimingCounters(attempted_cells=119868915, evaluated_cells=1087987, attempted_relaxations=68965480, cache_peak_bytes=17655296, label_bytes=1571736, cpu_seconds=1.7502050000000011, worker_peak_rss_bytes=176504832), reused=False)"
+      ],
+      "cost_scope": "Process peaks describe this test process. Neither these nor CPU measurements are production bounds."
+    },
+    "readbacks": {
+      "check_planar_p05a_candidate": {
+        "calibration_resource_keys": 150,
+        "calibration_workload_sha256": "942dd60a1cf22a044c7e834df233fe9cd30a1806bf4ad6d9c923390afd0b667f",
+        "candidate_clocks": [
+          128,
+          256,
+          512
+        ],
+        "conditional_solver_array_memory_bytes": {
+          "fine_spatial_old_observed_dimensions": {
+            "block_scratch_bytes": 327680,
+            "cache_bytes": 16777216,
+            "topology_and_labels_bytes": 325204318
+          },
+          "fine_timing_old_observed_dimensions": {
+            "block_scratch_bytes": 327680,
+            "cache_bytes": 16777216,
+            "topology_and_labels_bytes": 127408782
+          }
+        },
+        "deterministic_resource_keys": 102,
+        "expected_calibration_primary_attempts": 2160,
+        "expected_calibration_shards": 44,
+        "expected_calibration_timed_attempts": 720,
+        "expected_deterministic_attempts": 39168,
+        "numerical_gate": "not_run",
+        "owner_review": "pending",
+        "protocol_sha256": "1fd14ffeec5bab5db2080033aeb1c4525280b1bbaaa4a6970b385c00464b9405",
+        "registered_resource_keys_verified": 0,
+        "runs": {
+          "p05a_calibration_v1": "reserved",
+          "p05a_deterministic_v1": "reserved",
+          "p05a_probe_spatial_v1": "reserved",
+          "p05a_probe_timing_v1": "reserved",
+          "p05a_review_v1": "reserved"
+        },
+        "schema_version": "planar.paths.p05a.software_readback.v1",
+        "scientific_status": "incomplete_execution",
+        "status": "pass",
+        "verified_calibration_attempts": 0,
+        "verified_deterministic_attempts": 0,
+        "verified_predecessor_locks": 36,
+        "verified_probe_rows": 0,
+        "whole_process_memory_bound": "not_qualified",
+        "review_exit_code": 0
+      },
+      "check_planar_p05a_clock": {
+        "directed_optimistic_B_minimum_hops": {
+          "application_000": [
+            18,
+            35,
+            70
+          ],
+          "application_001": [
+            14,
+            29,
+            59
+          ],
+          "neutral_000": [
+            15,
+            30,
+            60
+          ],
+          "neutral_001": [
+            29,
+            59,
+            117
+          ]
+        },
+        "old_clock": {
+          "screen": [
+            {
+              "grid_n": 33,
+              "structural_shortages": [],
+              "ticks": 64
+            },
+            {
+              "grid_n": 65,
+              "structural_shortages": [
+                "application_000",
+                "neutral_001"
+              ],
+              "ticks": 32
+            },
+            {
+              "grid_n": 65,
+              "structural_shortages": [],
+              "ticks": 64
+            },
+            {
+              "grid_n": 65,
+              "structural_shortages": [],
+              "ticks": 128
+            },
+            {
+              "grid_n": 129,
+              "structural_shortages": [
+                "application_000",
+                "neutral_001"
+              ],
+              "ticks": 64
+            }
+          ],
+          "ticks": [
+            32,
+            64,
+            128
+          ]
+        },
+        "proposed_clock": {
+          "screen": [
+            {
+              "grid_n": 33,
+              "structural_shortages": [],
+              "ticks": 256
+            },
+            {
+              "grid_n": 65,
+              "structural_shortages": [],
+              "ticks": 128
+            },
+            {
+              "grid_n": 65,
+              "structural_shortages": [],
+              "ticks": 256
+            },
+            {
+              "grid_n": 65,
+              "structural_shortages": [],
+              "ticks": 512
+            },
+            {
+              "grid_n": 129,
+              "structural_shortages": [],
+              "ticks": 256
+            }
+          ],
+          "ticks": [
+            128,
+            256,
+            512
+          ]
+        },
+        "prospective_choice_only": true,
+        "scope": "isolated_candidate_clock_software_check",
+        "status": "pass",
+        "review_exit_code": 0
+      },
+      "check_planar_p05a_science": {
+        "matched_affine": {
+          "checks": {
+            "affine_terms_match": true,
+            "feasible": true,
+            "power_balance": true,
+            "reversal_changes_signed_work": true
+          },
+          "residuals": {
+            "copper": 0.0,
+            "drag": 0.0,
+            "duration": 0.0,
+            "external_work": 0.0,
+            "shaft_work": 0.0,
+            "total": 0.0
+          },
+          "status": "pass"
+        },
+        "static": {
+          "elbow_tie_relative": 8.881784197001252e-16,
+          "integrals": {
+            "accepted_residuals_recomputed": 408,
+            "maximum_accepted_residual": 8.754903714214279e-07,
+            "maximum_residual": 1.5347639026552784e-05,
+            "passed": true,
+            "relative_residuals_recomputed": 468,
+            "tolerance": 1e-06
+          },
+          "predecessor": {
+            "cartesian_plus_y_selections_checked": 708534,
+            "cartesian_postures_checked": 353178,
+            "cartesian_shards_replayed": 102,
+            "historical_locks": 33,
+            "manifest_sha256": "93b18d87ffc993010f0d58bef12271e4095aaf2343a74767d01d6ad6754aa4af",
+            "resource_projection_identity_issues": [
+              "unverified_backend_scipy_blas",
+              "unverified_backend_scipy_lapack"
+            ],
+            "retained_bytes": 80369260,
+            "scientific_shards": 173,
+            "source_revision": "cec6cdbb8e42da297847769dc4985c6b037a81ca",
+            "status": "pass"
+          },
+          "schema_version": "planar.paths.p05a.static_check.v1",
+          "world_plus_y": {
+            "full_paired": {
+              "64": {
+                "different_selected_elbows": 2377,
+                "different_selections_with_gearbox_tie": 2349,
+                "different_selections_with_shared_maxima": 2349,
+                "disjoint_maxima": 28,
+                "paired": 9668
+              },
+              "128": {
+                "different_selected_elbows": 9259,
+                "different_selections_with_gearbox_tie": 9169,
+                "different_selections_with_shared_maxima": 9169,
+                "disjoint_maxima": 90,
+                "paired": 38574
+              },
+              "256": {
+                "different_selected_elbows": 37047,
+                "different_selections_with_gearbox_tie": 36714,
+                "different_selections_with_shared_maxima": 36714,
+                "disjoint_maxima": 333,
+                "paired": 153834
+              }
+            },
+            "historical_b": {
+              "64": {
+                "different_selected_elbows": 385,
+                "different_selections_with_gearbox_tie": 385,
+                "different_selections_with_shared_maxima": 385,
+                "disjoint_maxima": 0,
+                "paired": 1666
+              },
+              "128": {
+                "different_selected_elbows": 1623,
+                "different_selections_with_gearbox_tie": 1623,
+                "different_selections_with_shared_maxima": 1623,
+                "disjoint_maxima": 0,
+                "paired": 6596
+              },
+              "256": {
+                "different_selected_elbows": 6448,
+                "different_selections_with_gearbox_tie": 6448,
+                "different_selections_with_shared_maxima": 6448,
+                "disjoint_maxima": 0,
+                "paired": 25840
+              }
+            }
+          }
+        },
+        "status": "pass",
+        "view": {
+          "direct_certified": 31,
+          "direct_certified_lower": 30,
+          "direct_median_relative_reduction": 0.08497513098079258,
+          "direct_unresolved": 5,
+          "label": "P05A candidate readout of frozen P03/P04 smoke",
+          "p03_manifest_sha256": "8f844200a92c65c08ab6235c5f017c867f9480fe318e7946216b9516737cb5d5",
+          "p04_manifest_sha256": "a55837475a1706d777a860301c0efc4e6f981ff1040febc93da6a7d4bb664d29",
+          "schema_version": "planar.paths.p05a.smoke_view.v1"
+        },
+        "review_exit_code": 0
+      },
+      "p05_probe_spatial_fine_v1": {
+        "cpu_ceiling": 800,
+        "cpu_seconds": 3.408591,
+        "historical_locks": 33,
+        "manifest_sha256": "dc612b835811873a3c805be4ef8bfed525fe5ab3e071116deb9cc423ff4b52fa",
+        "missing_shards": [
+          "witness"
+        ],
+        "package_status": "censored",
+        "resource_projection_identity_issues": [],
+        "retained_bytes": 9202,
+        "source_revision": "8a22f6b66a4f320f0f3ead6e5f20e840c2a4bf51",
+        "status": "censored",
+        "verified_probe_rows": 0,
+        "review_exit_code": 1
+      },
+      "p05_probe_timing_fine_v1": {
+        "cpu_ceiling": 420,
+        "cpu_seconds": 3.425134,
+        "historical_locks": 33,
+        "manifest_sha256": "650f6babd0afac3d3705af604ed4ca10c9c03446cacebd85533b6bf9de0c618f",
+        "missing_shards": [
+          "witness"
+        ],
+        "package_status": "censored",
+        "resource_projection_identity_issues": [],
+        "retained_bytes": 9112,
+        "source_revision": "8a22f6b66a4f320f0f3ead6e5f20e840c2a4bf51",
+        "status": "censored",
+        "verified_probe_rows": 0,
+        "review_exit_code": 1
+      }
+    },
+    "readback_notes": "Clock paths omitted for brevity. Probe keys indicate the historical run_id passed to scripts/check_planar_p05_probe.py."
+  },
+  "inspected_prior_receipts_only": {
+    "code_revision": "89cfe2bea665ca6b748d3298c3ab88688e41c249",
+    "source": "docs/software/planning/codex/PLANAR_P05A/corrective_03/verification",
+    "previous_focus": 413,
+    "reconciled_full_suite": 2801,
+    "exception": "One inherited V4.7 case passed only with the original archived inputs in isolation.",
+    "P04_streamed_parity": "12 blocks, 432 fixed, 144 timed. 3 and 6 unresolved respectively."
+  },
+  "preserved_trees": {
+    "results/planar_paths/planar_2r_v1": "1eff6f8f10f18c8e2692cc33848dd98d48464b96",
+    "docs/software/planning/codex/PLANAR_P05": "6a59175a6a566be1d2c47d53d1ff1dea2a39b00f",
+    "docs/software/planning/codex/PLANAR_P05A/corrective_01": "4596df286436bafad1761742ac48b7fc75ae1899",
+    "docs/software/planning/codex/PLANAR_P05A/corrective_02": "faf6b7b3ee3c6d4181eb8d1ef2a8bc2aa68a868a",
+    "docs/software/planning/codex/PLANAR_P05A/corrective_03": "133f94aad08ceab41af66109db59c87b30019c85"
+  }
+}

@@ -1,0 +1,120 @@
+"""Authenticate terminal custody and bound the non-numerical evidence checks."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+from pathlib import Path
+import resource
+import signal
+import subprocess
+import sys
+import time
+from datetime import UTC, datetime
+
+repo, out = (Path(arg).resolve(strict=True) for arg in sys.argv[1:])
+started = time.monotonic()
+started_utc = datetime.now(UTC)
+
+def total_cpu() -> float:
+    children = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return time.process_time() + children.ru_utime + children.ru_stime
+
+admin = json.loads((out/'watcher-charge.json').read_text())['cpu_seconds']
+cpu_start = -admin
+sys.path[:0] = [str(repo/'src'), str(repo/'scripts')]
+
+from inequality_mechanisms.experiments.planar_paths.p05a_bounded_timing import (
+    _read_secret, job_path, status,
+)
+from inequality_mechanisms.experiments.planar_paths.p05a_meter import DurableSupervisor
+from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import (
+    V6_ID, monitored_timing_caps,
+)
+
+terminal = status(V6_ID)
+folder = job_path(V6_ID)
+launch = json.loads((out/'launch.json').read_bytes())
+if (
+    terminal['state'] not in {'completed','interrupted','censored','failed'}
+    or terminal['run_id'] != launch['run_id'] or terminal['repo'] != str(repo)
+    or terminal['source_revision'] != launch['source_revision'] or terminal['pid'] != launch['pid']
+    or terminal['start'] != launch['start'] or terminal['started_utc'] != launch['started_utc']
+):
+    raise RuntimeError('The launch does not match the terminal v6 admission')
+authority = DurableSupervisor(folder/'authority.json', _read_secret(folder))
+with authority._transaction() as data:
+    if terminal != data.get('bounded_timing_v1'):
+        raise RuntimeError('The public v6 terminal status differs from signed custody')
+
+caps = monitored_timing_caps(V6_ID)
+online_cpu = terminal.get('total_cpu_seconds')
+remaining_cpu = caps.handoff_cpu_seconds if online_cpu is None else caps.aggregate_cpu_seconds - online_cpu
+cpu_budget = min(caps.handoff_cpu_seconds, remaining_cpu)
+online_wall = terminal.get('total_wall_seconds')
+end_online = terminal['start'] + (online_wall if online_wall is not None else 1)
+deadline = min(end_online + caps.handoff_wall_seconds, terminal['start'] + caps.wall_seconds)
+civil_start = datetime.fromisoformat(launch['started_utc']).timestamp()
+civil_deadline = civil_start + min(caps.wall_seconds, (online_wall or 1) + caps.handoff_wall_seconds)
+
+def remaining_wall() -> float:
+    return min(deadline - time.monotonic(), civil_deadline - datetime.now(UTC).timestamp())
+
+def run(command: list[str], stdout: str, stderr: str | None = None) -> int:
+    seconds = math.floor(cpu_budget - (total_cpu() - cpu_start) - 3)
+    current_hard = resource.getrlimit(resource.RLIMIT_CPU)[1]
+    if current_hard != resource.RLIM_INFINITY:
+        seconds = min(seconds, current_hard)
+    if seconds <= 0 or remaining_wall() <= 8:
+        raise TimeoutError('Reserved offline CPU or elapsed allowance is exhausted')
+
+    def bound() -> None:
+        resource.setrlimit(resource.RLIMIT_CPU, (seconds, seconds))
+
+    with (out/stdout).open('xb') as log, (out/(stderr or (stdout+'.stderr'))).open('xb') as err:
+        with subprocess.Popen(
+            [sys.executable,'-I','-B',*command], cwd=repo, preexec_fn=bound,
+            stdout=log, stderr=err, start_new_session=True,
+        ) as child:
+            try:
+                return child.wait(timeout=remaining_wall() - 5)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                child.wait(timeout=4)
+                raise TimeoutError('The registered offline wall cap was reached')
+
+
+capture = required = None
+try:
+    capture = run([str(out/'terminal.py'), str(repo), str(out)], 'terminal-capture.log')
+    (out/'terminal-capture.exit').write_text(f'{capture}\n')
+    required = run(
+        [str(out/'run-offline-cli.py'),'--run-id',V6_ID,
+         '--authority',str(folder/'authority.json'),'--key-file',str(folder/'key'),
+         '--require-verified'],
+        'terminal-cli-required-check.json', 'terminal-cli-required-check.stderr',
+    )
+    (out/'terminal-cli-required-check.exit').write_text(f'{required}\n')
+finally:
+    actual_cpu = total_cpu() - cpu_start
+    remaining = remaining_wall()
+    wall = time.monotonic() - started
+    now_utc = datetime.now(UTC).isoformat()
+    receipt = {
+        'run_id':V6_ID,'admission':launch['source_revision'],'online_state':terminal['state'],
+        'offline_start_utc':started_utc.isoformat(),
+        'offline_end_utc':now_utc,'offline_cpu_seconds':actual_cpu,'offline_wall_seconds':wall,
+        'offline_cpu_budget_seconds':cpu_budget,'offline_wall_remaining_seconds':remaining,
+        'aggregate_cpu_seconds': None if online_cpu is None else online_cpu+actual_cpu,
+        'aggregate_wall_seconds':max(time.monotonic()-launch['start'], time.time()-civil_start),
+        'administrative_cpu_included_seconds':admin,
+        'terminal_capture_exit':capture,'required_offline_check_exit':required,
+        'within_budget':actual_cpu<=cpu_budget and remaining>=0,
+    }
+    (out/'offline-accounting.json').write_text(json.dumps(receipt,indent=2)+'\n')
+if required not in (0,1) or capture not in (0,1) or not receipt['within_budget']:
+    raise SystemExit('The required offline evidence check did not settle within its allowance')

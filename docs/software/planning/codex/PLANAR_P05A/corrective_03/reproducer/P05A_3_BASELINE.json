@@ -1,0 +1,109 @@
+{
+  "purpose": "Isolated pre-fix regression checks on the P05A.2 review revision.",
+  "source_revision": "588d253a4af17ab84ed498bc869fe53276775c12",
+  "test_file": "test_p05a2_review.py",
+  "test_sha256": "d7d58f313582ab2403817b3bfb7c8db404addb4867b64720a2b9fb7e91f2b7e3",
+  "environment": {
+    "python": "3.11.15",
+    "numpy": "2.4.6",
+    "scipy": "1.17.1",
+    "threadpoolctl": "3.6.0",
+    "pytest": "9.1.1"
+  },
+  "pytest_exit_code": 1,
+  "counts": {
+    "failed": 11,
+    "passed": 8,
+    "errors": 0,
+    "skipped": 0
+  },
+  "cases": {
+    "test_native_policy_pair[control]": {
+      "ticket": "E1",
+      "result": "pass"
+    },
+    "test_native_policy_pair[erase]": {
+      "ticket": "E1",
+      "result": "failure",
+      "message_prefix": "AssertionError: (Attempt(key=AttemptKey(case_id='span_j1_095_j2_095', bank_id='neutral', task_id='neutral_000', arm_id='identity_on_sh...ble=False, value=None, reason='proven_constraint_failure', endpoint_limited=None, value_kind=None), 0.0577882505549129)"
+    },
+    "test_native_policy_pair[copy_no_wait]": {
+      "ticket": "E2",
+      "result": "failure",
+      "message_prefix": "AssertionError: (Attempt(key=AttemptKey(case_id='span_j1_095_j2_095', bank_id='neutral', task_id='neutral_000', arm_id='identity_on_sh...e, value=0.062000776226393564, reason='certified_optimum', endpoint_limited=None, value_kind=None), 0.0577882505549129)"
+    },
+    "test_physical_failure_cannot_override_graph_shortage": {
+      "ticket": "E1",
+      "result": "failure",
+      "message_prefix": "AssertionError: assert 'infeasible' == 'structural_r...ution_failure'"
+    },
+    "test_two_phase_timing_selection[control]": {
+      "ticket": "E1",
+      "result": "pass"
+    },
+    "test_two_phase_timing_selection[350_contradictions]": {
+      "ticket": "E1",
+      "result": "failure",
+      "message_prefix": "AssertionError: ('pass', {'infeasible': 350, 'success': 2530}, {'grid_n': 65, 'edge_samples': 32, 'timed_ticks': None})"
+    },
+    "test_conflicting_fixed_feed_path_aliases": {
+      "ticket": "E3",
+      "result": "failure",
+      "message_prefix": "Failed: DID NOT RAISE ValueError"
+    },
+    "test_supervisor_rejects_conflicting_seal_across_checkouts[False]": {
+      "ticket": "E4",
+      "result": "pass"
+    },
+    "test_supervisor_rejects_conflicting_seal_across_checkouts[True]": {
+      "ticket": "E4",
+      "result": "failure",
+      "message_prefix": "AssertionError: ('Two verified manifests for one run', b'one', b'other result')"
+    },
+    "test_settlement_requires_the_original_publication_snapshot[False]": {
+      "ticket": "E5",
+      "result": "pass"
+    },
+    "test_settlement_requires_the_original_publication_snapshot[True]": {
+      "ticket": "E5",
+      "result": "failure",
+      "message_prefix": "AssertionError: assert (b'replaced', 'attempt_0002') == (b'first', 'attempt_0001')"
+    },
+    "test_unmodified_native_application_roundtrip[application_000-095]": {
+      "ticket": "E3",
+      "result": "pass"
+    },
+    "test_unmodified_native_application_roundtrip[application_000-145]": {
+      "ticket": "E3",
+      "result": "failure",
+      "message_prefix": "ValueError: P05A inconsistent signed step work balance"
+    },
+    "test_unmodified_native_application_roundtrip[application_000-175]": {
+      "ticket": "E3",
+      "result": "failure",
+      "message_prefix": "ValueError: P05A inconsistent signed step work balance"
+    },
+    "test_unmodified_native_application_roundtrip[application_001-095]": {
+      "ticket": "E3",
+      "result": "pass"
+    },
+    "test_unmodified_native_application_roundtrip[application_001-145]": {
+      "ticket": "E3",
+      "result": "failure",
+      "message_prefix": "ValueError: P05A inconsistent signed step work balance"
+    },
+    "test_unmodified_native_application_roundtrip[application_001-175]": {
+      "ticket": "E3",
+      "result": "failure",
+      "message_prefix": "ValueError: P05A inconsistent signed step work balance"
+    },
+    "test_reverse_time_reference_on_native_controls[reference]": {
+      "ticket": "E2",
+      "result": "pass"
+    },
+    "test_reverse_time_reference_on_native_controls[other_case]": {
+      "ticket": "E2",
+      "result": "pass"
+    }
+  }
+}

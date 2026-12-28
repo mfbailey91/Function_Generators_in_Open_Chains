@@ -1,0 +1,21 @@
+......................................................................F. [ 62%]
+............................................                             [100%]
+=================================== FAILURES ===================================
+_______ test_busy_child_keeps_genuine_samples_through_blocked_reporting ________
+tests/planar_paths/test_p05a_v6_sampling.py:257: in test_busy_child_keeps_genuine_samples_through_blocked_reporting
+    timing._observe(
+src/inequality_mechanisms/experiments/planar_paths/p05a_bounded_timing.py:774: in _observe
+    _check(driver.returncode == 0, f"Phase exited {driver.returncode}")
+src/inequality_mechanisms/experiments/planar_paths/p05a_bounded_timing.py:91: in _check
+    raise RunAdmissionError(reason)
+E   inequality_mechanisms.audits.planar_paths.RunAdmissionError: Phase exited 1
+----------------------------- Captured stderr call -----------------------------
+Traceback (most recent call last):
+  File "<string>", line 16, in <module>
+AssertionError
+Traceback (most recent call last):
+  File "<string>", line 16, in <module>
+AssertionError
+=========================== short test summary info ============================
+FAILED tests/planar_paths/test_p05a_v6_sampling.py::test_busy_child_keeps_genuine_samples_through_blocked_reporting
+1 failed, 115 passed in 263.61s (0:04:23)

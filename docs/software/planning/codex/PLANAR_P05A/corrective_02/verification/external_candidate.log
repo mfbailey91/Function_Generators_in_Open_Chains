@@ -1,0 +1,77 @@
+FF........FFFFFF                                                         [100%]
+=================================== FAILURES ===================================
+__________________ test_real_controls_and_nonzero_wrong_clock __________________
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:80: in test_real_controls_and_nonzero_wrong_clock
+    rows = bind(control)
+           ^^^^^^^^^^^^^
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:72: in bind
+    return tuple(bind_batch_attempts(batch, [raw], inputs, protocol=small))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/inequality_mechanisms/experiments/planar_paths/calibration_batches.py:149: in bind_batch_attempts
+    raise ValueError(
+E   ValueError: P05A measured observation requires an independent expected graph
+______________ test_different_case_cannot_inherit_a_solved_graph _______________
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:91: in test_different_case_cannot_inherit_a_solved_graph
+    left, right = bind(a), bind(b)
+                  ^^^^^^^
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:72: in bind
+    return tuple(bind_batch_attempts(batch, [raw], inputs, protocol=small))
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/inequality_mechanisms/experiments/planar_paths/calibration_batches.py:149: in bind_batch_attempts
+    raise ValueError(
+E   ValueError: P05A measured observation requires an independent expected graph
+________________ test_stationary_writer_and_checker_agree[0.25] ________________
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:246: in test_stationary_writer_and_checker_agree
+    _stationary(row, graph, observation, SimpleNamespace(config=cfg))
+E   TypeError: _stationary() missing 2 required positional arguments: 'key' and 'expected_graph'
+________________ test_stationary_writer_and_checker_agree[0.5] _________________
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:246: in test_stationary_writer_and_checker_agree
+    _stationary(row, graph, observation, SimpleNamespace(config=cfg))
+E   TypeError: _stationary() missing 2 required positional arguments: 'key' and 'expected_graph'
+_______________ test_stationary_writer_and_checker_agree[0.501] ________________
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:246: in test_stationary_writer_and_checker_agree
+    _stationary(row, graph, observation, SimpleNamespace(config=cfg))
+E   TypeError: _stationary() missing 2 required positional arguments: 'key' and 'expected_graph'
+_________________ test_sealed_verification_survives_git_clone __________________
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:256: in test_sealed_verification_survives_git_clone
+    with recovery.open_p05a_writer(repo, run, read_meter=meter) as w:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/contextlib.py:301: in helper
+    return _GeneratorContextManager(func, args, kwds)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/contextlib.py:105: in __init__
+    self.gen = func(*args, **kwds)
+               ^^^^^^^^^^^^^^^^^^^
+E   TypeError: open_p05a_writer() missing 1 required keyword-only argument: 'supervisor'
+_________ test_rollback_cannot_reissue_a_charged_attempt[ledger_only] __________
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:298: in test_rollback_cannot_reissue_a_charged_attempt
+    with recovery.open_p05a_writer(repo, run, read_meter=meter) as w:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/contextlib.py:301: in helper
+    return _GeneratorContextManager(func, args, kwds)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/contextlib.py:105: in __init__
+    self.gen = func(*args, **kwds)
+               ^^^^^^^^^^^^^^^^^^^
+E   TypeError: open_p05a_writer() missing 1 required keyword-only argument: 'supervisor'
+______ test_rollback_cannot_reissue_a_charged_attempt[journal_and_ledger] ______
+/private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py:298: in test_rollback_cannot_reissue_a_charged_attempt
+    with recovery.open_p05a_writer(repo, run, read_meter=meter) as w:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/contextlib.py:301: in helper
+    return _GeneratorContextManager(func, args, kwds)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/contextlib.py:105: in __init__
+    self.gen = func(*args, **kwds)
+               ^^^^^^^^^^^^^^^^^^^
+E   TypeError: open_p05a_writer() missing 1 required keyword-only argument: 'supervisor'
+=========================== short test summary info ============================
+FAILED ../../../../../../private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py::test_real_controls_and_nonzero_wrong_clock
+FAILED ../../../../../../private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py::test_different_case_cannot_inherit_a_solved_graph
+FAILED ../../../../../../private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py::test_stationary_writer_and_checker_agree[0.25]
+FAILED ../../../../../../private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py::test_stationary_writer_and_checker_agree[0.5]
+FAILED ../../../../../../private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py::test_stationary_writer_and_checker_agree[0.501]
+FAILED ../../../../../../private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py::test_sealed_verification_survives_git_clone
+FAILED ../../../../../../private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py::test_rollback_cannot_reissue_a_charged_attempt[ledger_only]
+FAILED ../../../../../../private/tmp/p05a2-work/P05A_2_CODEX/test_p05a1_review.py::test_rollback_cannot_reissue_a_charged_attempt[journal_and_ledger]
+8 failed, 8 passed in 46.59s

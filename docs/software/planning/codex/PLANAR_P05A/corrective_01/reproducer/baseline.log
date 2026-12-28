@@ -1,0 +1,50 @@
+..FFFFFFF                                                                [100%]
+=================================== FAILURES ===================================
+_____ test_matching_contradictory_phase_records_must_not_select_a_setting ______
+/private/tmp/p05a1-work/packet/test_p05a_review.py:124: in test_matching_contradictory_phase_records_must_not_select_a_setting
+    assert report["status"] != "pass" and report["selected_setting"] is None, (
+E   AssertionError: ('A finite timed cost cannot certify an incumbent as optimal', {'grid_n': 65, 'edge_samples': 32, 'timed_ticks': None})
+E   assert ('pass' != 'pass')
+_______ test_recovery_preserves_spending_or_rejects_a_rolled_back_ledger _______
+/private/tmp/p05a1-work/packet/test_p05a_review.py:157: in test_recovery_preserves_spending_or_rejects_a_rolled_back_ledger
+    assert (
+E   AssertionError: ('Lost charge and/or reused attempt ID', 0, 'attempt_0001', [])
+E   assert (0 >= 100)
+E    +  where 100 = MeterReceipt(attempt_id='attempt_0001', binding_sha256='f09441aa84bb21f22d2684ac3d005be2991c79148488a1d6f04f4f01bbd9a9...combined_bytes=200, rss_bytes=10000, journal_sha256='a66d1909d50a0a3e6539cd3733990f20d4a6c20fb124e068d05cde9a14d7d0e8').cpu_microseconds
+_________ test_completed_recovery_can_pass_the_calibration_phase_check _________
+/private/tmp/p05a1-work/packet/test_p05a_review.py:208: in test_completed_recovery_can_pass_the_calibration_phase_check
+    require_independent_phases(sealed)
+src/inequality_mechanisms/audits/p05a_calibration.py:87: in require_independent_phases
+    require(attempt_id in completed, "P05A raw phase lacks complete metering")
+src/inequality_mechanisms/audits/planar_study_package.py:34: in require
+    raise ValueError(message)
+E   ValueError: P05A raw phase lacks complete metering
+_______ test_old_clock_result_cannot_be_bound_as_five_different_settings _______
+/private/tmp/p05a1-work/packet/test_p05a_review.py:274: in test_old_clock_result_cannot_be_bound_as_five_different_settings
+    assert report["status"] != "pass" and report["selected_setting"] is None, (
+E   AssertionError: ('32-tick result reused under new metadata', [(33, 256), (65, 128), (65, 256), (65, 512), (129, 256)], {'grid_n': 65, 'edge_samples': 32, 'timed_ticks': None})
+E   assert ('pass' != 'pass')
+__________ test_memory_proof_rejects_six_bytes_for_the_entire_process __________
+/private/tmp/p05a1-work/packet/test_p05a_review.py:335: in test_memory_proof_rejects_six_bytes_for_the_entire_process
+    with pytest.raises(registry.RunAdmissionError):
+E   Failed: DID NOT RAISE RunAdmissionError
+________________ test_search_journal_counts_reconstruction_work ________________
+/private/tmp/p05a1-work/packet/test_p05a_review.py:361: in test_search_journal_counts_reconstruction_work
+    assert [item[key] for item in journal if key in item][-1] == len(visits)
+E   assert 4 == 5
+E    +  where 5 = len([(0, 1), (1, 1), (0, 2), (2, 1), (0, 1)])
+___________ test_zero_motion_still_needs_a_static_effort_certificate ___________
+/private/tmp/p05a1-work/packet/test_p05a_review.py:428: in test_zero_motion_still_needs_a_static_effort_certificate
+    assert all(s != "success" for s in statuses), (
+E   AssertionError: ('Static effort 1.002 exceeds 1', ['success', 'success', 'success'])
+E   assert False
+E    +  where False = all(<generator object test_zero_motion_still_needs_a_static_effort_certificate.<locals>.<genexpr> at 0x10bd08ad0>)
+=========================== short test summary info ============================
+FAILED ../../../../../../private/tmp/p05a1-work/packet/test_p05a_review.py::test_matching_contradictory_phase_records_must_not_select_a_setting
+FAILED ../../../../../../private/tmp/p05a1-work/packet/test_p05a_review.py::test_recovery_preserves_spending_or_rejects_a_rolled_back_ledger
+FAILED ../../../../../../private/tmp/p05a1-work/packet/test_p05a_review.py::test_completed_recovery_can_pass_the_calibration_phase_check
+FAILED ../../../../../../private/tmp/p05a1-work/packet/test_p05a_review.py::test_old_clock_result_cannot_be_bound_as_five_different_settings
+FAILED ../../../../../../private/tmp/p05a1-work/packet/test_p05a_review.py::test_memory_proof_rejects_six_bytes_for_the_entire_process
+FAILED ../../../../../../private/tmp/p05a1-work/packet/test_p05a_review.py::test_search_journal_counts_reconstruction_work
+FAILED ../../../../../../private/tmp/p05a1-work/packet/test_p05a_review.py::test_zero_motion_still_needs_a_static_effort_certificate
+7 failed, 2 passed in 5.84s

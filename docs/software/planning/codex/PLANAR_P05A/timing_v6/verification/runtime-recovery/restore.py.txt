@@ -1,0 +1,50 @@
+"""Recover missing Python installation files, using the original pip inventories."""
+from pathlib import Path
+from datetime import UTC,datetime
+import base64, csv, hashlib, os, sys, venv, json, time
+where=Path(__file__).resolve().parent
+root=Path('/tmp/p05a-timing-qualified-venv')
+prefix=root/'lib/python3.11/site-packages'
+assert Path(sys.executable).resolve()==(root/'bin/python').resolve()
+assert sys.version_info[:3]==(3,11,15) and not os.path.lexists(root/'pyvenv.cfg')
+payload=where/'verified-payload'
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+def matches(path,signature,length):
+    return path.is_file() and not path.is_symlink() and path.stat().st_size==int(length) and 'sha256='+base64.urlsafe_b64encode(bytes.fromhex(digest(path))).decode().rstrip('=')==signature
+info=dict(observed_utc=datetime.now(UTC).isoformat(),check="Missing pyvenv.cfg and threadpoolctl.py detected by an isolated --status query. The live reader and watcher continued.",wheels={p.name:digest(p) for p in (where/'wheels').glob('*.whl')},packages={},python_version=sys.version,base_sha256=digest(Path(sys.executable)))
+assert info['wheels']['scipy-1.17.1-cp311-cp311-macosx_12_0_arm64.whl']=='e18f12c6b0bc5a592ed23d3f7b891f68fd7f8241d69b7883769eb5d5dfb52696'
+missing={}
+for name in ('scipy-1.17.1','threadpoolctl-3.6.0'):
+    inventory=prefix/(name+'.dist-info')/'RECORD'
+    stats=info["packages"][name]=dict(distribution_record_sha256=digest(inventory),missing=[],preserved=0,unrecovered_metadata=[])
+    for n,signature,length in csv.reader(inventory.open()):
+        if not signature: continue
+        p=prefix/n
+        assert p.resolve().is_relative_to(prefix.resolve()) and '..' not in Path(n).parts
+        if os.path.lexists(p):
+            assert matches(p,signature,length),n
+            stats["preserved"]+=1
+            continue
+        if n=='scipy-1.17.1.dist-info/direct_url.json':
+            stats["unrecovered_metadata"].append(n)
+            continue
+        assert matches(payload/n,signature,length),n
+        stats['missing'].append(n)
+        missing[n]=signature,length
+assert len(missing)==1035
+(where/'observed-missing.json').write_text(json.dumps(info,indent=2)+'\n')
+for n,(signature,length) in missing.items():
+    p=prefix/n
+    p.parent.mkdir(parents=True,exist_ok=True)
+    with p.open('xb') as target:target.write((payload/n).read_bytes())
+    assert matches(p,signature,length)
+builder=venv.EnvBuilder(system_site_packages=True,symlinks=True,with_pip=False)
+context=builder.ensure_directories(str(root))
+assert not os.path.lexists(root/'pyvenv.cfg')
+builder.create_configuration(context)
+assert (root/'pyvenv.cfg').read_text().splitlines()[:4]==(where/'base-config/pyvenv.cfg').read_text().splitlines()[:4]
+for name,stats in info['packages'].items():
+    stats['restored_matching_record']=len(stats.pop('missing'))
+info.update(completed_utc=datetime.now(UTC).isoformat(),config='Regenerated with Python venv from the unchanged base executable and system packages enabled. No distribution or existing file was replaced.',pyvenv_sha256=digest(root/'pyvenv.cfg'),restore_process_cpu_seconds=time.process_time())
+print(json.dumps(info,indent=2))

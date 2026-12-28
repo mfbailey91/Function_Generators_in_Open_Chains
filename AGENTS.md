@@ -1,6 +1,29 @@
 # Codex instructions — Function Generators in Open Chains
 
-## Current mission
+## Planar P00–P05 on `codex/planar-load-paths`
+
+On this branch, follow the owner's 2026-12-16 activation in
+`docs/software/planning/ACTIVE_SPRINT.md` and
+`docs/software/planning/codex/PLANAR_PATHS/`. Read that package's
+`README.md`, `mission.json`, `progress.json`, and `RUN_LOG.md` before
+implementation. Use the pinned implementation plan and roadmap in its
+`inputs/` directory. Apply ADRs 027–029 and 031 and the relevant V4.6–V4.8
+contracts as inherited context.
+
+Write new planar evidence only to exact admitted roots in the planar
+registry. Apply the common fresh/resume preflight and source-before-evidence
+commit order. Keep the P05 baseline audit and the V4.7 campaign under their
+historical identities. Preserve the certified mounted U → Q → X geometry,
+common tasks and accepted numerical tolerances. Keep the normalized P04
+quasistatic loss model in a separate schema.
+
+The mission advances through P00–P05 subject to its stage and resource
+gates. The scope begins with the P00 protocol and predecessor audit, then
+the P01–P03 first review unit and P04 fixtures. P05 numerical acceptance
+depends on the executed and independently verified comparison. P06 onward
+requires a later scope decision.
+
+## V4.8 completion mission
 
 Read these in order before implementation:
 
@@ -31,8 +54,8 @@ mission. Numerical, evidence-integrity, and dependency gates still apply.
 - If an external capability genuinely blocks work, finish independent work,
   retain an exact reproducer, and mark the affected stage blocked. A platform
   timeout is an incomplete attempt, not V4.8 completion.
-- Keep the work on `codex/v4.8-completion-drive` or an explicitly recorded
-  continuation branch. Finish with review materials and a draft PR if available;
+- Keep work on the branch declared by the active mission or its explicitly
+  recorded continuation. Finish with review materials and a draft PR if available;
   do not merge into `main`, tag a release, or describe owner review as complete.
 
 ## Scientific scope and invariants

@@ -1,0 +1,189 @@
+......................................EEE............................... [ 19%]
+........................................................................ [ 38%]
+........................................................................ [ 57%]
+........................................................................ [ 76%]
+........................................................................ [ 95%]
+..................                                                       [100%]
+==================================== ERRORS ====================================
+_ ERROR at setup of test_real_small_validation_replays_all_three_mounted_arms __
+
+tmp_path_factory = TempPathFactory(_given_basetemp=PosixPath('/private/tmp/p05a1-work/final/regression/shard-08-tmp'), _trace=<pluggy._tr...setemp=PosixPath('/private/tmp/p05a1-work/final/regression/shard-08-tmp'), _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def real_validation_package(
+        tmp_path_factory: pytest.TempPathFactory,
+    ) -> Iterator[tuple[Path, dict[str, Any]]]:
+        parent = tmp_path_factory.mktemp("v4_8_real_validation")
+        package = parent / "package"
+>       result = generate_small_uqx_validation_package(REPO_ROOT, package)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/v4/test_v4_8_reproducibility.py:36:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+src/inequality_mechanisms/audits/v4_8_reproducibility.py:1011: in generate_small_uqx_validation_package
+    result = verify_small_uqx_validation_package(repo, destination)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/inequality_mechanisms/audits/v4_8_reproducibility.py:1110: in verify_small_uqx_validation_package
+    expected_identity, expected_records = build_small_uqx_validation(repo)
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/inequality_mechanisms/audits/v4_8_reproducibility.py:850: in build_small_uqx_validation
+    identity, sample, live = _validation_identity(repo)
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/inequality_mechanisms/audits/v4_8_reproducibility.py:747: in _validation_identity
+    source_state = _source_state(repo)
+                   ^^^^^^^^^^^^^^^^^^^
+src/inequality_mechanisms/audits/v4_8_reproducibility.py:699: in _source_state
+    revision = _git(repo, "rev-parse", "HEAD").strip()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/inequality_mechanisms/audits/v4_8_reproducibility.py:683: in _git
+    result = subprocess.run(
+../../../../Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/subprocess.py:550: in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/subprocess.py:1209: in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/subprocess.py:2116: in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <Popen: returncode: -9 args: ('git', 'rev-parse', 'HEAD')>
+endtime = 578139.931416541, orig_timeout = 15.0, stdout_seq = []
+stderr_seq = [], skip_check_and_raise = False
+
+    def _check_timeout(self, endtime, orig_timeout, stdout_seq, stderr_seq,
+                       skip_check_and_raise=False):
+        """Convenience for checking if a timeout has expired."""
+        if endtime is None:
+            return
+        if skip_check_and_raise or _time() > endtime:
+>           raise TimeoutExpired(
+                    self.args, orig_timeout,
+                    output=b''.join(stdout_seq) if stdout_seq else None,
+                    stderr=b''.join(stderr_seq) if stderr_seq else None)
+E           subprocess.TimeoutExpired: Command '('git', 'rev-parse', 'HEAD')' timed out after 15.0 seconds
+
+../../../../Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/subprocess.py:1253: TimeoutExpired
+_ ERROR at setup of test_validation_replay_rejects_semantic_mutation_even_with_rehashed_file _
+
+tmp_path_factory = TempPathFactory(_given_basetemp=PosixPath('/private/tmp/p05a1-work/final/regression/shard-08-tmp'), _trace=<pluggy._tr...setemp=PosixPath('/private/tmp/p05a1-work/final/regression/shard-08-tmp'), _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def real_validation_package(
+        tmp_path_factory: pytest.TempPathFactory,
+    ) -> Iterator[tuple[Path, dict[str, Any]]]:
+        parent = tmp_path_factory.mktemp("v4_8_real_validation")
+        package = parent / "package"
+>       result = generate_small_uqx_validation_package(REPO_ROOT, package)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/v4/test_v4_8_reproducibility.py:36:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+src/inequality_mechanisms/audits/v4_8_reproducibility.py:1011: in generate_small_uqx_validation_package
+    result = verify_small_uqx_validation_package(repo, destination)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/inequality_mechanisms/audits/v4_8_reproducibility.py:1110: in verify_small_uqx_validation_package
+    expected_identity, expected_records = build_small_uqx_validation(repo)
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/inequality_mechanisms/audits/v4_8_reproducibility.py:850: in build_small_uqx_validation
+    identity, sample, live = _validation_identity(repo)
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/inequality_mechanisms/audits/v4_8_reproducibility.py:747: in _validation_identity
+    source_state = _source_state(repo)
+                   ^^^^^^^^^^^^^^^^^^^
+src/inequality_mechanisms/audits/v4_8_reproducibility.py:699: in _source_state
+    revision = _git(repo, "rev-parse", "HEAD").strip()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/inequality_mechanisms/audits/v4_8_reproducibility.py:683: in _git
+    result = subprocess.run(
+../../../../Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/subprocess.py:550: in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/subprocess.py:1209: in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/subprocess.py:2116: in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <Popen: returncode: -9 args: ('git', 'rev-parse', 'HEAD')>
+endtime = 578139.931416541, orig_timeout = 15.0, stdout_seq = []
+stderr_seq = [], skip_check_and_raise = False
+
+    def _check_timeout(self, endtime, orig_timeout, stdout_seq, stderr_seq,
+                       skip_check_and_raise=False):
+        """Convenience for checking if a timeout has expired."""
+        if endtime is None:
+            return
+        if skip_check_and_raise or _time() > endtime:
+>           raise TimeoutExpired(
+                    self.args, orig_timeout,
+                    output=b''.join(stdout_seq) if stdout_seq else None,
+                    stderr=b''.join(stderr_seq) if stderr_seq else None)
+E           subprocess.TimeoutExpired: Command '('git', 'rev-parse', 'HEAD')' timed out after 15.0 seconds
+
+../../../../Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/subprocess.py:1253: TimeoutExpired
+_______ ERROR at setup of test_validation_verifier_rejects_root_symlink ________
+
+tmp_path_factory = TempPathFactory(_given_basetemp=PosixPath('/private/tmp/p05a1-work/final/regression/shard-08-tmp'), _trace=<pluggy._tr...setemp=PosixPath('/private/tmp/p05a1-work/final/regression/shard-08-tmp'), _retention_count=3, _retention_policy='all')
+
+    @pytest.fixture(scope="module")
+    def real_validation_package(
+        tmp_path_factory: pytest.TempPathFactory,
+    ) -> Iterator[tuple[Path, dict[str, Any]]]:
+        parent = tmp_path_factory.mktemp("v4_8_real_validation")
+        package = parent / "package"
+>       result = generate_small_uqx_validation_package(REPO_ROOT, package)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/v4/test_v4_8_reproducibility.py:36:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+src/inequality_mechanisms/audits/v4_8_reproducibility.py:1011: in generate_small_uqx_validation_package
+    result = verify_small_uqx_validation_package(repo, destination)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/inequality_mechanisms/audits/v4_8_reproducibility.py:1110: in verify_small_uqx_validation_package
+    expected_identity, expected_records = build_small_uqx_validation(repo)
+                                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/inequality_mechanisms/audits/v4_8_reproducibility.py:850: in build_small_uqx_validation
+    identity, sample, live = _validation_identity(repo)
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/inequality_mechanisms/audits/v4_8_reproducibility.py:747: in _validation_identity
+    source_state = _source_state(repo)
+                   ^^^^^^^^^^^^^^^^^^^
+src/inequality_mechanisms/audits/v4_8_reproducibility.py:699: in _source_state
+    revision = _git(repo, "rev-parse", "HEAD").strip()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/inequality_mechanisms/audits/v4_8_reproducibility.py:683: in _git
+    result = subprocess.run(
+../../../../Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/subprocess.py:550: in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/subprocess.py:1209: in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+../../../../Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/subprocess.py:2116: in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+self = <Popen: returncode: -9 args: ('git', 'rev-parse', 'HEAD')>
+endtime = 578139.931416541, orig_timeout = 15.0, stdout_seq = []
+stderr_seq = [], skip_check_and_raise = False
+
+    def _check_timeout(self, endtime, orig_timeout, stdout_seq, stderr_seq,
+                       skip_check_and_raise=False):
+        """Convenience for checking if a timeout has expired."""
+        if endtime is None:
+            return
+        if skip_check_and_raise or _time() > endtime:
+>           raise TimeoutExpired(
+                    self.args, orig_timeout,
+                    output=b''.join(stdout_seq) if stdout_seq else None,
+                    stderr=b''.join(stderr_seq) if stderr_seq else None)
+E           subprocess.TimeoutExpired: Command '('git', 'rev-parse', 'HEAD')' timed out after 15.0 seconds
+
+../../../../Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/subprocess.py:1253: TimeoutExpired
+=========================== short test summary info ============================
+ERROR tests/v4/test_v4_8_reproducibility.py::test_real_small_validation_replays_all_three_mounted_arms
+ERROR tests/v4/test_v4_8_reproducibility.py::test_validation_replay_rejects_semantic_mutation_even_with_rehashed_file
+ERROR tests/v4/test_v4_8_reproducibility.py::test_validation_verifier_rejects_root_symlink
+375 passed, 3 errors in 820.35s (0:13:40)

@@ -1,0 +1,19 @@
+#!/bin/bash
+set -eu
+out=/private/tmp/p05a-v6.2b5WpfLw/final
+qa=/private/tmp/p05a-successor-run/qa-venv/bin/python
+export PATH="/private/tmp/p05a-successor-run/qa-venv/bin:/Applications/ChatGPT.app/Contents/Resources:$PATH"
+export PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 BLIS_NUM_THREADS=1
+export PYTHONPATH="$PWD:$PWD/src:$PWD/tests/planar_paths"
+test "$(git rev-parse HEAD)" = "$(cat "$out/S")"
+case "$1" in
+    archival-case) command=(/bin/bash "$out/archival-case.sh") ;;
+    disposable-observed) command=(/tmp/p05a-timing-qualified-venv/bin/python -I -B "$out/check-coordinator.py" "$out/disposable-observed") ;;
+    *) exit 64 ;;
+esac
+set +e
+/usr/bin/time -p "${command[@]}" > "$out/$1.log" 2>&1
+result=$?
+printf '%s\n' "$result" > "$out/$1.exit"
+exit "$result"

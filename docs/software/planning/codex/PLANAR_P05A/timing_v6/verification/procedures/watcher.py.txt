@@ -1,0 +1,44 @@
+"""Read only. This entry point has no numerical start command."""
+import json, os, resource, sys, time, traceback, subprocess
+from pathlib import Path
+repo,out=map(Path,sys.argv[1:])
+(out/'watcher.claim').mkdir()
+poll=compile((out/'poll.py').read_text(),str(out/'poll.py'),'exec')
+launch=json.loads((out/'launch.json').read_bytes())
+while time.monotonic()-launch['start']<288000:
+    try:
+        scope={}
+        exec(poll,scope)
+        row=scope["row"]
+    except Exception as exc:
+        print(time.time(),type(exc).__name__,str(exc)[:300],flush=True)
+        time.sleep(15)
+        continue
+    if row['state'] in ('completed','failed','censored','interrupted'):
+        for _ in range(12):
+            if (out/'watcher-launch.json').exists():
+                break
+            time.sleep(1)
+        admin=json.loads((out/'watcher-launch.json').read_bytes())['launcher_cpu_seconds']
+        children=resource.getrusage(resource.RUSAGE_CHILDREN)
+        admin+=children.ru_utime+children.ru_stime
+        (out/'watcher-charge.json').write_text(json.dumps({'cpu_seconds':admin+time.process_time()})+'\n')
+        import subprocess
+        with (out/'offline-supervisor.log').open('xb') as log:
+            result=subprocess.run([sys.executable,'-I','-B',str(out/'run-bounded-offline.py'),str(repo),str(out)],stdout=log,stderr=log)
+        (out/'offline-supervisor.exit').write_text(str(result.returncode)+'\n')
+        sys.exit(result.returncode)
+    if row.get('role') in ('independent_replay','verify'):
+        writers=['generation'] if row['role']=='independent_replay' else ['generation','independent_replay']
+        for writer in writers:
+            target=out/f'{writer}-checkpoint.json'
+            if target.exists():
+                continue
+            try:
+                with target.open('xb') as data, target.with_suffix('.stderr').open('xb') as log:
+                    observed=subprocess.run([sys.executable,'-I','-B',str(out/'phase-checkpoint.py'),str(repo),str(out),writer],stdout=data,stderr=log,timeout=45)
+                target.with_suffix('.exit').write_text(str(observed.returncode)+'\n')
+            except Exception as exc:
+                print(time.time(),writer,type(exc).__name__,flush=True)
+    time.sleep(60)
+raise SystemExit("Observation window expired")

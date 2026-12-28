@@ -1,0 +1,42 @@
+"""Export authenticated writer measurements, never private authority state."""
+import hashlib,json,sys,time,resource
+from pathlib import Path
+from datetime import UTC, datetime
+repo=Path.cwd()
+f=Path(__file__).resolve().parent
+sys.path[:0]=[str(repo/'src'),str(repo/'scripts')]
+from inequality_mechanisms.experiments.planar_paths.p05a_bounded_timing import _read_secret,job_path,status
+from inequality_mechanisms.experiments.planar_paths.p05a_meter import DurableSupervisor,AttemptRequest,_bytes
+from inequality_mechanisms.experiments.planar_paths.p05a_execution import reaped_worker
+s=json.loads((f/'terminal-status.json').read_bytes())
+folder=job_path(s['run_id'])
+auth=DurableSupervisor(folder/'authority.json',_read_secret(folder))
+r=json.loads((f/'terminal-authority-receipts.json').read_bytes())
+assert s==status(s['run_id']) and s['state']=='completed'
+assert int((f/'terminal-cli-required-check.exit').read_text())==0
+with auth._transaction() as state:
+    assert state['bounded_timing_v1']==s and len(state['slots'])==1
+    assert len(state['attempts'])==2 and len(state['sealed_reads'])==1
+    assert next(iter(state['slots'].values()))['active'] is None
+    assert next(iter(state['sealed_reads'].values()))['receipt']==r['verify']['measurement']
+for phase in s['phases']:
+    name=phase['role']
+    receipt=r[name]
+    assert receipt==json.loads((folder/(name+'.json')).read_bytes())
+    assert reaped_worker(auth,receipt)==(phase['worker_pid'],phase['worker_seconds'])
+    if name=='verify':continue
+    m=auth.measurements_for(AttemptRequest(**receipt['attempt']))
+    raw=_bytes(m)
+    assert hashlib.sha256(raw).hexdigest()==receipt['meter']['journal_sha256']
+    assert m['request']['kind']=='initial' and m['status']=='completed'
+    assert m['request']['phase']==name
+    assert len(m['children'])==1 and not m['children'][0]['stop']
+    proofs=[e for e in m['events'] if e.get('event')=='p05a_timing_proof']
+    assert len(proofs)==len({json.dumps(p['key'],sort_keys=True) for p in proofs})==12
+    assert all(p['complete'] is True and p['reused'] is False for p in proofs)
+    with (f/(name+'-measurements.json')).open('xb') as stream:stream.write(raw)
+usage=resource.getrusage(resource.RUSAGE_CHILDREN)
+print(json.dumps(dict(run_id=s['run_id'],admission=s['source_revision'],checked_utc=datetime.now(UTC).isoformat(),
+    signed_status_matches=True,initial_writers=2,writer_measurement_hashes_match=True,reader_reservations=1,reader_receipt_matches=True,
+    direct_worker_usage_matches=True,pending_attempts=0,numerical_retries=0,
+    export_process_cpu_seconds=time.process_time()+usage.ru_stime+usage.ru_utime),indent=2))

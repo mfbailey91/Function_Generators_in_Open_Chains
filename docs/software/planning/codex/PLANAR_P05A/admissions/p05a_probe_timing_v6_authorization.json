@@ -1,0 +1,57 @@
+{
+  "applied_scope": "One fresh 65/32/512 timing diagnostic on the original M4 Max. One generation, one independent replay, one sealed numerical readback and bounded offline verification. Zero retries. Sampled RSS can miss transient peaks. Flag intervals over 2 s. Stop above 5 s or above 10 s of flagged intervals per phase. All other scientific runs remain reserved.",
+  "approved_budget": {
+    "gap_charge": "entire_interval_once_per_warning_per_phase",
+    "gap_clock": "max_monotonic_and_civil_interval",
+    "handoff_cpu_seconds": 7200,
+    "handoff_wall_seconds": 14400,
+    "independent_monitor_cumulative_gap_ms": 10000,
+    "independent_monitor_max_gap_ms": 5000,
+    "independent_monitor_poll_target_ms": 200,
+    "independent_monitor_warning_gap_ms": 2000,
+    "max_cpu_seconds": 230400,
+    "max_total_seconds_including_handoffs": 288000,
+    "max_wall_seconds": 288000,
+    "phase_budgets": {
+      "generation": {
+        "aggregate_cpu_seconds": 68400,
+        "supervisor_cpu_seconds": 3000,
+        "termination_margin_seconds": 600,
+        "wall_seconds": 82800,
+        "worker_cpu_seconds": 64800
+      },
+      "independent_replay": {
+        "aggregate_cpu_seconds": 68400,
+        "supervisor_cpu_seconds": 3000,
+        "termination_margin_seconds": 600,
+        "wall_seconds": 82800,
+        "worker_cpu_seconds": 64800
+      },
+      "verify": {
+        "aggregate_cpu_seconds": 86400,
+        "supervisor_cpu_seconds": 3000,
+        "termination_margin_seconds": 600,
+        "wall_seconds": 108000,
+        "worker_cpu_seconds": 82800
+      }
+    },
+    "phase_wall_termination_reserve_seconds": 12
+  },
+  "bounded_attempt": {
+    "path": "docs/software/planning/codex/PLANAR_P05A/bounded_attempt.json",
+    "sha256": "4a628b3e74c5d072b922b2c959b2e08f91b59b5d547c0a6fa75a56fcf5d77596"
+  },
+  "instruction_date": "2026-12-21",
+  "owner_instruction": "Execute the attached P05A v6 plan on PR #35. Implement all five corrective findings, qualify the revised monitoring and accounting behavior, then automatically launch one fresh full-size 65/32/512 diagnostic. I authorize the proposed resource and monitoring contract, including 64 CPU-hours, 80 elapsed hours and zero retries. Continue through independent replay, sealed numerical readback and offline verification. Return with 30/30 verified rows or a documented terminal failure. No additional hardening sprints or routine approval pauses.",
+  "predecessor": {
+    "path": "docs/software/planning/codex/PLANAR_P05A/admissions/p05a_probe_timing_v6_predecessor.json",
+    "sha256": "161ea4dd08dc8ada3de71fb16bb98516a93d328370409f1c820aef612c405d13"
+  },
+  "provenance": "Owner adopted P05A_V6_CODEX_PLAN.md in Codex.",
+  "resource_mode": "monitored_timing_once_v1",
+  "run_id": "p05a_probe_timing_v6",
+  "schema_version": "planar.paths.p05a.timing_authorization.v1",
+  "selected_ticks": 512,
+  "source_revision": "5a352b743e416395c49eaa26281c898f6519ed63",
+  "static_v3_qualified": false
+}

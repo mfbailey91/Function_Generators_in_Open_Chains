@@ -1,0 +1,17 @@
+Traceback (most recent call last):
+  File "/private/tmp/p05a-v5.VRCeN4RY/check-coordinator.py", line 10, in <module>
+    repo=create_p05a_software_qualification(src,work/"software")
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/private/tmp/p05a-v5.VRCeN4RY/regression/tests/planar_paths/p05a_software_qualification_fixture.py", line 167, in create_p05a_software_qualification
+    _clone_database(source, repo)
+  File "/private/tmp/p05a-v5.VRCeN4RY/regression/tests/planar_paths/p05a_software_qualification_fixture.py", line 154, in _clone_database
+    _git(destination, "checkout-index", "--stdin", "-z", data=checkout)
+  File "/private/tmp/p05a-v5.VRCeN4RY/regression/tests/planar_paths/p05a_software_qualification_fixture.py", line 55, in _git
+    return subprocess.run(
+           ^^^^^^^^^^^^^^^
+  File "/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['git', 'checkout-index', '--stdin', '-z']' returned non-zero exit status 1.
+real 20.64
+user 1.00
+sys 11.18

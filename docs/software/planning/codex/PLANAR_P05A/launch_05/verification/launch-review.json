@@ -1,0 +1,41 @@
+{
+  "schema_version": "planar.paths.p05a.launch_readiness.v1",
+  "run_id": "p05a_review_v1",
+  "registry_status": "reserved",
+  "registered_root": "results/planar_paths/planar_2r_p05a_v1/p05a_review_v1",
+  "source_revision": "29f10ec8102c0ea2a813caebe0fba934b506b3dc",
+  "verified_predecessor_locks": 36,
+  "processor": {
+    "architecture": "arm64",
+    "model": "Apple M4 Max",
+    "active_logical_cpus": 14,
+    "installed_logical_cpus": 14,
+    "physical_cores": 14,
+    "physical_memory_bytes": 38654705664,
+    "capacity_source": "darwin_sysctl"
+  },
+  "shape": null,
+  "decision": "held",
+  "blockers": [
+    {
+      "key": "registered_admission",
+      "detail": "Corrected derived evidence requires a positive admission. Software review uses isolated fixtures."
+    },
+    {
+      "key": "phase_allowances",
+      "detail": "Generation, independent replay and retry limits are absent."
+    },
+    {
+      "key": "verified_deterministic_results",
+      "detail": "This prerequisite has no admitted verification receipt."
+    },
+    {
+      "key": "derived_review_admission",
+      "detail": "This prerequisite has no admitted verification receipt."
+    },
+    {
+      "key": "deployed_execution",
+      "detail": "An admitted production execution adapter is still required."
+    }
+  ]
+}

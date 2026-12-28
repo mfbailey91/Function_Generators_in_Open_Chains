@@ -1,0 +1,44 @@
+"""Read-only recovery of an already settled writer as the next phase runs."""
+import hashlib, json, sys
+from datetime import UTC, datetime
+from pathlib import Path
+repo, out = (Path(x).resolve(strict=True) for x in sys.argv[1:3])
+role = sys.argv[3]
+assert role in ('generation','independent_replay')
+sys.path[:0] = [str(repo/'src'),str(repo/'scripts')]
+from inequality_mechanisms.experiments.planar_paths.p05a_bounded_timing import _digest,_read_secret,job_path,valid_charge,ProductionIdentity
+from inequality_mechanisms.experiments.planar_paths.p05a_meter import DurableSupervisor
+from inequality_mechanisms.experiments.planar_paths.p05a_execution import reaped_worker,recover_diagnostic_receipt
+from inequality_mechanisms.experiments.planar_paths.p05a_monitored_caps import V6_ID
+launch=json.loads((out/'launch.json').read_bytes())
+folder=job_path(V6_ID)
+authority=DurableSupervisor(folder/'authority.json',_read_secret(folder))
+with authority._transaction() as state:
+    job=state['bounded_timing_v1']
+assert all(job[k]==launch[k] for k in ('pid','start','source_revision','repo','root','run_id','started_utc'))
+assert job['run_id']==V6_ID and job['repo']==str(repo) and job['source_revision']==(out/'A').read_text().strip()
+phase,=[item for item in job['phases'] if item['role']==role]
+assert phase['returncode']==0 and not phase.get('stop')
+receipt=recover_diagnostic_receipt(repo,V6_ID,authority,role)
+saved=json.loads((folder/f'{role}.json').read_bytes())
+assert _digest(saved)==_digest(receipt)
+assert valid_charge(phase,role,receipt,ProductionIdentity(**job['identity']),job['science_sha256'])
+assert reaped_worker(authority,receipt)==(phase['worker_pid'],phase['worker_seconds'])
+root=repo/job['root']
+ledger=json.loads((root/'resume.json').read_bytes())
+shards={}
+for row in ledger['completed_shards']:
+    name=row['shard_id']
+    if not name.startswith(role+'/'):
+        continue
+    assert name not in shards and row['path']==f'batches/{name}.json'
+    item=root/row['path']
+    assert item.resolve(strict=True)==item and item.is_file()
+    with item.open('rb') as reader:
+        digest=hashlib.file_digest(reader,'sha256').hexdigest()
+    assert digest==row['sha256']
+    shards[name]={'path':row['path'],'sha256':digest,'bytes':item.stat().st_size}
+assert set(shards)=={role+'/primary',role+'/timed'}
+print(json.dumps(dict(run_id=V6_ID,admission=job['source_revision'],coordinator_pid=job['pid'],
+    observed_utc=datetime.now(UTC).isoformat(),active_phase=job.get('role'),phase=phase,
+    phase_receipt=saved,shards=shards,verified_unique_rows=0),indent=2,sort_keys=True,allow_nan=False))

@@ -1,0 +1,188 @@
+{
+  "run_id": "p05a_probe_timing_v6",
+  "source": "5a352b743e416395c49eaa26281c898f6519ed63",
+  "admission": "2c1bb4ff26ac592c56771810f07757dc034bff7e",
+  "source_checks": {
+    "revision": "5a352b743e416395c49eaa26281c898f6519ed63",
+    "scope": "S",
+    "run_id": "p05a_probe_timing_v6",
+    "focused": 427,
+    "focused_direct": {
+      "passed": 426,
+      "failure": 1
+    },
+    "focused_isolated_reruns": [
+      [
+        "tests.planar_paths.test_p05a_driver_guard::test_busy_worker_survives_live_publisher_then_driver_stops_on_freeze",
+        "failure"
+      ]
+    ],
+    "isolated_controls": [
+      [
+        "tests.planar_paths.test_p05a_driver_guard::test_busy_worker_survives_live_publisher_then_driver_stops_on_freeze",
+        "passed",
+        ""
+      ],
+      [
+        "tests.planar_paths.test_p05a_v6_sampling::test_busy_child_keeps_genuine_samples_through_blocked_reporting",
+        "passed",
+        ""
+      ]
+    ],
+    "project_regression": {
+      "collected": 3341,
+      "direct": {
+        "passed": 3339,
+        "failure": 2
+      },
+      "exceptions_reconciled_against_six_archival_inputs": [
+        [
+          "tests.v4.test_v4_7_phase_c_resume_launch::test_retry_locks_censored_generation_and_reconciles_incremental_cost",
+          "failure",
+          "inequality_mechanisms.experiments.v4.population_campaign_runtime.PopulationCampaignError: missing or aliased campaign member launch.json"
+        ]
+      ],
+      "isolated_reruns": [
+        [
+          "tests.planar_paths.test_p05a_v6_sampling::test_busy_child_keeps_genuine_samples_through_blocked_reporting",
+          "failure"
+        ]
+      ],
+      "unresolved": [],
+      "skips": 0
+    },
+    "project_checks": {
+      "candidate": 0,
+      "clock": 0,
+      "science": 0,
+      "protocol": 0,
+      "p01": 0,
+      "p03": 0,
+      "p05": 0,
+      "ruff": 0,
+      "ruff_format": 0,
+      "mypy": 0,
+      "v42b_ruff": 0,
+      "v42b_format": 0,
+      "v42b_mypy": 0,
+      "v43a_quality": 0,
+      "v44_quality": 0,
+      "p05_probe_spatial_fine_v1": 1,
+      "p05_probe_timing_fine_v1": 1
+    },
+    "external": 56,
+    "sampling_controls": 72,
+    "native_blocked_report": {
+      "cpu_seconds": 2.4951927916666663,
+      "degraded_sampling": false,
+      "flagged_count": 0,
+      "flagged_intervals": [],
+      "flagged_seconds": 0.0,
+      "last_civil": 1797893113.420089,
+      "last_monotonic": 905181.103042,
+      "live_cpu_seconds": 2.4948996666666665,
+      "live_supervision_seconds": 0.7471321666666664,
+      "live_worker_seconds": 1.7069671666666668,
+      "max_civil_gap_seconds": 0.21593809127807617,
+      "max_gap_seconds": 0.21593809127807617,
+      "max_monotonic_gap_seconds": 0.21593804098665714,
+      "max_reporting_seconds": 2.537988582975231,
+      "max_sampling_seconds": 0.0011092079803347588,
+      "max_wakeup_lag_seconds": 0.015801040991209436,
+      "observed_ceiling_breach": false,
+      "observed_tree_rss_bytes": 114507776,
+      "peak_tree_rss_bytes": 321634304,
+      "phase_civil": 1797893104.933066,
+      "reports": 9,
+      "returncode": 0,
+      "role": "generation",
+      "samples": 43,
+      "sequence": 43,
+      "supervision_seconds": 0.7471321666666664,
+      "total_cpu_seconds": 3.3233587916666663,
+      "total_wall_seconds": 8.487514375010505,
+      "wall_seconds": 8.487514375010505,
+      "worker_seconds": 1.7069671666666668
+    },
+    "disposable_rows_verified": 30,
+    "disposable_science_sha256": "e4714cc597f974f5c420ed40654c46686d2cdc768cc1aab5cfa6623fb01bfe03"
+  },
+  "admission_checks": {
+    "revision": "2c1bb4ff26ac592c56771810f07757dc034bff7e",
+    "scope": "A",
+    "run_id": "p05a_probe_timing_v6",
+    "focused": 427,
+    "focused_direct": {
+      "passed": 427
+    },
+    "focused_isolated_reruns": [],
+    "isolated_controls": [
+      [
+        "tests.planar_paths.test_p05a_driver_guard::test_busy_worker_survives_live_publisher_then_driver_stops_on_freeze",
+        "passed",
+        ""
+      ],
+      [
+        "tests.planar_paths.test_p05a_v6_sampling::test_busy_child_keeps_genuine_samples_through_blocked_reporting",
+        "passed",
+        ""
+      ]
+    ],
+    "project_regression": {
+      "collected": 3341,
+      "direct": {
+        "passed": 3340,
+        "failure": 1
+      },
+      "exceptions_reconciled_against_six_archival_inputs": [
+        [
+          "tests.v4.test_v4_7_phase_c_resume_launch::test_retry_locks_censored_generation_and_reconciles_incremental_cost",
+          "failure",
+          "inequality_mechanisms.experiments.v4.population_campaign_runtime.PopulationCampaignError: missing or aliased campaign member launch.json"
+        ]
+      ],
+      "isolated_reruns": [],
+      "unresolved": [],
+      "skips": 0
+    }
+  },
+  "approved_budget": {
+    "max_cpu_seconds": 230400,
+    "max_wall_seconds": 288000,
+    "max_total_seconds_including_handoffs": 288000,
+    "phase_budgets": {
+      "generation": {
+        "aggregate_cpu_seconds": 68400,
+        "worker_cpu_seconds": 64800,
+        "wall_seconds": 82800,
+        "supervisor_cpu_seconds": 3000,
+        "termination_margin_seconds": 600
+      },
+      "independent_replay": {
+        "aggregate_cpu_seconds": 68400,
+        "worker_cpu_seconds": 64800,
+        "wall_seconds": 82800,
+        "supervisor_cpu_seconds": 3000,
+        "termination_margin_seconds": 600
+      },
+      "verify": {
+        "aggregate_cpu_seconds": 86400,
+        "worker_cpu_seconds": 82800,
+        "wall_seconds": 108000,
+        "supervisor_cpu_seconds": 3000,
+        "termination_margin_seconds": 600
+      }
+    },
+    "handoff_cpu_seconds": 7200,
+    "handoff_wall_seconds": 14400,
+    "phase_wall_termination_reserve_seconds": 12,
+    "independent_monitor_poll_target_ms": 200,
+    "independent_monitor_warning_gap_ms": 2000,
+    "independent_monitor_max_gap_ms": 5000,
+    "independent_monitor_cumulative_gap_ms": 10000,
+    "gap_clock": "max_monotonic_and_civil_interval",
+    "gap_charge": "entire_interval_once_per_warning_per_phase"
+  },
+  "verified_predecessor_locks": 36,
+  "scientific_rows_at_launch": 0
+}

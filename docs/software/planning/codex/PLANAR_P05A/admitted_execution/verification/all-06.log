@@ -1,0 +1,28 @@
+...................................FFF.................................. [ 24%]
+........................................................................ [ 48%]
+........................................................................ [ 72%]
+........................................................................ [ 97%]
+........                                                                 [100%]
+=================================== FAILURES ===================================
+______________ test_v4_2b_python_files_are_ruff_and_format_clean _______________
+tests/v4/test_v4_2b_lint_baseline.py:118: in test_v4_2b_python_files_are_ruff_and_format_clean
+    assert n_fmt == 0, fmt_out
+E   AssertionError: /private/tmp/p05a5-admitted-venv/bin/python: No module named ruff
+E     
+E   assert 9223372036854775807 == 0
+____________________ test_v4_2b_src_modules_are_mypy_clean _____________________
+tests/v4/test_v4_2b_lint_baseline.py:127: in test_v4_2b_src_modules_are_mypy_clean
+    assert n_err == 0, text
+E   AssertionError: /private/tmp/p05a5-admitted-venv/bin/python: No module named mypy
+E     
+E   assert 9223372036854775807 == 0
+_____________ test_full_tree_lint_does_not_exceed_frozen_baseline ______________
+tests/v4/test_v4_2b_lint_baseline.py:144: in test_full_tree_lint_does_not_exceed_frozen_baseline
+    assert not regressions, regressions
+E   AssertionError: {'ruff_format_would_reformat_count': {'baseline': 173, 'current': 9223372036854775807}, 'mypy_error_count': {'baseline': 379, 'current': 9223372036854775807}, 'mypy_file_count': {'baseline': 67, 'current': 9223372036854775807}}
+E   assert not {'ruff_format_would_reformat_count': {'baseline': 173, 'current': 9223372036854775807}, 'mypy_error_count': {'baseline': 379, 'current': 9223372036854775807}, 'mypy_file_count': {'baseline': 67, 'current': 9223372036854775807}}
+=========================== short test summary info ============================
+FAILED tests/v4/test_v4_2b_lint_baseline.py::test_v4_2b_python_files_are_ruff_and_format_clean
+FAILED tests/v4/test_v4_2b_lint_baseline.py::test_v4_2b_src_modules_are_mypy_clean
+FAILED tests/v4/test_v4_2b_lint_baseline.py::test_full_tree_lint_does_not_exceed_frozen_baseline
+3 failed, 293 passed in 263.44s (0:04:23)

@@ -1,0 +1,46 @@
+{
+  "schema_version": "planar.paths.resource_plan.v1",
+  "study_id": "planar_2r_v1",
+  "inherited_v47_budget_transfer_cpu_seconds": 0,
+  "smoke": {
+    "run_id": "p03_load_smoke_v1",
+    "status": "prospective_ceiling_run_reserved",
+    "worker_count": 1,
+    "blas_threads_per_worker": 1,
+    "edge_n_samples": 16,
+    "cpu_seconds": {
+      "aggregate": 3600,
+      "primary": 2400,
+      "independent_replay": 900,
+      "supervisor_and_settlement": 300
+    },
+    "retained_max_bytes": 536870912,
+    "combined_peak_max_bytes": 2147483648,
+    "rss_max_bytes": 2147483648,
+    "rss_host_fraction_max": 0.5,
+    "grid_n": 33
+  },
+  "planning_only_reference_cpu_seconds": {
+    "coarse_one_layout_with_replay": 768,
+    "coarse_two_layouts_with_replay": 1536,
+    "fine_two_layouts_with_replay": 5688,
+    "deterministic_coarse_two_layouts_with_replay": 50864
+  },
+  "calibration": {
+    "status": "unqualified"
+  },
+  "deterministic": {
+    "status": "unqualified"
+  },
+  "required_measurements": [
+    "cold_lift_and_graph",
+    "directional_edge_and_connector_demands",
+    "attachments_and_search",
+    "frontier_threshold_work",
+    "archive_publication",
+    "independent_readback_and_replay",
+    "capped_retries",
+    "retained_and_peak_storage",
+    "aggregate_rss"
+  ]
+}

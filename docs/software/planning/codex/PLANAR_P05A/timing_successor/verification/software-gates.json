@@ -1,0 +1,143 @@
+{
+  "admission": "b22c871d881a84d0e2797224bbbd804cecf603d6",
+  "command_exits": {
+    "admission-readiness-A": 0,
+    "archival-case": 0,
+    "disposable-observed": 0,
+    "external": 0,
+    "focused": 0,
+    "full": 0,
+    "legacy-launch-refused": 2,
+    "project": 0,
+    "timing_parity": 0,
+    "v42_lint": 0
+  },
+  "disposable_monitor": {
+    "monitor": {
+      "driver_pid": 69079,
+      "identity": {
+        "bank_digest": "f9441830305ffb02e5e233d25f8f3c1bd73cf3960bcb5b4c1737c2bcef85f59e",
+        "campaign_id": "planar_2r_p05a_v1/p05a_software_qualification_v1",
+        "config_digest": "076fac7dfd5eb13c09ad9f7e33dae1ccfb2ab52a075575c537dfb0ae4e2782c0",
+        "source_revision": "1512c3a8ddb901284a5a4a3cf65e33ffab10cd2c",
+        "task_digest": "fe52833119900220ac2ca45b2ff23149fe9f5307bf34659799cb11d2071de432"
+      },
+      "limitations": "Sampled tree RSS can miss transient allocations and children. CPU split is sampled. Total includes reaped children.",
+      "phases": [
+        {
+          "archive_bytes": 58572,
+          "charge_sha256": "57629a88ab6a54700f57f6cfd42559d9819362cf862ef4bcab7a740ed353b5ab",
+          "charged_microseconds": 13094487,
+          "cpu_seconds": 98.28061000000001,
+          "max_gap_seconds": 0.21242220897693187,
+          "observed_ceiling_breach": false,
+          "observed_tree_rss_bytes": 57327616,
+          "peak_tree_rss_bytes": 299040768,
+          "publication": {
+            "monotonic": 708160.402350541,
+            "role": "generation",
+            "shard": "generation/timed"
+          },
+          "returncode": 0,
+          "role": "generation",
+          "samples": 144,
+          "supervision_seconds": 85.49855875,
+          "total_cpu_seconds": 98.28061000000001,
+          "total_wall_seconds": 29.896544125047512,
+          "wall_seconds": 29.896544000017457,
+          "worker_seconds": 12.747976416666658
+        },
+        {
+          "archive_bytes": 117160,
+          "charge_sha256": "0aa4b88b247a2f089794c7949d46951fa1484bf25b09af8376bb59395f4bf363",
+          "charged_microseconds": 14831321,
+          "cpu_seconds": 35.25345299999999,
+          "max_gap_seconds": 0.21268033981323242,
+          "observed_ceiling_breach": false,
+          "observed_tree_rss_bytes": 58736640,
+          "peak_tree_rss_bytes": 308068352,
+          "publication": {
+            "monotonic": 708197.4249635,
+            "role": "independent_replay",
+            "shard": "independent_replay/timed"
+          },
+          "returncode": 0,
+          "role": "independent_replay",
+          "samples": 179,
+          "supervision_seconds": 20.77824591666662,
+          "total_cpu_seconds": 133.534063,
+          "total_wall_seconds": 66.95617358305026,
+          "wall_seconds": 37.059489790932275,
+          "worker_seconds": 14.32169379166669
+        },
+        {
+          "archive_bytes": 117160,
+          "charge_sha256": "26ce6897784a9612d3c2f990522675e03f0725a32fcd7b06a2048d2cdcf00bbf",
+          "charged_microseconds": 25353196,
+          "cpu_seconds": 26.16897499999999,
+          "max_gap_seconds": 0.21376187505666167,
+          "observed_ceiling_breach": false,
+          "observed_tree_rss_bytes": 59834368,
+          "peak_tree_rss_bytes": 299810816,
+          "publication": {
+            "monotonic": 708197.4249635,
+            "role": "independent_replay",
+            "shard": "independent_replay/timed"
+          },
+          "returncode": 0,
+          "role": "verify",
+          "samples": 132,
+          "supervision_seconds": 13.028377208333316,
+          "total_cpu_seconds": 159.703038,
+          "total_wall_seconds": 94.31852391699795,
+          "wall_seconds": 27.362260167021304,
+          "worker_seconds": 13.110164500000005
+        }
+      ],
+      "pid": 60242,
+      "repo": "/private/tmp/p05a-successor-run/disposable-observed/software",
+      "resource_mode": "monitored_timing_once_v1",
+      "role": "verify",
+      "root": "results/planar_paths/planar_2r_p05a_v1/p05a_software_qualification_v1",
+      "run_id": "p05a_software_qualification_v1",
+      "science_sha256": "e4714cc597f974f5c420ed40654c46686d2cdc768cc1aab5cfa6623fb01bfe03",
+      "source_revision": "1512c3a8ddb901284a5a4a3cf65e33ffab10cd2c",
+      "start": 708134.719018583,
+      "state": "completed",
+      "static_v3_qualified": false,
+      "total_cpu_seconds": 159.703146,
+      "total_wall_seconds": 94.31861895800103
+    },
+    "state": "verified",
+    "unique": 30
+  },
+  "external": {
+    "passed": 56
+  },
+  "focused": {
+    "passed": 154
+  },
+  "inherited_lint": {
+    "passed": 3
+  },
+  "project_regression": {
+    "collected": 3066,
+    "direct": {
+      "failure": 1,
+      "passed": 3065
+    },
+    "exceptions": [
+      {
+        "cause": "inequality_mechanisms.experiments.v4.population_campaign_runtime.PopulationCampaignError: missing or aliased campaign member launch.json",
+        "id": "tests.v4.test_v4_7_phase_c_resume_launch::test_retry_locks_censored_generation_and_reconciles_incremental_cost",
+        "status": "failure"
+      }
+    ],
+    "separate_reconciliations": {
+      "tests.v4.test_v4_7_phase_c_resume_launch::test_retry_locks_censored_generation_and_reconciles_incremental_cost": "Passed with six SHA-256-verified inherited archive inputs in isolation."
+    },
+    "unresolved": []
+  },
+  "scientific_credit_from_checks": 0,
+  "source": "7b260f9c272a7e450bbbe0b1ad09a9c1ddf51a0b"
+}

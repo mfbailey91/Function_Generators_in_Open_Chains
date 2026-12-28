@@ -1,0 +1,47 @@
+canonical 1fd14ffeec5bab5db2080033aeb1c4525280b1bbaaa4a6970b385c00464b9405 9bf123fb7a7a4e954aa1d78c05729f69b25aca80c565ce601c10af33c407c8a1 122
+.accepted direction graph 875fd9b97d2299c25fe153ea053063216a5192708e4b3f9ecbc91c89a15c578f rows [18, 12] digest 16673acf3c0e2cb72e0cbb359a52e32c98bebbc9e1c64a331c77b61dbc5b3a56
+Faccepted magnitude graph 9bf123fb7a7a4e954aa1d78c05729f69b25aca80c565ce601c10af33c407c8a1 rows [18, 12] digest a397be4061e3a0f3a9c68d87827d05b6ebb714af417ce518acd526f580f662be
+Fterminal 6602 pass records [('timing_topology', None), ('timing_label_allocation', None), ('timing_pass_completed', 209), ('timing_reconstruction', 209), ('timing_pass_completed', 6602)]
+retained 24 of 122
+accepted omit_passes e4714cc597f974f5c420ed40654c46686d2cdc768cc1aab5cfa6623fb01bfe03
+Fterminal 6602 pass records [('timing_topology', None), ('timing_label_allocation', None), ('timing_pass_completed', 209), ('timing_reconstruction', 209), ('timing_pass_completed', 6602)]
+accepted negative_hold e4714cc597f974f5c420ed40654c46686d2cdc768cc1aab5cfa6623fb01bfe03
+Fterminal 6602 pass records [('timing_topology', None), ('timing_label_allocation', None), ('timing_pass_completed', 209), ('timing_reconstruction', 209), ('timing_pass_completed', 6602)]
+accepted zero_cells e4714cc597f974f5c420ed40654c46686d2cdc768cc1aab5cfa6623fb01bfe03
+Fterminal 6602 pass records [('timing_topology', None), ('timing_label_allocation', None), ('timing_pass_completed', 209), ('timing_reconstruction', 209), ('timing_pass_completed', 6602)]
+accepted joint_relaxations e5f64e51ac9148802c085ddec2dd09e992068e858a837d3a6fa5a511e34cab6f
+Fterminal 6602 pass records [('timing_topology', None), ('timing_label_allocation', None), ('timing_pass_completed', 209), ('timing_reconstruction', 209), ('timing_pass_completed', 6602)]
+.
+=================================== FAILURES ===================================
+________ test_pinned_input_must_survive_regenerated_contract[direction] ________
+test_review_diagnostic.py:83: in test_pinned_input_must_survive_regenerated_contract
+    pytest.fail(
+E   Failed: the writer and reader accepted a changed physical input under the frozen identity
+________ test_pinned_input_must_survive_regenerated_contract[magnitude] ________
+test_review_diagnostic.py:83: in test_pinned_input_must_survive_regenerated_contract
+    pytest.fail(
+E   Failed: the writer and reader accepted a changed physical input under the frozen identity
+_________________ test_producer_event_consistency[omit_passes] _________________
+test_review_diagnostic.py:146: in test_producer_event_consistency
+    with pytest.raises(ValueError):
+E   Failed: DID NOT RAISE ValueError
+________________ test_producer_event_consistency[negative_hold] ________________
+test_review_diagnostic.py:146: in test_producer_event_consistency
+    with pytest.raises(ValueError):
+E   Failed: DID NOT RAISE ValueError
+_________________ test_producer_event_consistency[zero_cells] __________________
+test_review_diagnostic.py:146: in test_producer_event_consistency
+    with pytest.raises(ValueError):
+E   Failed: DID NOT RAISE ValueError
+______________ test_producer_event_consistency[joint_relaxations] ______________
+test_review_diagnostic.py:146: in test_producer_event_consistency
+    with pytest.raises(ValueError):
+E   Failed: DID NOT RAISE ValueError
+=========================== short test summary info ============================
+FAILED test_review_diagnostic.py::test_pinned_input_must_survive_regenerated_contract[direction]
+FAILED test_review_diagnostic.py::test_pinned_input_must_survive_regenerated_contract[magnitude]
+FAILED test_review_diagnostic.py::test_producer_event_consistency[omit_passes]
+FAILED test_review_diagnostic.py::test_producer_event_consistency[negative_hold]
+FAILED test_review_diagnostic.py::test_producer_event_consistency[zero_cells]
+FAILED test_review_diagnostic.py::test_producer_event_consistency[joint_relaxations]
+6 failed, 2 passed in 29.71s

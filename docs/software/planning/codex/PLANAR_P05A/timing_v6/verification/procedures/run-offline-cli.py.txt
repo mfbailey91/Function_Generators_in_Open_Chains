@@ -1,0 +1,10 @@
+"""Run the public offline evidence command with the exact isolated checkout imports."""
+from pathlib import Path
+import runpy
+import sys
+
+repo = Path.cwd().resolve(strict=True)
+sys.path[:0] = [str(repo / 'src'), str(repo / 'scripts')]
+script = repo / 'scripts/check_planar_p05a_timing_evidence.py'
+sys.argv[0] = str(script)
+runpy.run_path(str(script), run_name='__main__')

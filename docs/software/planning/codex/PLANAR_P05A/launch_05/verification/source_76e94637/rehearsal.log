@@ -1,0 +1,85 @@
+F
+=================================== FAILURES ===================================
+_________________ test_metered_rehearsal_survives_clone[clean] _________________
+tests/planar_paths/p05a4_live_rehearsal.py:212: in test_metered_rehearsal_survives_clone
+    _attempt(
+tests/planar_paths/p05a4_live_rehearsal.py:125: in _attempt
+    code = running.result()
+           ^^^^^^^^^^^^^^^^
+/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/concurrent/futures/_base.py:456: in result
+    return self.__get_result()
+           ^^^^^^^^^^^^^^^^^^^
+/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/concurrent/futures/_base.py:401: in __get_result
+    raise self._exception
+/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/concurrent/futures/thread.py:58: in run
+    result = self.fn(*self.args, **self.kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src/inequality_mechanisms/experiments/planar_paths/p05a_meter.py:568: in run
+    return self._run(
+src/inequality_mechanisms/experiments/planar_paths/p05a_meter.py:660: in _run
+    os.killpg(proc.pid, signal.SIGKILL)
+E   PermissionError: [Errno 1] Operation not permitted
+=========================== short test summary info ============================
+FAILED tests/planar_paths/p05a4_live_rehearsal.py::test_metered_rehearsal_survives_clone[clean]
+1 failed in 45.10s
+FF
+=================================== FAILURES ===================================
+_________________ test_metered_rehearsal_survives_clone[retry] _________________
+tests/planar_paths/p05a4_live_rehearsal.py:212: in test_metered_rehearsal_survives_clone
+    _attempt(
+tests/planar_paths/p05a4_live_rehearsal.py:120: in _attempt
+    pytest.fail(f"worker exited before checkpoint: {running.result()}")
+E   Failed: worker exited before checkpoint: -9
+=========================== short test summary info ============================
+FAILED tests/planar_paths/p05a4_live_rehearsal.py::test_metered_rehearsal_survives_clone[retry]
+1 failed in 44.98s
+FF
+=================================== FAILURES ===================================
+_____________ test_rehearsal_exhaustion_keeps_all_rows_unverified ______________
+tests/planar_paths/p05a4_live_rehearsal.py:355: in test_rehearsal_exhaustion_keeps_all_rows_unverified
+    receipt = _attempt(writer, store, root, revision, "generation", "exhaust")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/planar_paths/p05a4_live_rehearsal.py:126: in _attempt
+    assert code == {"interrupt": -signal.SIGKILL, "exhaust": 7}.get(mode, 0)
+E   AssertionError: assert -9 == 7
+E    +  where 7 = <built-in method get of dict object at 0x124dd9a40>('exhaust', 0)
+E    +    where <built-in method get of dict object at 0x124dd9a40> = {'interrupt': -9, 'exhaust': 7}.get
+=========================== short test summary info ============================
+FAILED tests/planar_paths/p05a4_live_rehearsal.py::test_rehearsal_exhaustion_keeps_all_rows_unverified
+1 failed in 44.29s
+F.
+1 passed in 1.99s
+.
+=================================== FAILURES ===================================
+_________________ test_metered_rehearsal_survives_clone[clean] _________________
+tests/planar_paths/test_p05a4_rehearsal.py:9: in test_metered_rehearsal_survives_clone
+    run_supervisor_case(request, tmp_path, "p05a4_live_rehearsal.py")
+tests/planar_paths/p05a4_supervisor_case.py:20: in run_supervisor_case
+    subprocess.run(
+/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/subprocess.py:571: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python', '-B', '-m', 'pytest', '-q', '-s', '--tb=short', '-p', 'no:cacheprovider', '--basetemp=/private/var/folders/rf/kf7kh35n77d386z0v77w5d780000gn/T/pytest-of-mikebailey/pytest-876/test_metered_rehearsal_survive0/child', '--junitxml=/private/var/folders/rf/kf7kh35n77d386z0v77w5d780000gn/T/pytest-of-mikebailey/pytest-876/test_metered_rehearsal_survive0/supervisor.xml', '/private/tmp/p05a4_work.RyAeODLq/work/tests/planar_paths/p05a4_live_rehearsal.py::test_metered_rehearsal_survives_clone[clean]']' returned non-zero exit status 1.
+_________________ test_metered_rehearsal_survives_clone[retry] _________________
+tests/planar_paths/test_p05a4_rehearsal.py:9: in test_metered_rehearsal_survives_clone
+    run_supervisor_case(request, tmp_path, "p05a4_live_rehearsal.py")
+tests/planar_paths/p05a4_supervisor_case.py:20: in run_supervisor_case
+    subprocess.run(
+/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/subprocess.py:571: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python', '-B', '-m', 'pytest', '-q', '-s', '--tb=short', '-p', 'no:cacheprovider', '--basetemp=/private/var/folders/rf/kf7kh35n77d386z0v77w5d780000gn/T/pytest-of-mikebailey/pytest-876/test_metered_rehearsal_survive1/child', '--junitxml=/private/var/folders/rf/kf7kh35n77d386z0v77w5d780000gn/T/pytest-of-mikebailey/pytest-876/test_metered_rehearsal_survive1/supervisor.xml', '/private/tmp/p05a4_work.RyAeODLq/work/tests/planar_paths/p05a4_live_rehearsal.py::test_metered_rehearsal_survives_clone[retry]']' returned non-zero exit status 1.
+_____________ test_rehearsal_exhaustion_keeps_all_rows_unverified ______________
+tests/planar_paths/test_p05a4_rehearsal.py:13: in test_rehearsal_exhaustion_keeps_all_rows_unverified
+    run_supervisor_case(request, tmp_path, "p05a4_live_rehearsal.py")
+tests/planar_paths/p05a4_supervisor_case.py:20: in run_supervisor_case
+    subprocess.run(
+/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/subprocess.py:571: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python', '-B', '-m', 'pytest', '-q', '-s', '--tb=short', '-p', 'no:cacheprovider', '--basetemp=/private/var/folders/rf/kf7kh35n77d386z0v77w5d780000gn/T/pytest-of-mikebailey/pytest-876/test_rehearsal_exhaustion_keep0/child', '--junitxml=/private/var/folders/rf/kf7kh35n77d386z0v77w5d780000gn/T/pytest-of-mikebailey/pytest-876/test_rehearsal_exhaustion_keep0/supervisor.xml', '/private/tmp/p05a4_work.RyAeODLq/work/tests/planar_paths/p05a4_live_rehearsal.py::test_rehearsal_exhaustion_keeps_all_rows_unverified']' returned non-zero exit status 1.
+=========================== short test summary info ============================
+FAILED tests/planar_paths/test_p05a4_rehearsal.py::test_metered_rehearsal_survives_clone[clean]
+FAILED tests/planar_paths/test_p05a4_rehearsal.py::test_metered_rehearsal_survives_clone[retry]
+FAILED tests/planar_paths/test_p05a4_rehearsal.py::test_rehearsal_exhaustion_keeps_all_rows_unverified
+3 failed, 1 passed in 138.64s (0:02:18)
+real 138.93
+user 55.12
+sys 5.36

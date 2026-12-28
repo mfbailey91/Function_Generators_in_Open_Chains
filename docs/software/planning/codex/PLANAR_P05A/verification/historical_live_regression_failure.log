@@ -1,0 +1,35 @@
+........................................................................ [ 33%]
+........................................................................ [ 66%]
+........................................................F............... [100%]
+=================================== FAILURES ===================================
+_____ test_retry_locks_censored_generation_and_reconciles_incremental_cost _____
+
+    def test_retry_locks_censored_generation_and_reconciles_incremental_cost() -> None:
+        manifest = read_population_json(ROOT / RETRY_MANIFEST)
+        registry = load_mission_registry(ROOT, mission_path=RETRY_REGISTRY)
+        predecessor = manifest["predecessor"]
+        assert registry.result_roots == (RETRY_ROOT,)
+        assert {lock.path for lock in registry.locks} >= {
+            predecessor["registered_root"],
+            f"{PACKET}/verification/phase_c_mixed_resume",
+        }
+        assert predecessor["cursor"] + predecessor["remaining_cells"] == 1920
+        assert predecessor["remaining_cells"] == 765
+        parent = ROOT / predecessor["registered_root"]
+>       launch = read_population_json(parent / "launch.json")
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/v4/test_v4_7_phase_c_resume_launch.py:114:
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+path = PosixPath('/Users/mikebailey/.codex/worktrees/planar_load_paths/Function_Generators_in_Open_Chains/results/v4_review/v4_7_fine_mixed_qualification_resume/launch.json')
+
+    def read_population_json(path: Path) -> dict[str, Any]:
+        if path.resolve() != path or path.is_symlink() or not path.is_file():
+>           raise PopulationCampaignError(f"missing or aliased campaign member {path.name}")
+E           inequality_mechanisms.experiments.v4.population_campaign_runtime.PopulationCampaignError: missing or aliased campaign member launch.json
+
+src/inequality_mechanisms/experiments/v4/population_campaign_runtime.py:93: PopulationCampaignError
+=========================== short test summary info ============================
+FAILED tests/v4/test_v4_7_phase_c_resume_launch.py::test_retry_locks_censored_generation_and_reconciles_incremental_cost
+1 failed, 215 passed in 331.95s (0:05:31)

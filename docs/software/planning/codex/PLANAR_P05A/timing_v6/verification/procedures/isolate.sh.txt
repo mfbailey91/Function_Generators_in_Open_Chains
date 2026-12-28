@@ -1,0 +1,13 @@
+#!/bin/bash
+set -eu
+out=$1
+source /private/tmp/p05a-v6.2b5WpfLw/final/env.sh
+test -z "$(git status --porcelain)"
+git rev-parse HEAD > "$out/isolated.revision"
+set +e
+/usr/bin/time -p /tmp/p05a-successor-run/qa-venv/bin/python -B -m pytest -q -s -p no:cacheprovider --tb=short --junitxml="$out/isolated.xml" \
+ tests/planar_paths/test_p05a_driver_guard.py::test_busy_worker_survives_live_publisher_then_driver_stops_on_freeze \
+ tests/planar_paths/test_p05a_v6_sampling.py::test_busy_child_keeps_genuine_samples_through_blocked_reporting >"$out/isolated.log" 2>&1
+exitcode=$?
+printf '%s\n' "$exitcode" >"$out/isolated.exit"
+exit "$exitcode"

@@ -1,0 +1,31 @@
+........................................................................ [ 16%]
+........................................................................ [ 33%]
+.................................................................F...... [ 50%]
+........................................................................ [ 67%]
+........................................................................ [ 84%]
+...................................................................      [100%]
+=================================== FAILURES ===================================
+_____ test_busy_worker_survives_live_publisher_then_driver_stops_on_freeze _____
+tests/planar_paths/test_p05a_driver_guard.py:247: in test_busy_worker_survives_live_publisher_then_driver_stops_on_freeze
+    subprocess.run(
+/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/.conda-ompl/lib/python3.11/subprocess.py:571: in run
+    raise CalledProcessError(retcode, process.args,
+E   subprocess.CalledProcessError: Command '['/tmp/p05a-successor-run/qa-venv/bin/python', '-I', '-B', '-c', '\nimport pathlib, sys\nsys.path[:0] = sys.argv[1:3]\nimport pytest\nfrom test_p05a_driver_guard import _run_disposable\nwith pytest.MonkeyPatch.context() as patch:\n    _run_disposable(pathlib.Path(sys.argv[3]), patch)\n', '/private/tmp/p05a-v6.2b5WpfLw/review/tests/planar_paths', '/private/tmp/p05a-v6.2b5WpfLw/review/src', '/private/var/folders/rf/kf7kh35n77d386z0v77w5d780000gn/T/pytest-of-mikebailey/pytest-2157/test_busy_worker_survives_live0']' returned non-zero exit status 1.
+----------------------------- Captured stderr call -----------------------------
+Traceback (most recent call last):
+  File "<string>", line 7, in <module>
+  File "/private/tmp/p05a-v6.2b5WpfLw/review/tests/planar_paths/test_p05a_driver_guard.py", line 197, in _run_disposable
+    code = driver.run(
+           ^^^^^^^^^^^
+  File "/private/tmp/p05a-v6.2b5WpfLw/review/src/inequality_mechanisms/experiments/planar_paths/p05a_meter.py", line 895, in run
+    return self._run(
+           ^^^^^^^^^^
+  File "/private/tmp/p05a-v6.2b5WpfLw/review/src/inequality_mechanisms/experiments/planar_paths/p05a_meter.py", line 1018, in _run
+    os.killpg(proc.pid, signal.SIGKILL)
+PermissionError: [Errno 1] Operation not permitted
+=========================== short test summary info ============================
+FAILED tests/planar_paths/test_p05a_driver_guard.py::test_busy_worker_survives_live_publisher_then_driver_stops_on_freeze
+1 failed, 426 passed in 1448.17s (0:24:08)
+real 1448.47
+user 805.23
+sys 225.52

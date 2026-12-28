@@ -1,0 +1,121 @@
+"""Verify actual S/A test records before admission or a numerical start."""
+import collections, hashlib, json, os, subprocess, sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+root=Path(__file__).resolve().parent
+which=sys.argv[1]
+out=root if which=='S' else root/'admitted'
+source=(root/'S').read_text().strip()
+rev=(root/which).read_text().strip()
+run="p05a_probe_timing_v6"
+def git(*args):
+    return subprocess.check_output(['git',*args],text=True).strip()
+def data(file):
+    return json.loads(file.read_bytes())
+def stage(name,check=True):
+    assert int((out/f'{name}.exit').read_text())==0,name
+    if check: assert (out/f'{name}.revision').read_text().strip()==rev,name
+def outcomes(paths):
+    records=[]
+    for path in paths:
+        for case in ET.parse(path).iter("testcase"):
+            name=f'{case.get("classname")}::{case.get("name")}'
+            issue=next((item for item in case if item.tag in {'failure','error','skipped'}),None)
+            records.append((name,issue.tag if issue is not None else 'passed',issue.get("message","") if issue is not None else ''))
+    assert records
+    return records
+def passed(paths):
+    records=outcomes(paths)
+    failures=[r for r in records if r[1]!='passed']
+    assert not failures,failures[:5]
+    return len(records)
+assert git('rev-parse','HEAD')==rev and not git('status','--porcelain')
+assert not git('diff','--name-only','5e14c4be',rev,'--','results')
+assert not os.path.lexists(Path('/private/tmp')/f'planar-{os.getuid()}-{run}')
+assert not os.path.lexists(Path('results/planar_paths/planar_2r_p05a_v1')/run)
+assert not Path('.git/objects/info/alternates').exists()
+direct_focus=outcomes([out/'focused.xml'])
+focus_errors=[r for r in direct_focus if r[1]!='passed']
+assert int((out/'focused.exit').read_text())==int(bool(focus_errors))
+assert (out/'focused.revision').read_text().strip()==rev
+stage('isolated')
+isolated=outcomes([out/'isolated.xml'])
+allowed={
+'tests.planar_paths.test_p05a_v6_sampling::test_busy_child_keeps_genuine_samples_through_blocked_reporting',
+'tests.planar_paths.test_p05a_driver_guard::test_busy_worker_survives_live_publisher_then_driver_stops_on_freeze'}
+assert len(isolated)==2 and {r[0] for r in isolated}==allowed and all(r[1]=='passed' for r in isolated)
+assert all(r[0] in allowed and r[1]=='failure' for r in focus_errors),focus_errors
+stage('full')
+stage('archival-case',False)
+summary={'revision':rev,'scope':which,'run_id':run,'focused':len(direct_focus),'focused_direct':dict(collections.Counter(r[1] for r in direct_focus)),'focused_isolated_reruns':[(r[0],r[1]) for r in focus_errors],'isolated_controls':isolated}
+full=out/'full'
+inputs=sorted(full.glob('all-*.xml'))
+rows=outcomes(inputs)
+assert len(inputs)==len(data(full/'partition.json'))
+assert len(rows)==len({r[0] for r in rows})==len(data(full/'collected-nodes.json'))
+isolated_reruns=[r for r in rows if r[1]=='failure' and r[0] in allowed]
+exceptions=[r for r in rows if r[1]!='passed' and r not in isolated_reruns]
+historic='tests.v4.test_v4_7_phase_c_resume_launch::test_retry_locks_censored_generation_and_reconciles_incremental_cost'
+assert all(r[0]==historic and r[1]=='failure' and 'campaign member launch.json' in r[2] for r in exceptions),exceptions[:5]
+assert outcomes([full/'inherited_custody.xml'])==[(historic,'passed','')]
+assert sum(line.endswith(': OK') for line in (out/'archival-case.log').read_text().splitlines())==6
+summary['project_regression']=dict(collected=len(rows),direct=dict(collections.Counter(r[1] for r in rows)),exceptions_reconciled_against_six_archival_inputs=exceptions,isolated_reruns=[(r[0],r[1]) for r in isolated_reruns],unresolved=[],skips=0)
+for path in sorted(full.glob('all-*.receipt.json')):
+    assert data(path)['source']==rev
+if which=='S':
+    stage('project');stage('timing_parity');stage('external')
+    stage('disposable-observed',False);stage('sampling',False)
+    checks={}
+    for name in ('candidate','clock','science','protocol','p01','p03','p05','ruff','ruff_format','mypy','v42b_ruff','v42b_format','v42b_mypy','v43a_quality','v44_quality','p05_probe_spatial_fine_v1','p05_probe_timing_fine_v1'):
+        gate=data(full/f'{name}.receipt.json')
+        assert gate['source']==source and gate['exit']==int(name.startswith('p05_probe_')),gate
+        if gate['exit']:assert data(full/f'{name}.log')['status']=='censored'
+        checks[name]=gate['exit']
+    assert data(full/'candidate.log')['runs'][run]=='reserved'
+    summary['project_checks']=checks
+    summary['external']=passed(sorted((root/'current_cases').glob('*.xml')))
+    assert summary['external']==56
+    summary['sampling_controls']=passed([out/'sampling.xml'])
+    raw=(out/'sampling.log').read_text()
+    control=json.JSONDecoder().raw_decode(raw[raw.index('{'):])[0]
+    assert control['flagged_count']==0 and control['max_reporting_seconds']>=2.535593 and control['samples']>12
+    summary['native_blocked_report']=control
+    fixture=json.JSONDecoder().raw_decode((out/'disposable-observed.log').read_text())[0]
+    monitor=fixture['monitor']
+    assert fixture['state']=='verified' and fixture['unique']==30
+    assert [r['role'] for r in monitor['phases']]==['generation','independent_replay','verify']
+    assert all(r['worker_pid'] and r['worker_seconds']>0 and r['supervision_seconds']>=0 for r in monitor['phases'])
+    assert monitor['run_id']=='p05a_software_qualification_v1'
+    assert monitor['science_sha256']=='e4714cc597f974f5c420ed40654c46686d2cdc768cc1aab5cfa6623fb01bfe03'
+    assert git('-C',str(out/'disposable-observed/software'),'rev-parse','HEAD^')==source
+    summary.update(disposable_rows_verified=fixture['unique'],disposable_science_sha256=monitor['science_sha256'])
+else:
+    assert git('rev-parse','HEAD^')==source
+    staged=data(root/'registration-S.json')
+    assert len(staged)==7
+    assert set(git('diff','--name-only',source,rev).splitlines())=={entry['path'] for entry in staged}
+    for entry in staged:
+        assert hashlib.sha256(Path(entry['path']).read_bytes()).hexdigest()==entry['sha256']
+    assert data(root/'candidate-A.json')['status']=='pass'
+    ready=data(root/'preflight-A.json')
+    assert ready['decision']=='ready' and not ready['blockers']
+    assert ready['source_revision']==rev and ready['shape']==[65,32,512]
+    assert ready['run_id']==run and ready['registry_status']=='admitted'
+    assert ready['verified_predecessor_locks']==36 and ready['live_monitor']['status']=='observed'
+    assert data(root/'fresh-status-A.json')['state']=='not_started'
+    assert int((root/'admission-readiness-A.exit').read_text())==0
+    budget=ready['approved_budget']
+    assert budget['max_cpu_seconds']==230400 and budget['max_wall_seconds']==288000
+    assert budget['handoff_cpu_seconds']==7200 and budget['handoff_wall_seconds']==14400
+    assert budget['independent_monitor_max_gap_ms']==5000 and budget['independent_monitor_cumulative_gap_ms']==10000
+    assert budget['independent_monitor_warning_gap_ms']==2000 and budget['independent_monitor_poll_target_ms']==200
+    assert budget['phase_wall_termination_reserve_seconds']==12
+    for role in ['generation','independent_replay','verify']:
+        assert budget['phase_budgets'][role]==dict(aggregate_cpu_seconds=86400 if role=='verify' else 68400,worker_cpu_seconds=82800 if role=='verify' else 64800,wall_seconds=108000 if role=='verify' else 82800,supervisor_cpu_seconds=3000,termination_margin_seconds=600)
+    assert data(root/'qualified-S.json')['revision']==source
+    summary=dict(run_id=run,source=source,admission=rev,source_checks=data(root/'qualified-S.json'),admission_checks=summary,approved_budget=budget,verified_predecessor_locks=36,scientific_rows_at_launch=0)
+target=root/('qualified-S.json' if which=='S' else 'launch-checks.json')
+with target.open('x') as stream:
+    json.dump(summary,stream,indent=2,allow_nan=False)
+    stream.write('\n')
+print('qualified',rev)

@@ -1,0 +1,12 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+____________ test_frozen_small_proof_limit[9-512-relaxation_limit] _____________
+docs/software/planning/codex/PLANAR_P05A/qualification_04/reproducer/test_p05a3_proof_limits.py:83: in test_frozen_small_proof_limit
+    eligible = TimingVerifier.topology(graph, key, ticks).eligible_edges
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   TypeError: TimingVerifier.topology() missing 1 required positional argument: 'horizon'
+----------------------------- Captured stdout call -----------------------------
+9 512 TimingProof(minimum_hops=5, eligible_edges=304, structural_reason=None, certified=None, optimistic=None, complete=False, reason='relaxation_limit', counters=TimingCounters(attempted_cells=53793491, evaluated_cells=151635, attempted_relaxations=40001040, cache_peak_bytes=2463232, label_bytes=701784, cpu_seconds=0.8263590000000001, worker_peak_rss_bytes=119341056, cache_hit_cells=53641856, cache_evictions=0, repeated_cells=0, padded_cells=1510128, scanned_cells=56340654, inactive_blocks=3264, eligible_proposals=41903679, denied_cells=0, denied_relaxations=2048, denied_blocks=1, performed_relaxations=39998992, certified_relaxations=29478969, optimistic_relaxations=10520023, hold_evaluations=83, hold_relaxations=59204, passes_started=2, passes_completed=1, topology_nodes=171, topology_edges=960, prepared_move_edges=304, setup_cpu_seconds=0.007410000000000139, tile_tracking_bytes=10), reused=False)
+=========================== short test summary info ============================
+FAILED docs/software/planning/codex/PLANAR_P05A/qualification_04/reproducer/test_p05a3_proof_limits.py::test_frozen_small_proof_limit[9-512-relaxation_limit]
+1 failed in 10.38s

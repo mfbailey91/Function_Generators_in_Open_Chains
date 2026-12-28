@@ -1,0 +1,45 @@
+"""Read and condense verified-admission operational status without invoking numerical work."""
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+repo = Path(sys.argv[1]).resolve()
+scratch = Path(sys.argv[2]).resolve()
+run = "p05a_probe_timing_v6"
+expected = (scratch/"A").read_text().strip()
+host = Path("/private/tmp") / f"planar-{os.getuid()}-{run}"
+row = json.loads((host / "status.json").read_bytes())
+if row["run_id"] != run:
+    raise SystemExit("The host state belongs to another run")
+if row["state"] != "not_started" and (row["source_revision"] != expected or row["repo"] != str(repo)):
+    raise SystemExit("Status belongs to a different admission")
+phase = row.get("phases", [{}])[-1] if row.get("phases") else {}
+progress = row.get("worker_progress") or phase.get("worker_progress") or {}
+root = repo / "results/planar_paths/planar_2r_p05a_v1" / run
+local_ledger = root / "resume.json"
+published = []
+if local_ledger.is_file() and not local_ledger.is_symlink():
+    ledger = json.loads(local_ledger.read_bytes())
+    published = [r["shard_id"] for r in ledger["completed_shards"]]
+summary = {
+    "run_id": run, "sequence":row.get("sequence",phase.get("sequence")),
+    "flagged_seconds":row.get("flagged_seconds",phase.get("flagged_seconds")),
+    "flagged_count":row.get("flagged_count",phase.get("flagged_count")),
+    "state": row["state"], "pid": row.get("pid"), "source_revision": row.get("source_revision"),
+    "role": row.get("role"), "reason": row.get("reason"),
+    "cpu_seconds": row.get("total_cpu_seconds", phase.get("total_cpu_seconds")),
+    "wall_seconds": row.get("total_wall_seconds", phase.get("total_wall_seconds")),
+    "sampled_rss_bytes": row.get("observed_tree_rss_bytes", phase.get("peak_tree_rss_bytes")),
+    "peak_rss_bytes": row.get("peak_tree_rss_bytes", phase.get("peak_tree_rss_bytes")),
+    "max_gap_seconds": row.get("max_gap_seconds", phase.get("max_gap_seconds")),
+    "worker_progress": progress, "published_shards": published, "seen_monotonic": time.monotonic(),
+}
+log = scratch / "monitor-observations.jsonl"
+if not log.exists() or log.stat().st_size < 8 * 1024**2:
+    with log.open("a") as stream:
+        stream.write(json.dumps(summary, sort_keys=True, allow_nan=False) + "\n")
+part=scratch/"latest-observation.partial"
+part.write_text(json.dumps(summary, indent=2, sort_keys=True, allow_nan=False)+"\n")
+os.replace(part, scratch/"latest-observation.json")

@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>P05 Planar 2R Results</title>
+<style>
+:root {
+  --paper: #f5f3ed;
+  --white: #fffefa;
+  --ink: #213331;
+  --muted: #4a5c57;
+  --line: #d7ddd3;
+  --teal: #1e6b5d;
+  --teal-pale: #e4eee7;
+  --clay: #a24831;
+  --clay-pale: #f5e7dd;
+  --gray: #626e7f;
+  --olive: #818252;
+  --night: #243b35;
+  --radius: 15px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box; }
+body { margin: 0; line-height: 1.55; }
+a { color: var(--teal); text-underline-offset: .22em; }
+a:hover { color: var(--clay); }
+:focus-visible { outline: 3px solid var(--clay); outline-offset: 4px; }
+label, select { font: inherit; }
+h1, h2, h3, h4, p { margin: 0; }
+h1, h2 { font-family: Georgia, "Times New Roman", serif; font-weight: 500; letter-spacing: -.045em; }
+h1 { font-size: clamp(2.6rem, 6.2vw, 5.3rem); line-height: 1; max-width: 760px; }
+h2 { font-size: clamp(2rem, 3.8vw, 3.1rem); line-height: 1.04; }
+h3 { font-size: 1.23rem; line-height: 1.25; }
+h4 { font-size: .98rem; }
+main, .site-head-inner, .footer-inner { width: min(1140px, calc(100% - 64px)); margin-inline: auto; }
+.site-head { border-bottom: 1px solid var(--line); }
+.site-head-inner { display: flex; justify-content: space-between; align-items: center; min-height: 68px; gap: 18px; }
+.brand { font-weight: 720; font-size: .92rem; color: var(--ink); text-decoration: none; line-height: 1.34; }
+.site-head nav { display: flex; flex-wrap: wrap; gap: 8px 21px; }
+.site-head nav a { text-decoration: none; color: var(--muted); font-size: .875rem; font-weight: 570; }
+.site-head nav a:hover { text-decoration: underline; }
+.skip { position: fixed; left: 16px; top: 12px; z-index: 10; transform: translateY(-200%); background: var(--white); padding: 8px 12px; }
+.skip:focus { transform: translateY(0); }
+.hero { padding: 64px 0 37px; display: grid; grid-template-columns: minmax(0, 1fr) 300px; align-items: end; gap: 48px; }
+.eyebrow { text-transform: uppercase; letter-spacing: .11em; font-size: .74rem; font-weight: 750; color: var(--teal); }
+.hero h1 { margin: 12px 0 20px; }
+.lead { font-size: 1.08rem; max-width: 630px; color: var(--muted); }
+.status { background: var(--night); color: var(--white); border-radius: var(--radius); padding: 22px 24px; }
+.status .eyebrow { color: #c2d7c7; margin-bottom: 12px; }
+.status-row { display: flex; align-items: start; gap: 10px; font-size: .94rem; font-weight: 670; }
+.status-row + .status-row { margin-top: 9px; }
+.dot { margin-top: .45rem; flex: 0 0 8px; height: 8px; border-radius: 50%; background: #a9d6b5; }
+.dot.open { background: #f7be93; }
+.status p:last-child { font-size: .86rem; line-height: 1.45; color: #dbe7dd; margin-top: 11px; }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 1px solid var(--line); margin-bottom: 50px; }
+.stat { padding: 18px 20px; }
+.stat:first-child { padding-left: 0; }
+.stat + .stat { border-left: 1px solid var(--line); }
+.stat strong { display: block; font-family: Georgia, serif; font-size: clamp(1.8rem, 3.3vw, 2.55rem); line-height: 1; font-weight: 500; letter-spacing: -.04em; }
+.stat span { display: block; margin-top: 7px; color: var(--muted); font-size: .84rem; }
+section { margin-top: 46px; scroll-margin-top: 22px; }
+.section-head { display: flex; gap: 16px 24px; align-items: end; justify-content: space-between; margin-bottom: 17px; }
+.section-head p, .quiet { color: var(--muted); font-size: .895rem; line-height: 1.5; }
+.section-head p { max-width: 47ch; }
+.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px; }
+.panel { background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; min-width: 0; }
+.panel > .quiet { margin-top: 5px; }
+.bank-chart { border-top: 1px solid var(--line); margin-top: 17px; padding-top: 12px; }
+.bank-head { display: flex; justify-content: space-between; align-items: start; gap: 8px; margin-bottom: 7px; }
+.bank-head small { font-weight: 500; color: var(--muted); font-size: .765rem; margin-left: 5px; }
+.result-tag { font-size: .815rem; font-weight: 710; border-radius: 5px; padding: 2px 8px; color: var(--teal); background: var(--teal-pale); white-space: nowrap; }
+.force-tag { color: var(--clay); background: var(--clay-pale); }
+.travel-bar { display: grid; grid-template-columns: 66px minmax(50px, 1fr) 58px; align-items: center; gap: 9px; margin-top: 6px; font-size: .85rem; }
+.tabular, td, .big-share { font-variant-numeric: tabular-nums; }
+.travel-bar .tabular { text-align: right; }
+.rail { height: 8px; background: #e9ece4; border-radius: 2px; overflow: hidden; }
+.fill { height: 100%; display: block; border-radius: 2px; }
+.fourbar, .both { background: var(--teal); }
+.gearbox { background: var(--clay); }
+.identity, .neither { background: var(--gray); }
+.stacked { display: flex; height: 12px; background: #e9ece4; border-radius: 3px; overflow: hidden; margin: 9px 0 9px; }
+.segment { height: 100%; flex-shrink: 0; }
+.outcomes { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 15px; font-size: .84rem; }
+.outcomes > div { display: flex; justify-content: space-between; gap: 4px; }
+.swatch { display: inline-block; width: .55rem; height: .55rem; margin-right: 5px; border-radius: 1px; }
+.outcomes .swatch.fourbar, .segment.fourbar { background: var(--olive); }
+.micro { color: var(--muted); font-size: .79rem; margin-top: 8px; }
+.context-bar { background: var(--teal-pale); border: 1px solid #cedfd1; border-radius: 8px; margin-top: 14px; padding: 12px 15px; color: var(--night); font-size: .89rem; }
+details { border-top: 1px solid var(--line); margin-top: 13px; padding-top: 9px; }
+summary { width: fit-content; cursor: pointer; font-size: .89rem; font-weight: 650; color: var(--teal); }
+.table-scroll { overflow: auto; margin-top: 14px; }
+table { width: 100%; border-collapse: collapse; font-size: .865rem; }
+th, td { border-bottom: 1px solid var(--line); padding: 9px 13px; text-align: right; vertical-align: top; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; padding-left: 0; }
+th:last-child, td:last-child { padding-right: 0; }
+thead th { color: var(--muted); font-size: .79rem; font-weight: 660; }
+tbody th { font-weight: 630; }
+tbody tr:last-child > * { border-bottom: 0; }
+.atlas-panel .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 17px; }
+.controls label { display: grid; gap: 4px; font-weight: 620; font-size: .82rem; color: var(--muted); }
+select { min-height: 42px; color: var(--ink); background: var(--white); border: 1px solid #a7b4a9; border-radius: 6px; padding: 6px 27px 6px 10px; }
+.atlas-bars { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; margin-top: 16px; }
+.atlas-bar { background: var(--paper); border-radius: 8px; padding: 12px; min-width: 0; }
+.atlas-bar-label { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: .84rem; margin-bottom: 7px; }
+.big-share { color: var(--teal); font-size: 1.12rem; }
+.bar-count { margin-top: 5px; color: var(--muted); font-size: .79rem; }
+.atlas-panel > .micro { margin-top: 10px; }
+.read-list { display: grid; gap: 6px; margin-top: 10px; font-size: .89rem; }
+.refinement .table-scroll { margin-top: 2px; }
+.example-grid { margin-top: 14px; }
+.sample { background: #f5f6ee; }
+.sample .eyebrow { margin-bottom: 5px; }
+.open-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, .85fr); gap: 15px; }
+.stages { list-style: none; padding: 0; margin: 0; }
+.stages li { display: grid; grid-template-columns: 3.15rem 1fr; gap: 7px; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: .875rem; }
+.stages li:first-child { padding-top: 0; }
+.stages li:last-child { padding-bottom: 0; border-bottom: 0; }
+.stage-name { color: var(--clay); font-size: .81rem; font-weight: 730; padding-top: .1em; }
+.stages strong { display: block; margin-bottom: 1px; }
+.population { background: #f3ede4; }
+.population .n { display: block; margin: 11px 0 1px; font: 2rem/1 Georgia, serif; }
+.population p { margin-top: 6px; }
+code { font-size: .88em; overflow-wrap: anywhere; }
+.link-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.link-grid a { color: var(--ink); text-decoration: none; border: 1px solid var(--line); border-radius: 8px; padding: 11px 13px; background: var(--white); font-weight: 660; font-size: .86rem; }
+.link-grid a:hover { color: var(--teal); border-color: var(--teal); }
+.link-grid span { display: block; color: var(--muted); font-size: .765rem; font-weight: 500; }
+.arrow { float: right; color: var(--teal) !important; font-size: 1rem !important; }
+footer { border-top: 1px solid var(--line); margin-top: 40px; padding: 16px 0 22px; color: var(--muted); font-size: .8rem; }
+.footer-inner { display: flex; justify-content: space-between; align-items: start; gap: 10px; }
+@media (max-width: 850px) {
+  main, .site-head-inner, .footer-inner { width: calc(100% - 44px); }
+  .hero { gap: 25px; grid-template-columns: minmax(0, 1fr) 250px; }
+  .panel { padding: 17px; }
+  .atlas-bar-label { align-items: start; flex-direction: column; gap: 2px; }
+}
+@media (max-width: 650px) {
+  main, .site-head-inner, .footer-inner { width: calc(100% - 32px); }
+  .site-head-inner { flex-direction: column; align-items: start; justify-content: center; padding-block: 10px; gap: 6px; }
+  .site-head nav { gap: 4px 17px; }
+  .hero { grid-template-columns: 1fr; padding: 38px 0 24px; gap: 17px; }
+  .hero h1 { margin-block: 8px 13px; }
+  .stats { grid-template-columns: repeat(2, 1fr); margin-bottom: 32px; }
+  .stat { padding: 13px 12px; }
+  .stat:nth-child(3) { border-left: 0; padding-left: 0; }
+  .stat:nth-child(n+3) { border-top: 1px solid var(--line); }
+  section { margin-top: 35px; }
+  .section-head { flex-direction: column; align-items: start; gap: 7px; }
+  .cols, .open-grid { grid-template-columns: 1fr; }
+  .atlas-bars { grid-template-columns: 1fr; gap: 8px; }
+  .atlas-bar-label { flex-direction: row; align-items: center; }
+  .link-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .footer-inner { flex-direction: column; }
+}
+@media (max-width: 330px) {
+  .link-grid { grid-template-columns: 1fr; }
+  .outcomes { grid-template-columns: 1fr; }
+}
+@media print {
+  :root { background: white; }
+  .site-head nav, .controls, .skip { display: none; }
+  main, .site-head-inner, .footer-inner { width: 100%; }
+  .hero { padding-top: 12px; }
+  .panel, .status { break-inside: avoid; }
+  a { color: var(--ink); }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to results</a>
+<header class="site-head">
+  <div class="site-head-inner">
+    <a class="brand" href="#main">Function Generators in Open Chains</a>
+    <nav aria-label="Results index">
+      <a href="#paired">Paired tasks</a>
+      <a href="#atlas">Force atlas</a>
+      <a href="#numerics">Numerical checks</a>
+      <a href="#evidence">Evidence files</a>
+    </nav>
+  </div>
+</header>
+<main id="main" tabindex="-1">
+  <div class="hero">
+    <div>
+      <p class="eyebrow">P05 · Planar 2R results</p>
+      <h1>Travel and force in the 2R study</h1>
+      <p class="lead">The four-bar traveled less on the represented graph. At the same task goals, the gearbox had higher directional force capacity on most pairs.</p>
+    </div>
+    <aside class="status" aria-label="P05 review status">
+      <p class="eyebrow">Review status</p>
+      <div class="status-row"><span class="dot" aria-hidden="true"></span>Retained evidence verified</div>
+      <div class="status-row"><span class="dot open" aria-hidden="true"></span>Numerical acceptance open</div>
+      <p>Matched load frontiers, same-route replay and timed loss still need evidence.</p>
+    </aside>
+  </div>
+  <div class="stats" aria-label="Review coverage">
+    <div class="stat"><strong>17</strong><span>Selected 2R cases</span></div>
+    <div class="stat"><strong>2,176</strong><span>Matched case–task pairs</span></div>
+    <div class="stat"><strong>18,513</strong><span>Force-atlas posture pairs</span></div>
+    <div class="stat"><strong>35</strong><span>Focused tests passed</span></div>
+  </div>
+
+  <section id="paired" aria-labelledby="paired-title">
+    <div class="section-head">
+      <h2 id="paired-title">Paired V4.6 tasks</h2>
+      <p>1,088 pairs per bank. The three arms use the same mounted endpoints and world-frame task direction.</p>
+    </div>
+    <div class="cols">
+      <article class="panel">
+        <h3>Mean actuator travel</h3>
+        <p class="quiet">Normalized by the shared joint-box diagonal. Reduction uses the gearbox mean.</p>
+        <div class="bank-chart"><div class="bank-head"><h4>Neutral</h4><span class="result-tag">24.50% less</span></div><div class="travel-bar"><span>Four-bar</span><div class="rail" aria-hidden="true"><span class="fill fourbar" style="width:71.085%"></span></div><span class="tabular">0.71085</span></div><div class="travel-bar"><span>Gearbox</span><div class="rail" aria-hidden="true"><span class="fill gearbox" style="width:94.148%"></span></div><span class="tabular">0.94148</span></div><div class="travel-bar"><span>Identity</span><div class="rail" aria-hidden="true"><span class="fill identity" style="width:46.355%"></span></div><span class="tabular">0.46355</span></div><p class="micro">1,085 shorter · 0 tied · 3 longer</p></div>
+<div class="bank-chart"><div class="bank-head"><h4>Application</h4><span class="result-tag">25.22% less</span></div><div class="travel-bar"><span>Four-bar</span><div class="rail" aria-hidden="true"><span class="fill fourbar" style="width:68.663%"></span></div><span class="tabular">0.68663</span></div><div class="travel-bar"><span>Gearbox</span><div class="rail" aria-hidden="true"><span class="fill gearbox" style="width:91.819%"></span></div><span class="tabular">0.91819</span></div><div class="travel-bar"><span>Identity</span><div class="rail" aria-hidden="true"><span class="fill identity" style="width:45.208%"></span></div><span class="tabular">0.45208</span></div><p class="micro">1,088 shorter · 0 tied · 0 longer</p></div>
+      </article>
+      <article class="panel">
+        <h3>Terminal capacity and unit load</h3>
+        <p class="quiet">Four-bar / gearbox geometric mean capacity ratio. All 1,088 force pairs in each bank were finite and positive.</p>
+        <div class="bank-chart"><div class="bank-head"><h4>Neutral <small>Eight directions</small></h4><span class="result-tag force-tag">0.75176×</span></div><div class="stacked" aria-hidden="true"><span class="segment both" title="Both, 707" style="width:64.98162%"></span><span class="segment gearbox" title="Gearbox only, 282" style="width:25.91912%"></span><span class="segment neither" title="Neither, 99" style="width:9.09926%"></span></div><div class="outcomes"><div><span><i class="swatch both" aria-hidden="true"></i>Both</span><strong class="tabular">707</strong></div><div><span><i class="swatch fourbar" aria-hidden="true"></i>Four-bar only</span><strong class="tabular">0</strong></div><div><span><i class="swatch gearbox" aria-hidden="true"></i>Gearbox only</span><strong class="tabular">282</strong></div><div><span><i class="swatch neither" aria-hidden="true"></i>Neither</span><strong class="tabular">99</strong></div></div></div>
+<div class="bank-chart"><div class="bank-head"><h4>Application <small>World +Y</small></h4><span class="result-tag force-tag">0.74205×</span></div><div class="stacked" aria-hidden="true"><span class="segment both" title="Both, 321" style="width:29.50368%"></span><span class="segment gearbox" title="Gearbox only, 676" style="width:62.13235%"></span><span class="segment neither" title="Neither, 91" style="width:8.36397%"></span></div><div class="outcomes"><div><span><i class="swatch both" aria-hidden="true"></i>Both</span><strong class="tabular">321</strong></div><div><span><i class="swatch fourbar" aria-hidden="true"></i>Four-bar only</span><strong class="tabular">0</strong></div><div><span><i class="swatch gearbox" aria-hidden="true"></i>Gearbox only</span><strong class="tabular">676</strong></div><div><span><i class="swatch neither" aria-hidden="true"></i>Neither</span><strong class="tabular">91</strong></div></div></div>
+      </article>
+    </div>
+    <div class="context-bar">Both planners reached every goal and agreed on all 6,528 represented arm–task costs. The force comparison uses the exact task goal. Its value for a given arm is independent of the route.</div>
+    <details>
+      <summary>Paired denominators and contrasts</summary>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Paired denominators">
+      <table aria-label="Paired trial counts and contrasts">
+        <thead><tr><th scope="col">Bank</th><th scope="col">Both reach goal</th><th scope="col">Travel difference</th><th scope="col">Defined force pairs</th><th scope="col">Four-bar higher at goal</th></tr></thead>
+        <tbody><tr><th scope="row">Neutral</th><td>1,088</td><td>-0.23063</td><td>1,088</td><td>53</td></tr>
+<tr><th scope="row">Application</th><td>1,088</td><td>-0.23155</td><td>1,088</td><td>3</td></tr></tbody>
+      </table>
+      </div>
+      <p class="micro">Travel difference is four-bar minus gearbox. All other reach categories were zero in both banks. The banks differ in goal region as well as direction.</p>
+    </details>
+  </section>
+
+  <section id="atlas" aria-labelledby="atlas-title">
+    <div class="section-head">
+      <h2 id="atlas-title">Force atlas</h2>
+      <p>V4.3B mounted posture grids. B is the V4.6 planning box at ±0.66196 radians on each joint.</p>
+    </div>
+    <div class="panel atlas-panel">
+      <div class="controls">
+        <label for="atlas-metric">Force measure
+          <select id="atlas-metric"><option value="positive_y">World +Y</option>
+<option value="positive_x">World +X</option>
+<option value="radial">Radial</option>
+<option value="tangential">Tangential</option>
+<option value="isotropic_radius">Isotropic radius</option></select>
+        </label>
+        <label for="atlas-case">Span case
+          <select id="atlas-case">
+            <option value="pooled">All 17 cases</option>
+            <option value="span_j1_095_j2_095">95° × 95°</option>
+<option value="span_j1_095_j2_145">95° × 145°</option>
+<option value="span_j1_095_j2_175">95° × 175°</option>
+<option value="span_j1_135_j2_135">135° × 135°</option>
+<option value="span_j1_135_j2_145">135° × 145°</option>
+<option value="span_j1_135_j2_150">135° × 150°</option>
+<option value="span_j1_145_j2_095">145° × 95°</option>
+<option value="span_j1_145_j2_135">145° × 135°</option>
+<option value="span_j1_145_j2_145">145° × 145°</option>
+<option value="span_j1_145_j2_150">145° × 150°</option>
+<option value="span_j1_145_j2_175">145° × 175°</option>
+<option value="span_j1_150_j2_135">150° × 135°</option>
+<option value="span_j1_150_j2_145">150° × 145°</option>
+<option value="span_j1_150_j2_150">150° × 150°</option>
+<option value="span_j1_175_j2_095">175° × 95°</option>
+<option value="span_j1_175_j2_145">175° × 145°</option>
+<option value="span_j1_175_j2_175">175° × 175°</option>
+          </select>
+        </label>
+      </div>
+      <p class="micro" id="atlas-context" aria-live="polite">World +Y · all 17 cases · share of regular pairs where the four-bar is stronger</p>
+      <div class="atlas-bars"><div class="atlas-bar" data-share="all"><div class="atlas-bar-label"><strong>All stored postures</strong><strong class="big-share">22.58%</strong></div><div class="rail" aria-hidden="true"><span class="fill fourbar" style="width:22.577%"></span></div><div class="bar-count">4,053 of 17,952 regular pairs</div></div>
+<div class="atlas-bar" data-share="inside_B"><div class="atlas-bar-label"><strong>Inside box B</strong><strong class="big-share">8.31%</strong></div><div class="rail" aria-hidden="true"><span class="fill fourbar" style="width:8.307%"></span></div><div class="bar-count">472 of 5,682 regular pairs</div></div>
+<div class="atlas-bar" data-share="outside_B"><div class="atlas-bar-label"><strong>Outside box B</strong><strong class="big-share">29.19%</strong></div><div class="rail" aria-hidden="true"><span class="fill fourbar" style="width:29.185%"></span></div><div class="bar-count">3,581 of 12,270 regular pairs</div></div></div>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Force atlas counts">
+        <table aria-describedby="atlas-context">
+          <thead><tr><th scope="col">Subset</th><th scope="col">Attempted</th><th scope="col">Regular</th><th scope="col">Four-bar higher</th><th scope="col">Gearbox higher</th><th scope="col">Tied</th><th scope="col">Excluded</th><th scope="col">Geometric mean</th></tr></thead>
+          <tbody><tr data-domain="all"><th scope="row">All stored postures</th><td data-field="attempted">18,513</td><td data-field="regular">17,952</td><td data-field="fourbar_higher">4,053</td><td data-field="gearbox_higher">13,899</td><td data-field="ties">0</td><td data-field="excluded">561</td><td data-field="geometric_mean">0.84189</td></tr>
+<tr data-domain="inside_B"><th scope="row">Inside box B</th><td data-field="attempted">6,001</td><td data-field="regular">5,682</td><td data-field="fourbar_higher">472</td><td data-field="gearbox_higher">5,210</td><td data-field="ties">0</td><td data-field="excluded">319</td><td data-field="geometric_mean">0.77011</td></tr>
+<tr data-domain="outside_B"><th scope="row">Outside box B</th><td data-field="attempted">12,512</td><td data-field="regular">12,270</td><td data-field="fourbar_higher">3,581</td><td data-field="gearbox_higher">8,689</td><td data-field="ties">0</td><td data-field="excluded">242</td><td data-field="geometric_mean">0.87735</td></tr></tbody>
+        </table>
+      </div>
+      <p class="micro">Shares count sampled joint postures. Nonregular pairs are excluded from ratios and kept in the coverage totals. The Cartesian projection preserves both elbow sheets.</p>
+      <p class="micro"><a href="../../../../../results/v4_review/v4_3_intrinsic_static_wrench_followup/cases/span_j1_145_j2_145/index.html">Open the archived 145° × 145° force atlas</a></p>
+    </div>
+  </section>
+
+  <section id="numerics" aria-labelledby="numerics-title">
+    <div class="section-head">
+      <h2 id="numerics-title">Numerical checks</h2>
+      <p>V4.6 travel remains <code>resolution_limited</code> on the 129-point grid with 32 edge samples.</p>
+    </div>
+    <article class="panel refinement">
+      <h3>Historical refinement</h3>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Historical numerical refinement">
+        <table aria-label="Historical numerical refinement">
+          <thead><tr><th scope="col">Comparison</th><th scope="col">Common costs</th><th scope="col">Feasibility flips</th><th scope="col">Over 1%</th><th scope="col">Over 2%</th><th scope="col">Max change</th></tr></thead>
+          <tbody><tr><th scope="row">Grid 33 → 65 at 32 edge samples</th><td>72</td><td>0</td><td>45</td><td>27</td><td>2.5421%</td></tr>
+<tr><th scope="row">Grid 65 → 129 at 32 edge samples</th><td>72</td><td>0</td><td>18</td><td>1</td><td>2.0488%</td></tr>
+<tr><th scope="row">Edges 32 → 64 at grid 129</th><td>72</td><td>0</td><td>0</td><td>0</td><td>2.33 × 10⁻⁹%</td></tr></tbody>
+        </table>
+      </div>
+      <p class="micro">V4.6 used the inherited 1% threshold. The 2% column rechecks those same rows against the proposed P05 threshold. Changes are relative to the finer level.</p>
+    </article>
+    <div class="cols example-grid">
+      <article class="panel">
+        <h3>Archived trajectory readback</h3>
+        <p class="quiet">72 graph routes · 36 direct references · 36 terminal-force records.</p>
+        <p class="micro">The two first-task blocks at 145° × 145° retain exact graph attachments and ordered U/Q/X samples. All 36 sampled A*/Dijkstra arm–task comparisons used different node routes at equal cost.</p>
+        <div class="read-list">
+          <a href="../../../../../results/v4_review/v4_6_integrated_application_study/views/cases/span_j1_145_j2_145/neutral/00/index.html">View the neutral trajectories</a>
+          <a href="../../../../../results/v4_review/v4_6_integrated_application_study/views/cases/span_j1_145_j2_145/application/00/index.html">View the application trajectories</a>
+        </div>
+      </article>
+      <article class="panel sample">
+        <p class="eyebrow">Exploratory 145° × 145° example</p>
+        <h3><code>application_000</code></h3>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Application example">
+          <table aria-label="Travel and terminal force for application 000">
+            <thead><tr><th scope="col">Arm</th><th scope="col">Travel</th><th scope="col">Capacity</th><th scope="col">Meets unit load</th></tr></thead>
+            <tbody><tr><th scope="row">Four-bar</th><td>0.48106</td><td>0.73919</td><td>No</td></tr>
+<tr><th scope="row">Gearbox</th><td>0.71932</td><td>1.02796</td><td>Yes</td></tr>
+<tr><th scope="row">Identity</th><td>0.38142</td><td>0.54507</td><td>No</td></tr></tbody>
+          </table>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section id="acceptance" aria-labelledby="acceptance-title">
+    <div class="section-head"><h2 id="acceptance-title">Open acceptance criteria</h2></div>
+    <div class="open-grid">
+      <article class="panel">
+        <ul class="stages">
+          <li><span class="stage-name">P00–01</span><div><strong>Freeze the protocol and check the spatial controls.</strong> Full-span and cropped quadrature, unique workspace positions, and goal-region versus direction effects.</div></li>
+          <li><span class="stage-name">P02</span><div><strong>Replay the same physical routes across arms.</strong> Retain path-wide load, weakest points and cross-arm failures.</div></li>
+          <li><span class="stage-name">P03</span><div><strong>Measure sustained-load routes and trade-offs.</strong> Compare B with full-domain routes and verify the load–travel frontier.</div></li>
+          <li><span class="stage-name">P04–05</span><div><strong>Measure timed loss and pass the refinement gates.</strong> Compare matched feasible routes and apply the numerical criteria per objective and domain.</div></li>
+        </ul>
+      </article>
+      <aside class="panel population">
+        <h3>V4.7 population study</h3>
+        <p><code>insufficient_profile</code></p>
+        <strong class="n tabular">15,360</strong>
+        <p class="quiet">Fine-calibration cells outstanding. C4 remains closed pending numerical calibration and explicit approval of the full campaign budget.</p>
+        <p class="micro"><a href="../V4_8_CONTINUATION/APPROVED_PROFILE_RESULT.md">Resource settlement</a></p>
+      </aside>
+    </div>
+  </section>
+
+  <section id="evidence" aria-labelledby="evidence-title">
+    <div class="section-head"><h2 id="evidence-title">Evidence files</h2></div>
+    <div class="link-grid">
+      <a href="README.md"><span class="arrow" aria-hidden="true">↗</span>Review report<span>Interpretation, methods and reproduction</span></a>
+      <a href="readback.json"><span class="arrow" aria-hidden="true">↗</span>Full paired readback<span>All 2,176 task records and atlas totals</span></a>
+      <a href="../../../../../results/v4_review/v4_6_integrated_application_study/views/index.html"><span class="arrow" aria-hidden="true">↗</span>V4.6 trajectory index<span>Archived U/Q/X views</span></a>
+      <a href="evidence_manifest.json"><span class="arrow" aria-hidden="true">↗</span>Evidence manifest<span>Input provenance and artifact hashes</span></a>
+      <a href="RUN_LOG.md"><span class="arrow" aria-hidden="true">↗</span>Run log<span>Numerical and adverse checks</span></a>
+      <a href="progress.json"><span class="arrow" aria-hidden="true">↗</span>Progress record<span>Open criteria and campaign status</span></a>
+    </div>
+  </section>
+</main>
+<footer><div class="footer-inner">
+  <span>P05 retained-evidence review · 16 December 2026</span>
+  <span>Evidence revision <code>77884cb2</code> · <a href="#main">Back to top ↑</a></span>
+</div></footer>
+<script id="atlas-data" type="application/json">{"pooled":{"isotropic_radius":{"all":{"attempted":18513,"excluded":561,"fourbar_higher":4262,"gearbox_higher":13690,"geometric_mean":0.8428179922913969,"regular":17952,"ties":0},"inside_B":{"attempted":6001,"excluded":319,"fourbar_higher":444,"gearbox_higher":5238,"geometric_mean":0.7692898446948278,"regular":5682,"ties":0},"outside_B":{"attempted":12512,"excluded":242,"fourbar_higher":3818,"gearbox_higher":8452,"geometric_mean":0.8792089001689107,"regular":12270,"ties":0}},"positive_x":{"all":{"attempted":18513,"excluded":561,"fourbar_higher":4997,"gearbox_higher":12955,"geometric_mean":0.8757463101370008,"regular":17952,"ties":0},"inside_B":{"attempted":6001,"excluded":319,"fourbar_higher":512,"gearbox_higher":5170,"geometric_mean":0.7692074344007844,"regular":5682,"ties":0},"outside_B":{"attempted":12512,"excluded":242,"fourbar_higher":4485,"gearbox_higher":7785,"geometric_mean":0.9299634796946066,"regular":12270,"ties":0}},"positive_y":{"all":{"attempted":18513,"excluded":561,"fourbar_higher":4053,"gearbox_higher":13899,"geometric_mean":0.8418873467483299,"regular":17952,"ties":0},"inside_B":{"attempted":6001,"excluded":319,"fourbar_higher":472,"gearbox_higher":5210,"geometric_mean":0.7701119024065392,"regular":5682,"ties":0},"outside_B":{"attempted":12512,"excluded":242,"fourbar_higher":3581,"gearbox_higher":8689,"geometric_mean":0.877354832801214,"regular":12270,"ties":0}},"radial":{"all":{"attempted":18513,"excluded":561,"fourbar_higher":4719,"gearbox_higher":13233,"geometric_mean":0.9010129249825279,"regular":17952,"ties":0},"inside_B":{"attempted":6001,"excluded":319,"fourbar_higher":519,"gearbox_higher":5163,"geometric_mean":0.7748998827357924,"regular":5682,"ties":0},"outside_B":{"attempted":12512,"excluded":242,"fourbar_higher":4200,"gearbox_higher":8070,"geometric_mean":0.9661755804940391,"regular":12270,"ties":0}},"tangential":{"all":{"attempted":18513,"excluded":561,"fourbar_higher":4426,"gearbox_higher":13526,"geometric_mean":0.8503260423859446,"regular":17952,"ties":0},"inside_B":{"attempted":6001,"excluded":319,"fourbar_higher":444,"gearbox_higher":5238,"geometric_mean":0.7696661339796582,"regular":5682,"ties":0},"outside_B":{"attempted":12512,"excluded":242,"fourbar_higher":3982,"gearbox_higher":8288,"geometric_mean":0.8904900042691374,"regular":12270,"ties":0}}},"span_j1_095_j2_095":{"isotropic_radius":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":320,"gearbox_higher":736,"geometric_mean":0.9565626317937221,"regular":1056,"ties":0},"inside_B":{"attempted":729,"excluded":27,"fourbar_higher":156,"gearbox_higher":546,"geometric_mean":0.8921953402867138,"regular":702,"ties":0},"outside_B":{"attempted":360,"excluded":6,"fourbar_higher":164,"gearbox_higher":190,"geometric_mean":1.0982660567939424,"regular":354,"ties":0}},"positive_x":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":372,"gearbox_higher":684,"geometric_mean":0.9855129059755511,"regular":1056,"ties":0},"inside_B":{"attempted":729,"excluded":27,"fourbar_higher":185,"gearbox_higher":517,"geometric_mean":0.9033969523692553,"regular":702,"ties":0},"outside_B":{"attempted":360,"excluded":6,"fourbar_higher":187,"gearbox_higher":167,"geometric_mean":1.1710873890381759,"regular":354,"ties":0}},"positive_y":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":320,"gearbox_higher":736,"geometric_mean":0.9547933333507588,"regular":1056,"ties":0},"inside_B":{"attempted":729,"excluded":27,"fourbar_higher":156,"gearbox_higher":546,"geometric_mean":0.8921942369672532,"regular":702,"ties":0},"outside_B":{"attempted":360,"excluded":6,"fourbar_higher":164,"gearbox_higher":190,"geometric_mean":1.0922200752639222,"regular":354,"ties":0}},"radial":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":330,"gearbox_higher":726,"geometric_mean":0.9718991310765573,"regular":1056,"ties":0},"inside_B":{"attempted":729,"excluded":27,"fourbar_higher":162,"gearbox_higher":540,"geometric_mean":0.8951972346674699,"regular":702,"ties":0},"outside_B":{"attempted":360,"excluded":6,"fourbar_higher":168,"gearbox_higher":186,"geometric_mean":1.1439867415754996,"regular":354,"ties":0}},"tangential":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":320,"gearbox_higher":736,"geometric_mean":0.9575614950929532,"regular":1056,"ties":0},"inside_B":{"attempted":729,"excluded":27,"fourbar_higher":156,"gearbox_higher":546,"geometric_mean":0.8921953402867138,"regular":702,"ties":0},"outside_B":{"attempted":360,"excluded":6,"fourbar_higher":164,"gearbox_higher":190,"geometric_mean":1.1016906614305573,"regular":354,"ties":0}}},"span_j1_095_j2_145":{"isotropic_radius":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":160,"gearbox_higher":896,"geometric_mean":0.8826779814868644,"regular":1056,"ties":0},"inside_B":{"attempted":459,"excluded":27,"fourbar_higher":48,"gearbox_higher":384,"geometric_mean":0.8594289504412489,"regular":432,"ties":0},"outside_B":{"attempted":630,"excluded":6,"fourbar_higher":112,"gearbox_higher":512,"geometric_mean":0.8991408755062678,"regular":624,"ties":0}},"positive_x":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":229,"gearbox_higher":827,"geometric_mean":0.8701401754785304,"regular":1056,"ties":0},"inside_B":{"attempted":459,"excluded":27,"fourbar_higher":47,"gearbox_higher":385,"geometric_mean":0.7937275613178327,"regular":432,"ties":0},"outside_B":{"attempted":630,"excluded":6,"fourbar_higher":182,"gearbox_higher":442,"geometric_mean":0.9273092531534276,"regular":624,"ties":0}},"positive_y":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":273,"gearbox_higher":783,"geometric_mean":0.9191153239251234,"regular":1056,"ties":0},"inside_B":{"attempted":459,"excluded":27,"fourbar_higher":85,"gearbox_higher":347,"geometric_mean":0.8740619660280833,"regular":432,"ties":0},"outside_B":{"attempted":630,"excluded":6,"fourbar_higher":188,"gearbox_higher":436,"geometric_mean":0.9516594178191579,"regular":624,"ties":0}},"radial":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":231,"gearbox_higher":825,"geometric_mean":0.8580626741079733,"regular":1056,"ties":0},"inside_B":{"attempted":459,"excluded":27,"fourbar_higher":0,"gearbox_higher":432,"geometric_mean":0.6904048321337536,"regular":432,"ties":0},"outside_B":{"attempted":630,"excluded":6,"fourbar_higher":231,"gearbox_higher":393,"geometric_mean":0.9974321704266889,"regular":624,"ties":0}},"tangential":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":170,"gearbox_higher":886,"geometric_mean":0.8989977666352084,"regular":1056,"ties":0},"inside_B":{"attempted":459,"excluded":27,"fourbar_higher":48,"gearbox_higher":384,"geometric_mean":0.8628513786392483,"regular":432,"ties":0},"outside_B":{"attempted":630,"excluded":6,"fourbar_higher":122,"gearbox_higher":502,"geometric_mean":0.9249054672238762,"regular":624,"ties":0}}},"span_j1_095_j2_175":{"isotropic_radius":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":230,"gearbox_higher":826,"geometric_mean":0.9050348894180927,"regular":1056,"ties":0},"inside_B":{"attempted":405,"excluded":27,"fourbar_higher":84,"gearbox_higher":294,"geometric_mean":0.8813322523690978,"regular":378,"ties":0},"outside_B":{"attempted":684,"excluded":6,"fourbar_higher":146,"gearbox_higher":532,"geometric_mean":0.9185253172475484,"regular":678,"ties":0}},"positive_x":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":375,"gearbox_higher":681,"geometric_mean":0.9407509104436965,"regular":1056,"ties":0},"inside_B":{"attempted":405,"excluded":27,"fourbar_higher":90,"gearbox_higher":288,"geometric_mean":0.8704013446229516,"regular":378,"ties":0},"outside_B":{"attempted":684,"excluded":6,"fourbar_higher":285,"gearbox_higher":393,"geometric_mean":0.9824124532002987,"regular":678,"ties":0}},"positive_y":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":254,"gearbox_higher":802,"geometric_mean":0.9206269620787788,"regular":1056,"ties":0},"inside_B":{"attempted":405,"excluded":27,"fourbar_higher":75,"gearbox_higher":303,"geometric_mean":0.8789844016421068,"regular":378,"ties":0},"outside_B":{"attempted":684,"excluded":6,"fourbar_higher":179,"gearbox_higher":499,"geometric_mean":0.9446942898522117,"regular":678,"ties":0}},"radial":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":330,"gearbox_higher":726,"geometric_mean":0.9151740063772804,"regular":1056,"ties":0},"inside_B":{"attempted":405,"excluded":27,"fourbar_higher":27,"gearbox_higher":351,"geometric_mean":0.775647071824241,"regular":378,"ties":0},"outside_B":{"attempted":684,"excluded":6,"fourbar_higher":303,"gearbox_higher":375,"geometric_mean":1.0035887807743944,"regular":678,"ties":0}},"tangential":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":320,"gearbox_higher":736,"geometric_mean":0.9250818163319274,"regular":1056,"ties":0},"inside_B":{"attempted":405,"excluded":27,"fourbar_higher":84,"gearbox_higher":294,"geometric_mean":0.8832004660841382,"regular":378,"ties":0},"outside_B":{"attempted":684,"excluded":6,"fourbar_higher":236,"gearbox_higher":442,"geometric_mean":0.9492879457695185,"regular":678,"ties":0}}},"span_j1_135_j2_135":{"isotropic_radius":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":288,"gearbox_higher":768,"geometric_mean":0.8780292220844395,"regular":1056,"ties":0},"inside_B":{"attempted":361,"excluded":19,"fourbar_higher":36,"gearbox_higher":306,"geometric_mean":0.7919533151985079,"regular":342,"ties":0},"outside_B":{"attempted":728,"excluded":14,"fourbar_higher":252,"gearbox_higher":462,"geometric_mean":0.9225125665122922,"regular":714,"ties":0}},"positive_x":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":321,"gearbox_higher":735,"geometric_mean":0.9159052785801328,"regular":1056,"ties":0},"inside_B":{"attempted":361,"excluded":19,"fourbar_higher":44,"gearbox_higher":298,"geometric_mean":0.795282965652318,"regular":342,"ties":0},"outside_B":{"attempted":728,"excluded":14,"fourbar_higher":277,"gearbox_higher":437,"geometric_mean":0.9800011400598806,"regular":714,"ties":0}},"positive_y":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":279,"gearbox_higher":777,"geometric_mean":0.8685183063805013,"regular":1056,"ties":0},"inside_B":{"attempted":361,"excluded":19,"fourbar_higher":36,"gearbox_higher":306,"geometric_mean":0.7919533151940914,"regular":342,"ties":0},"outside_B":{"attempted":728,"excluded":14,"fourbar_higher":243,"gearbox_higher":471,"geometric_mean":0.9077717651199161,"regular":714,"ties":0}},"radial":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":297,"gearbox_higher":759,"geometric_mean":0.9232138043442915,"regular":1056,"ties":0},"inside_B":{"attempted":361,"excluded":19,"fourbar_higher":38,"gearbox_higher":304,"geometric_mean":0.7942715836029385,"regular":342,"ties":0},"outside_B":{"attempted":728,"excluded":14,"fourbar_higher":259,"gearbox_higher":455,"geometric_mean":0.992193492464001,"regular":714,"ties":0}},"tangential":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":288,"gearbox_higher":768,"geometric_mean":0.8835058008369524,"regular":1056,"ties":0},"inside_B":{"attempted":361,"excluded":19,"fourbar_higher":36,"gearbox_higher":306,"geometric_mean":0.7919533151985079,"regular":342,"ties":0},"outside_B":{"attempted":728,"excluded":14,"fourbar_higher":252,"gearbox_higher":462,"geometric_mean":0.9310354379607043,"regular":714,"ties":0}}},"span_j1_135_j2_145":{"isotropic_radius":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":279,"gearbox_higher":777,"geometric_mean":0.8519359745298103,"regular":1056,"ties":0},"inside_B":{"attempted":323,"excluded":19,"fourbar_higher":32,"gearbox_higher":272,"geometric_mean":0.7916547604231409,"regular":304,"ties":0},"outside_B":{"attempted":766,"excluded":14,"fourbar_higher":247,"gearbox_higher":505,"geometric_mean":0.8775887176368872,"regular":752,"ties":0}},"positive_x":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":316,"gearbox_higher":740,"geometric_mean":0.8901177798719988,"regular":1056,"ties":0},"inside_B":{"attempted":323,"excluded":19,"fourbar_higher":32,"gearbox_higher":272,"geometric_mean":0.7768623743236298,"regular":304,"ties":0},"outside_B":{"attempted":766,"excluded":14,"fourbar_higher":284,"gearbox_higher":468,"geometric_mean":0.9404600138724745,"regular":752,"ties":0}},"positive_y":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":213,"gearbox_higher":843,"geometric_mean":0.8488937335417552,"regular":1056,"ties":0},"inside_B":{"attempted":323,"excluded":19,"fourbar_higher":32,"gearbox_higher":272,"geometric_mean":0.7906002332271429,"regular":304,"ties":0},"outside_B":{"attempted":766,"excluded":14,"fourbar_higher":181,"gearbox_higher":571,"geometric_mean":0.8736618210377732,"regular":752,"ties":0}},"radial":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":231,"gearbox_higher":825,"geometric_mean":0.8580626741079734,"regular":1056,"ties":0},"inside_B":{"attempted":323,"excluded":19,"fourbar_higher":0,"gearbox_higher":304,"geometric_mean":0.6904048321337537,"regular":304,"ties":0},"outside_B":{"attempted":766,"excluded":14,"fourbar_higher":231,"gearbox_higher":521,"geometric_mean":0.9368862226790251,"regular":752,"ties":0}},"tangential":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":288,"gearbox_higher":768,"geometric_mean":0.8608700524443883,"regular":1056,"ties":0},"inside_B":{"attempted":323,"excluded":19,"fourbar_higher":32,"gearbox_higher":272,"geometric_mean":0.7919487464715033,"regular":304,"ties":0},"outside_B":{"attempted":766,"excluded":14,"fourbar_higher":256,"gearbox_higher":496,"geometric_mean":0.8904058912069238,"regular":752,"ties":0}}},"span_j1_135_j2_150":{"isotropic_radius":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":243,"gearbox_higher":813,"geometric_mean":0.8469521040083106,"regular":1056,"ties":0},"inside_B":{"attempted":323,"excluded":19,"fourbar_higher":32,"gearbox_higher":272,"geometric_mean":0.791460039918065,"regular":304,"ties":0},"outside_B":{"attempted":766,"excluded":14,"fourbar_higher":211,"gearbox_higher":541,"geometric_mean":0.8704744496173802,"regular":752,"ties":0}},"positive_x":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":278,"gearbox_higher":778,"geometric_mean":0.8658224569038315,"regular":1056,"ties":0},"inside_B":{"attempted":323,"excluded":19,"fourbar_higher":22,"gearbox_higher":282,"geometric_mean":0.7705355799979563,"regular":304,"ties":0},"outside_B":{"attempted":766,"excluded":14,"fourbar_higher":256,"gearbox_higher":496,"geometric_mean":0.9076089678039541,"regular":752,"ties":0}},"positive_y":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":273,"gearbox_higher":783,"geometric_mean":0.8694416845332709,"regular":1056,"ties":0},"inside_B":{"attempted":323,"excluded":19,"fourbar_higher":32,"gearbox_higher":272,"geometric_mean":0.7919533151973166,"regular":304,"ties":0},"outside_B":{"attempted":766,"excluded":14,"fourbar_higher":241,"gearbox_higher":511,"geometric_mean":0.9028785248476126,"regular":752,"ties":0}},"radial":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":231,"gearbox_higher":825,"geometric_mean":0.8706633724827713,"regular":1056,"ties":0},"inside_B":{"attempted":323,"excluded":19,"fourbar_higher":0,"gearbox_higher":304,"geometric_mean":0.7133085938441441,"regular":304,"ties":0},"outside_B":{"attempted":766,"excluded":14,"fourbar_higher":231,"gearbox_higher":521,"geometric_mean":0.9437300784046165,"regular":752,"ties":0}},"tangential":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":288,"gearbox_higher":768,"geometric_mean":0.857302301120134,"regular":1056,"ties":0},"inside_B":{"attempted":323,"excluded":19,"fourbar_higher":32,"gearbox_higher":272,"geometric_mean":0.7918465261410007,"regular":304,"ties":0},"outside_B":{"attempted":766,"excluded":14,"fourbar_higher":256,"gearbox_higher":496,"geometric_mean":0.885274505693683,"regular":752,"ties":0}}},"span_j1_145_j2_095":{"isotropic_radius":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":224,"gearbox_higher":832,"geometric_mean":0.8255818147562992,"regular":1056,"ties":0},"inside_B":{"attempted":459,"excluded":17,"fourbar_higher":0,"gearbox_higher":442,"geometric_mean":0.6887464656548105,"regular":442,"ties":0},"outside_B":{"attempted":630,"excluded":16,"fourbar_higher":224,"gearbox_higher":390,"geometric_mean":0.9406203991678358,"regular":614,"ties":0}},"positive_x":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":248,"gearbox_higher":808,"geometric_mean":0.848975296983859,"regular":1056,"ties":0},"inside_B":{"attempted":459,"excluded":17,"fourbar_higher":12,"gearbox_higher":430,"geometric_mean":0.7108918422301916,"regular":442,"ties":0},"outside_B":{"attempted":630,"excluded":16,"fourbar_higher":236,"gearbox_higher":378,"geometric_mean":0.9646969504052095,"regular":614,"ties":0}},"positive_y":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":224,"gearbox_higher":832,"geometric_mean":0.8238245139401561,"regular":1056,"ties":0},"inside_B":{"attempted":459,"excluded":17,"fourbar_higher":0,"gearbox_higher":442,"geometric_mean":0.6887464656527543,"regular":442,"ties":0},"outside_B":{"attempted":630,"excluded":16,"fourbar_higher":224,"gearbox_higher":390,"geometric_mean":0.9371795708246475,"regular":614,"ties":0}},"radial":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":330,"gearbox_higher":726,"geometric_mean":0.9718991310765572,"regular":1056,"ties":0},"inside_B":{"attempted":459,"excluded":17,"fourbar_higher":102,"gearbox_higher":340,"geometric_mean":0.8951972346674699,"regular":442,"ties":0},"outside_B":{"attempted":630,"excluded":16,"fourbar_higher":228,"gearbox_higher":386,"geometric_mean":1.0311511123895736,"regular":614,"ties":0}},"tangential":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":224,"gearbox_higher":832,"geometric_mean":0.8269802692652887,"regular":1056,"ties":0},"inside_B":{"attempted":459,"excluded":17,"fourbar_higher":0,"gearbox_higher":442,"geometric_mean":0.6887464656548103,"regular":442,"ties":0},"outside_B":{"attempted":630,"excluded":16,"fourbar_higher":224,"gearbox_higher":390,"geometric_mean":0.9433623699951589,"regular":614,"ties":0}}},"span_j1_145_j2_135":{"isotropic_radius":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":224,"gearbox_higher":832,"geometric_mean":0.803216428171092,"regular":1056,"ties":0},"inside_B":{"attempted":323,"excluded":17,"fourbar_higher":0,"gearbox_higher":306,"geometric_mean":0.6887464656550767,"regular":306,"ties":0},"outside_B":{"attempted":766,"excluded":16,"fourbar_higher":224,"gearbox_higher":526,"geometric_mean":0.8552164537678683,"regular":750,"ties":0}},"positive_x":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":257,"gearbox_higher":799,"geometric_mean":0.8479034746266934,"regular":1056,"ties":0},"inside_B":{"attempted":323,"excluded":17,"fourbar_higher":5,"gearbox_higher":301,"geometric_mean":0.7050326809172738,"regular":306,"ties":0},"outside_B":{"attempted":766,"excluded":16,"fourbar_higher":252,"gearbox_higher":498,"geometric_mean":0.91420244577177,"regular":750,"ties":0}},"positive_y":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":219,"gearbox_higher":837,"geometric_mean":0.7923514092132424,"regular":1056,"ties":0},"inside_B":{"attempted":323,"excluded":17,"fourbar_higher":0,"gearbox_higher":306,"geometric_mean":0.6887464656533363,"regular":306,"ties":0},"outside_B":{"attempted":766,"excluded":16,"fourbar_higher":219,"gearbox_higher":531,"geometric_mean":0.8389731899699056,"regular":750,"ties":0}},"radial":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":297,"gearbox_higher":759,"geometric_mean":0.9232138043442915,"regular":1056,"ties":0},"inside_B":{"attempted":323,"excluded":17,"fourbar_higher":34,"gearbox_higher":272,"geometric_mean":0.7942715836029385,"regular":306,"ties":0},"outside_B":{"attempted":766,"excluded":16,"fourbar_higher":263,"gearbox_higher":487,"geometric_mean":0.9816535953159479,"regular":750,"ties":0}},"tangential":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":224,"gearbox_higher":832,"geometric_mean":0.8075865331208444,"regular":1056,"ties":0},"inside_B":{"attempted":323,"excluded":17,"fourbar_higher":0,"gearbox_higher":306,"geometric_mean":0.6887464656550767,"regular":306,"ties":0},"outside_B":{"attempted":766,"excluded":16,"fourbar_higher":224,"gearbox_higher":526,"geometric_mean":0.8617751759235417,"regular":750,"ties":0}}},"span_j1_145_j2_145":{"isotropic_radius":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":224,"gearbox_higher":832,"geometric_mean":0.7846516343988204,"regular":1056,"ties":0},"inside_B":{"attempted":289,"excluded":17,"fourbar_higher":0,"gearbox_higher":272,"geometric_mean":0.6887464656556178,"regular":272,"ties":0},"outside_B":{"attempted":800,"excluded":16,"fourbar_higher":224,"gearbox_higher":560,"geometric_mean":0.8209556383926301,"regular":784,"ties":0}},"positive_x":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":254,"gearbox_higher":802,"geometric_mean":0.8308541438602218,"regular":1056,"ties":0},"inside_B":{"attempted":289,"excluded":17,"fourbar_higher":0,"gearbox_higher":272,"geometric_mean":0.6920754475227754,"regular":272,"ties":0},"outside_B":{"attempted":800,"excluded":16,"fourbar_higher":254,"gearbox_higher":530,"geometric_mean":0.8852415471473476,"regular":784,"ties":0}},"positive_y":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":172,"gearbox_higher":884,"geometric_mean":0.7776510072332977,"regular":1056,"ties":0},"inside_B":{"attempted":289,"excluded":17,"fourbar_higher":0,"gearbox_higher":272,"geometric_mean":0.6887464656545157,"regular":272,"ties":0},"outside_B":{"attempted":800,"excluded":16,"fourbar_higher":172,"gearbox_higher":612,"geometric_mean":0.8111052438440615,"regular":784,"ties":0}},"radial":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":231,"gearbox_higher":825,"geometric_mean":0.8580626741079734,"regular":1056,"ties":0},"inside_B":{"attempted":289,"excluded":17,"fourbar_higher":0,"gearbox_higher":272,"geometric_mean":0.6904048321337537,"regular":272,"ties":0},"outside_B":{"attempted":800,"excluded":16,"fourbar_higher":231,"gearbox_higher":553,"geometric_mean":0.9252845280296438,"regular":784,"ties":0}},"tangential":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":224,"gearbox_higher":832,"geometric_mean":0.7908481761779409,"regular":1056,"ties":0},"inside_B":{"attempted":289,"excluded":17,"fourbar_higher":0,"gearbox_higher":272,"geometric_mean":0.6887464656556178,"regular":272,"ties":0},"outside_B":{"attempted":800,"excluded":16,"fourbar_higher":224,"gearbox_higher":560,"geometric_mean":0.8297001099132562,"regular":784,"ties":0}}},"span_j1_145_j2_150":{"isotropic_radius":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":224,"gearbox_higher":832,"geometric_mean":0.7811101302271164,"regular":1056,"ties":0},"inside_B":{"attempted":289,"excluded":17,"fourbar_higher":0,"gearbox_higher":272,"geometric_mean":0.6887464656563417,"regular":272,"ties":0},"outside_B":{"attempted":800,"excluded":16,"fourbar_higher":224,"gearbox_higher":560,"geometric_mean":0.8159686550139217,"regular":784,"ties":0}},"positive_x":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":267,"gearbox_higher":789,"geometric_mean":0.82507569801499,"regular":1056,"ties":0},"inside_B":{"attempted":289,"excluded":17,"fourbar_higher":0,"gearbox_higher":272,"geometric_mean":0.6981606914982734,"regular":272,"ties":0},"outside_B":{"attempted":800,"excluded":16,"fourbar_higher":267,"gearbox_higher":517,"geometric_mean":0.8742993992669976,"regular":784,"ties":0}},"positive_y":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":208,"gearbox_higher":848,"geometric_mean":0.7914603130787546,"regular":1056,"ties":0},"inside_B":{"attempted":289,"excluded":17,"fourbar_higher":0,"gearbox_higher":272,"geometric_mean":0.6887464656561149,"regular":272,"ties":0},"outside_B":{"attempted":800,"excluded":16,"fourbar_higher":208,"gearbox_higher":576,"geometric_mean":0.8305652426476793,"regular":784,"ties":0}},"radial":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":231,"gearbox_higher":825,"geometric_mean":0.8706633724827713,"regular":1056,"ties":0},"inside_B":{"attempted":289,"excluded":17,"fourbar_higher":0,"gearbox_higher":272,"geometric_mean":0.7133085938441441,"regular":272,"ties":0},"outside_B":{"attempted":800,"excluded":16,"fourbar_higher":231,"gearbox_higher":553,"geometric_mean":0.9330088050307054,"regular":784,"ties":0}},"tangential":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":224,"gearbox_higher":832,"geometric_mean":0.7882897451590214,"regular":1056,"ties":0},"inside_B":{"attempted":289,"excluded":17,"fourbar_higher":0,"gearbox_higher":272,"geometric_mean":0.6887464656563417,"regular":272,"ties":0},"outside_B":{"attempted":800,"excluded":16,"fourbar_higher":224,"gearbox_higher":560,"geometric_mean":0.8260867964502416,"regular":784,"ties":0}}},"span_j1_145_j2_175":{"isotropic_radius":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":224,"gearbox_higher":832,"geometric_mean":0.7958512214917656,"regular":1056,"ties":0},"inside_B":{"attempted":255,"excluded":17,"fourbar_higher":0,"gearbox_higher":238,"geometric_mean":0.6887464656557077,"regular":238,"ties":0},"outside_B":{"attempted":834,"excluded":16,"fourbar_higher":224,"gearbox_higher":594,"geometric_mean":0.830033784702128,"regular":818,"ties":0}},"positive_x":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":276,"gearbox_higher":780,"geometric_mean":0.8479794890332287,"regular":1056,"ties":0},"inside_B":{"attempted":255,"excluded":17,"fourbar_higher":3,"gearbox_higher":235,"geometric_mean":0.7041028130721553,"regular":238,"ties":0},"outside_B":{"attempted":834,"excluded":16,"fourbar_higher":273,"gearbox_higher":545,"geometric_mean":0.8951166459303322,"regular":818,"ties":0}},"positive_y":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":216,"gearbox_higher":840,"geometric_mean":0.8039180960125287,"regular":1056,"ties":0},"inside_B":{"attempted":255,"excluded":17,"fourbar_higher":0,"gearbox_higher":238,"geometric_mean":0.6887464656546939,"regular":238,"ties":0},"outside_B":{"attempted":834,"excluded":16,"fourbar_higher":216,"gearbox_higher":602,"geometric_mean":0.8409110119454473,"regular":818,"ties":0}},"radial":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":330,"gearbox_higher":726,"geometric_mean":0.9151740063772804,"regular":1056,"ties":0},"inside_B":{"attempted":255,"excluded":17,"fourbar_higher":17,"gearbox_higher":221,"geometric_mean":0.775647071824241,"regular":238,"ties":0},"outside_B":{"attempted":834,"excluded":16,"fourbar_higher":313,"gearbox_higher":505,"geometric_mean":0.9602971482305527,"regular":818,"ties":0}},"tangential":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":224,"gearbox_higher":832,"geometric_mean":0.804573504208337,"regular":1056,"ties":0},"inside_B":{"attempted":255,"excluded":17,"fourbar_higher":0,"gearbox_higher":238,"geometric_mean":0.6887464656557077,"regular":238,"ties":0},"outside_B":{"attempted":834,"excluded":16,"fourbar_higher":224,"gearbox_higher":594,"geometric_mean":0.8417961524458321,"regular":818,"ties":0}}},"span_j1_150_j2_135":{"isotropic_radius":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":224,"gearbox_higher":832,"geometric_mean":0.8227459034166258,"regular":1056,"ties":0},"inside_B":{"attempted":323,"excluded":17,"fourbar_higher":0,"gearbox_higher":306,"geometric_mean":0.7117572282495266,"regular":306,"ties":0},"outside_B":{"attempted":766,"excluded":16,"fourbar_higher":224,"gearbox_higher":526,"geometric_mean":0.8728562704966354,"regular":750,"ties":0}},"positive_x":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":262,"gearbox_higher":794,"geometric_mean":0.855746896174168,"regular":1056,"ties":0},"inside_B":{"attempted":323,"excluded":17,"fourbar_higher":6,"gearbox_higher":300,"geometric_mean":0.7251703991676751,"regular":306,"ties":0},"outside_B":{"attempted":766,"excluded":16,"fourbar_higher":256,"gearbox_higher":494,"geometric_mean":0.9155512933369674,"regular":750,"ties":0}},"positive_y":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":211,"gearbox_higher":845,"geometric_mean":0.8211120913890382,"regular":1056,"ties":0},"inside_B":{"attempted":323,"excluded":17,"fourbar_higher":0,"gearbox_higher":306,"geometric_mean":0.7117572282513452,"regular":306,"ties":0},"outside_B":{"attempted":766,"excluded":16,"fourbar_higher":211,"gearbox_higher":539,"geometric_mean":0.8704167430290485,"regular":750,"ties":0}},"radial":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":297,"gearbox_higher":759,"geometric_mean":0.9232138043442915,"regular":1056,"ties":0},"inside_B":{"attempted":323,"excluded":17,"fourbar_higher":34,"gearbox_higher":272,"geometric_mean":0.7942715836029385,"regular":306,"ties":0},"outside_B":{"attempted":766,"excluded":16,"fourbar_higher":263,"gearbox_higher":487,"geometric_mean":0.9816535953159479,"regular":750,"ties":0}},"tangential":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":224,"gearbox_higher":832,"geometric_mean":0.8267212134100045,"regular":1056,"ties":0},"inside_B":{"attempted":323,"excluded":17,"fourbar_higher":0,"gearbox_higher":306,"geometric_mean":0.7117572282495266,"regular":306,"ties":0},"outside_B":{"attempted":766,"excluded":16,"fourbar_higher":224,"gearbox_higher":526,"geometric_mean":0.8788002611791194,"regular":750,"ties":0}}},"span_j1_150_j2_145":{"isotropic_radius":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":224,"gearbox_higher":832,"geometric_mean":0.8053474264325778,"regular":1056,"ties":0},"inside_B":{"attempted":289,"excluded":17,"fourbar_higher":0,"gearbox_higher":272,"geometric_mean":0.7117572282500859,"regular":272,"ties":0},"outside_B":{"attempted":800,"excluded":16,"fourbar_higher":224,"gearbox_higher":560,"geometric_mean":0.8406147813294066,"regular":784,"ties":0}},"positive_x":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":262,"gearbox_higher":794,"geometric_mean":0.8382420309277501,"regular":1056,"ties":0},"inside_B":{"attempted":289,"excluded":17,"fourbar_higher":0,"gearbox_higher":272,"geometric_mean":0.7126059479004229,"regular":272,"ties":0},"outside_B":{"attempted":800,"excluded":16,"fourbar_higher":262,"gearbox_higher":522,"geometric_mean":0.8868201500207945,"regular":784,"ties":0}},"positive_y":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":207,"gearbox_higher":849,"geometric_mean":0.8077607068219763,"regular":1056,"ties":0},"inside_B":{"attempted":289,"excluded":17,"fourbar_higher":0,"gearbox_higher":272,"geometric_mean":0.7117572282525507,"regular":272,"ties":0},"outside_B":{"attempted":800,"excluded":16,"fourbar_higher":207,"gearbox_higher":577,"geometric_mean":0.8440094307745531,"regular":784,"ties":0}},"radial":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":231,"gearbox_higher":825,"geometric_mean":0.8580626741079734,"regular":1056,"ties":0},"inside_B":{"attempted":289,"excluded":17,"fourbar_higher":0,"gearbox_higher":272,"geometric_mean":0.6904048321337537,"regular":272,"ties":0},"outside_B":{"attempted":800,"excluded":16,"fourbar_higher":231,"gearbox_higher":553,"geometric_mean":0.9252845280296438,"regular":784,"ties":0}},"tangential":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":224,"gearbox_higher":832,"geometric_mean":0.8112002664673491,"regular":1056,"ties":0},"inside_B":{"attempted":289,"excluded":17,"fourbar_higher":0,"gearbox_higher":272,"geometric_mean":0.7117572282500859,"regular":272,"ties":0},"outside_B":{"attempted":800,"excluded":16,"fourbar_higher":224,"gearbox_higher":560,"geometric_mean":0.8488537823738302,"regular":784,"ties":0}}},"span_j1_150_j2_150":{"isotropic_radius":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":224,"gearbox_higher":832,"geometric_mean":0.802079119706829,"regular":1056,"ties":0},"inside_B":{"attempted":289,"excluded":17,"fourbar_higher":0,"gearbox_higher":272,"geometric_mean":0.7117572282508339,"regular":272,"ties":0},"outside_B":{"attempted":800,"excluded":16,"fourbar_higher":224,"gearbox_higher":560,"geometric_mean":0.8360230306821534,"regular":784,"ties":0}},"positive_x":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":255,"gearbox_higher":801,"geometric_mean":0.8466718631307457,"regular":1056,"ties":0},"inside_B":{"attempted":289,"excluded":17,"fourbar_higher":0,"gearbox_higher":272,"geometric_mean":0.7147928701625776,"regular":272,"ties":0},"outside_B":{"attempted":800,"excluded":16,"fourbar_higher":255,"gearbox_higher":529,"geometric_mean":0.8978984894478715,"regular":784,"ties":0}},"positive_y":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":171,"gearbox_higher":885,"geometric_mean":0.7930001224893533,"regular":1056,"ties":0},"inside_B":{"attempted":289,"excluded":17,"fourbar_higher":0,"gearbox_higher":272,"geometric_mean":0.711757228254238,"regular":272,"ties":0},"outside_B":{"attempted":800,"excluded":16,"fourbar_higher":171,"gearbox_higher":613,"geometric_mean":0.8233017435900314,"regular":784,"ties":0}},"radial":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":231,"gearbox_higher":825,"geometric_mean":0.8706633724827713,"regular":1056,"ties":0},"inside_B":{"attempted":289,"excluded":17,"fourbar_higher":0,"gearbox_higher":272,"geometric_mean":0.7133085938441441,"regular":272,"ties":0},"outside_B":{"attempted":800,"excluded":16,"fourbar_higher":231,"gearbox_higher":553,"geometric_mean":0.9330088050307054,"regular":784,"ties":0}},"tangential":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":224,"gearbox_higher":832,"geometric_mean":0.8086938490145159,"regular":1056,"ties":0},"inside_B":{"attempted":289,"excluded":17,"fourbar_higher":0,"gearbox_higher":272,"geometric_mean":0.7117572282508339,"regular":272,"ties":0},"outside_B":{"attempted":800,"excluded":16,"fourbar_higher":224,"gearbox_higher":560,"geometric_mean":0.8453229827401374,"regular":784,"ties":0}}},"span_j1_175_j2_095":{"isotropic_radius":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":320,"gearbox_higher":736,"geometric_mean":0.9024901710102641,"regular":1056,"ties":0},"inside_B":{"attempted":405,"excluded":15,"fourbar_higher":26,"gearbox_higher":364,"geometric_mean":0.7735992330180149,"regular":390,"ties":0},"outside_B":{"attempted":684,"excluded":18,"fourbar_higher":294,"gearbox_higher":372,"geometric_mean":0.9877195395093883,"regular":666,"ties":0}},"positive_x":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":340,"gearbox_higher":716,"geometric_mean":0.919985146324596,"regular":1056,"ties":0},"inside_B":{"attempted":405,"excluded":15,"fourbar_higher":36,"gearbox_higher":354,"geometric_mean":0.7894192490025488,"regular":390,"ties":0},"outside_B":{"attempted":684,"excluded":18,"fourbar_higher":304,"gearbox_higher":362,"geometric_mean":1.0062514211668658,"regular":666,"ties":0}},"positive_y":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":316,"gearbox_higher":740,"geometric_mean":0.8744023170201106,"regular":1056,"ties":0},"inside_B":{"attempted":405,"excluded":15,"fourbar_higher":26,"gearbox_higher":364,"geometric_mean":0.773599233015859,"regular":390,"ties":0},"outside_B":{"attempted":684,"excluded":18,"fourbar_higher":290,"gearbox_higher":376,"geometric_mean":0.9394240681196283,"regular":666,"ties":0}},"radial":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":330,"gearbox_higher":726,"geometric_mean":0.9718991310765573,"regular":1056,"ties":0},"inside_B":{"attempted":405,"excluded":15,"fourbar_higher":90,"gearbox_higher":300,"geometric_mean":0.8951972346674698,"regular":390,"ties":0},"outside_B":{"attempted":684,"excluded":18,"fourbar_higher":240,"gearbox_higher":426,"geometric_mean":1.0198306048715358,"regular":666,"ties":0}},"tangential":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":320,"gearbox_higher":736,"geometric_mean":0.9033819560763411,"regular":1056,"ties":0},"inside_B":{"attempted":405,"excluded":15,"fourbar_higher":26,"gearbox_higher":364,"geometric_mean":0.7735992330180149,"regular":390,"ties":0},"outside_B":{"attempted":684,"excluded":18,"fourbar_higher":294,"gearbox_higher":372,"geometric_mean":0.9892675242082789,"regular":666,"ties":0}}},"span_j1_175_j2_145":{"isotropic_radius":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":320,"gearbox_higher":736,"geometric_mean":0.8446035382044376,"regular":1056,"ties":0},"inside_B":{"attempted":255,"excluded":15,"fourbar_higher":16,"gearbox_higher":224,"geometric_mean":0.773599233018922,"regular":240,"ties":0},"outside_B":{"attempted":834,"excluded":18,"fourbar_higher":304,"gearbox_higher":512,"geometric_mean":0.866701646706318,"regular":816,"ties":0}},"positive_x":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":337,"gearbox_higher":719,"geometric_mean":0.8692928856730437,"regular":1056,"ties":0},"inside_B":{"attempted":255,"excluded":15,"fourbar_higher":13,"gearbox_higher":227,"geometric_mean":0.7586929852141815,"regular":240,"ties":0},"outside_B":{"attempted":834,"excluded":18,"fourbar_higher":324,"gearbox_higher":492,"geometric_mean":0.9047914645610736,"regular":816,"ties":0}},"positive_y":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":257,"gearbox_higher":799,"geometric_mean":0.8354795340065242,"regular":1056,"ties":0},"inside_B":{"attempted":255,"excluded":15,"fourbar_higher":16,"gearbox_higher":224,"geometric_mean":0.7735992330178655,"regular":240,"ties":0},"outside_B":{"attempted":834,"excluded":18,"fourbar_higher":241,"gearbox_higher":575,"geometric_mean":0.8546044786717099,"regular":816,"ties":0}},"radial":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":231,"gearbox_higher":825,"geometric_mean":0.8580626741079734,"regular":1056,"ties":0},"inside_B":{"attempted":255,"excluded":15,"fourbar_higher":0,"gearbox_higher":240,"geometric_mean":0.6904048321337537,"regular":240,"ties":0},"outside_B":{"attempted":834,"excluded":18,"fourbar_higher":231,"gearbox_higher":585,"geometric_mean":0.9147200181216104,"regular":816,"ties":0}},"tangential":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":320,"gearbox_higher":736,"geometric_mean":0.8538107571430728,"regular":1056,"ties":0},"inside_B":{"attempted":255,"excluded":15,"fourbar_higher":16,"gearbox_higher":224,"geometric_mean":0.773599233018922,"regular":240,"ties":0},"outside_B":{"attempted":834,"excluded":18,"fourbar_higher":304,"gearbox_higher":512,"geometric_mean":0.8789481710484671,"regular":816,"ties":0}}},"span_j1_175_j2_175":{"isotropic_radius":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":310,"gearbox_higher":746,"geometric_mean":0.8612781552681443,"regular":1056,"ties":0},"inside_B":{"attempted":225,"excluded":15,"fourbar_higher":14,"gearbox_higher":196,"geometric_mean":0.7735992330190228,"regular":210,"ties":0},"outside_B":{"attempted":864,"excluded":18,"fourbar_higher":296,"gearbox_higher":550,"geometric_mean":0.884540270879841,"regular":846,"ties":0}},"positive_x":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":348,"gearbox_higher":708,"geometric_mean":0.9056409882820694,"regular":1056,"ties":0},"inside_B":{"attempted":225,"excluded":15,"fourbar_higher":17,"gearbox_higher":193,"geometric_mean":0.774847336671142,"regular":210,"ties":0},"outside_B":{"attempted":864,"excluded":18,"fourbar_higher":331,"gearbox_higher":515,"geometric_mean":0.9413929574972353,"regular":846,"ties":0}},"positive_y":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":240,"gearbox_higher":816,"geometric_mean":0.8342535998717404,"regular":1056,"ties":0},"inside_B":{"attempted":225,"excluded":15,"fourbar_higher":14,"gearbox_higher":196,"geometric_mean":0.773599233018061,"regular":210,"ties":0},"outside_B":{"attempted":864,"excluded":18,"fourbar_higher":226,"gearbox_higher":620,"geometric_mean":0.8500324003113131,"regular":846,"ties":0}},"radial":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":330,"gearbox_higher":726,"geometric_mean":0.9151740063772803,"regular":1056,"ties":0},"inside_B":{"attempted":225,"excluded":15,"fourbar_higher":15,"gearbox_higher":195,"geometric_mean":0.775647071824241,"regular":210,"ties":0},"outside_B":{"attempted":864,"excluded":18,"fourbar_higher":315,"gearbox_higher":531,"geometric_mean":0.9535339953936696,"regular":846,"ties":0}},"tangential":{"all":{"attempted":1089,"excluded":33,"fourbar_higher":320,"gearbox_higher":736,"geometric_mean":0.8730386266330883,"regular":1056,"ties":0},"inside_B":{"attempted":225,"excluded":15,"fourbar_higher":14,"gearbox_higher":196,"geometric_mean":0.7735992330190228,"regular":210,"ties":0},"outside_B":{"attempted":864,"excluded":18,"fourbar_higher":306,"gearbox_higher":540,"geometric_mean":0.8996419539199074,"regular":846,"ties":0}}}}</script>
+<script>
+"use strict";
+const atlas = JSON.parse(document.getElementById("atlas-data").textContent);
+const metric = document.getElementById("atlas-metric");
+const spanCase = document.getElementById("atlas-case");
+const number = new Intl.NumberFormat("en-US");
+const percent = new Intl.NumberFormat("en-US", {style: "percent", maximumFractionDigits: 2, minimumFractionDigits: 2});
+const tableRows = document.querySelectorAll("[data-domain]");
+const shareRows = document.querySelectorAll("[data-share]");
+function updateAtlas() {
+  const series = atlas[spanCase.value][metric.value];
+  for (const row of tableRows) {
+    const point = series[row.dataset.domain];
+    for (const cell of row.querySelectorAll("[data-field]")) {
+      const value = point[cell.dataset.field];
+      cell.textContent = cell.dataset.field === "geometric_mean"
+        ? (value === null ? "—" : value.toFixed(5))
+        : number.format(value);
+    }
+  }
+  for (const bar of shareRows) {
+    const point = series[bar.dataset.share];
+    const share = point.regular ? point.fourbar_higher / point.regular : 0;
+    bar.querySelector(".fill").style.width = String(share * 100) + "%";
+    bar.querySelector(".big-share").textContent = point.regular ? percent.format(share) : "—";
+    bar.querySelector(".bar-count").textContent =
+      number.format(point.fourbar_higher) + " of " + number.format(point.regular) + " regular pairs";
+  }
+  document.getElementById("atlas-context").textContent = metric.selectedOptions[0].textContent
+    + " · " + spanCase.selectedOptions[0].textContent
+    + " · share of regular pairs where the four-bar is stronger";
+}
+metric.addEventListener("change", updateAtlas);
+spanCase.addEventListener("change", updateAtlas);
+</script>
+<!-- Pinned arithmetic readback SHA-256: 4e8d264d95ede5e70c9e548fe0c91b1e761099d68e15bcce66ba6ec551309362 -->
+</body>
+</html>

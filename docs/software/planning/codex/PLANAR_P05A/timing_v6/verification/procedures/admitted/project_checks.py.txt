@@ -1,0 +1,137 @@
+"""Run the P05A successor software gates only and retain separate receipts."""
+from __future__ import annotations
+
+import concurrent.futures
+import json
+import os
+import subprocess
+import sys
+import time
+from collections import Counter
+from pathlib import Path
+
+ROOT = Path.cwd()
+OUT = Path("/private/tmp/p05a-v6.2b5WpfLw/final/admitted/full")
+BASE = "docs/software/planning/codex/PLANAR_P05A/qualification_04/verification/partition.json"
+PY = sys.executable
+OUT.mkdir(exist_ok=True)
+SOURCE = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+
+def status():
+    return subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=normal"], text=True)
+
+if status():
+    raise SystemExit("Final gates require a clean candidate")
+
+def run(name, command, *, extra_env=None, cwd=ROOT):
+    env = os.environ.copy()
+    env.update(extra_env or {})
+    env["MPLCONFIGDIR"] = str(OUT / f"{name}-mpl")
+    started = time.monotonic()
+    with (OUT / f"{name}.log").open("wb") as out, (OUT / f"{name}.stderr").open("wb") as err:
+        proc = subprocess.run(command, cwd=cwd, stdout=out, stderr=err, env=env, check=False)
+    row = {"source": SOURCE, "command": command, "cwd": str(cwd), "exit": proc.returncode, "wall_seconds": round(time.monotonic() - started, 3)}
+    (OUT / f"{name}.receipt.json").write_text(json.dumps(row, indent=2) + "\n")
+    print(name, proc.returncode, row["wall_seconds"], flush=True)
+    return row
+
+def pytest_command(args):
+    return [PY, "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", "--tb=short", *args]
+
+def checks():
+    changed = subprocess.check_output(["git", "diff", "--name-only", "d82db1e4", "HEAD", "--", "src", "scripts", "tests"], text=True).splitlines()
+    py_paths = [x for x in changed if x.endswith(".py")]
+    src = [x for x in py_paths if x.startswith(("src/", "scripts/"))]
+    v42 = Path("tests/v4/data/v4_2b_lint_paths.txt").read_text().split()
+    src42 = [x for x in v42 if x.startswith("src/")]
+    work = [
+        ("ruff", [PY, "-m", "ruff", "check", "--no-cache", *py_paths]),
+        ("ruff_format", [PY, "-m", "ruff", "format", "--no-cache", "--check", *py_paths]),
+        ("mypy", [PY, "-m", "mypy", "--strict", "--cache-dir", str(OUT / "mypy-cache"), *src]),
+        ("v42b_ruff", [PY, "-m", "ruff", "check", "--no-cache", *v42]),
+        ("v42b_format", [PY, "-m", "ruff", "format", "--no-cache", "--check", *v42]),
+        ("v42b_mypy", [PY, "-m", "mypy", "--follow-imports=silent", "--cache-dir", str(OUT / "v42-mypy"), *src42]),
+        ("v43a_quality", [PY, "scripts/check_v4_3a_quality.py"]),
+        ("v44_quality", [PY, "scripts/check_v4_4_quality.py"]),
+    ]
+    for name, path, *args in [
+        ("candidate", "check_planar_p05a_candidate.py"),
+        ("clock", "check_planar_p05a_clock.py"),
+        ("science", "check_planar_p05a_science.py"),
+        ("protocol", "check_planar_paths_protocol.py"),
+        ("p01", "check_planar_p01.py"),
+        ("p03", "check_planar_p03.py"),
+        ("p05", "check_planar_p05_review.py"),
+        ("p05_probe_spatial_fine_v1", "check_planar_p05_probe.py", "p05_probe_spatial_fine_v1"),
+        ("p05_probe_timing_fine_v1", "check_planar_p05_probe.py", "p05_probe_timing_fine_v1"),
+    ]:
+        work.append((name, [PY, "-B", f"scripts/{path}", *args]))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=5) as pool:
+        tasks = [
+            pool.submit(run, name, command, extra_env={"RUFF_CACHE_DIR": str(OUT / f"{name}-ruff"), "MYPY_CACHE_DIR": str(OUT / f"{name}-mypy")})
+            for name, command in work
+        ]
+        receipts = [task.result() for task in concurrent.futures.as_completed(tasks)]
+    valid = {"p05_probe_spatial_fine_v1", "p05_probe_timing_fine_v1"}
+    errors = [row for row in receipts if row["exit"] != int(Path(row["command"][-1]).name in valid)]
+    if errors:
+        raise SystemExit(f"Project gates returned unexpected statuses: {errors}")
+    if status():
+        raise SystemExit("A readback changed tracked or untracked files")
+
+def full():
+    collected = run("collect", [PY, "-B", "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"])
+    if collected["exit"]:
+        raise SystemExit("Collection failed")
+    nodes = [
+        line for line in (OUT / "collect.log").read_text().splitlines()
+        if line.startswith("tests/") and "::" in line
+    ]
+    if len(nodes) != len(set(nodes)) or not nodes:
+        raise SystemExit("Collection has duplicate or missing test IDs")
+    by_file = Counter(node.split("::")[0] for node in nodes)
+    prior = json.loads(Path(BASE).read_text())
+    groups = [[f for f in group if f in by_file] for group in prior]
+    # Start the long isolated suites on separate processors.
+    early = ["tests/planar_paths/test_p05a_admitted_worker.py", "tests/planar_paths/test_p05a_calibration.py", "tests/planar_paths/test_p05a_admitted_diagnostic.py", "tests/planar_paths/test_p05a5_diagnostic.py"]
+    groups = [[f] for f in early if f in by_file] + [[f for f in g if f not in early] for g in groups]
+    groups = [g for g in groups if g]
+    used = {f for group in groups for f in group}
+    for name in sorted(by_file.keys() - used, key=lambda f: by_file[f], reverse=True):
+        best = min(groups, key=lambda items: sum(by_file[x] for x in items))
+        best.append(name)
+    flattened = [file for group in groups for file in group]
+    if set(flattened) != by_file.keys() or len(flattened) != len(by_file):
+        raise SystemExit("Partitions have duplicate or missing test files")
+    (OUT / "partition.json").write_text(json.dumps(groups, indent=2) + "\n")
+    (OUT / "collected-nodes.json").write_text(json.dumps(nodes, indent=2) + "\n")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+        work = []
+        for ix, group in enumerate(groups, 1):
+            name = f"all-{ix:02d}"
+            paths = [
+                f"--basetemp={OUT / (name+'-tmp')}", f"--junitxml={OUT / (name+'.xml')}"
+            ]
+            work.append(pool.submit(run, name, pytest_command([*paths, *group]), extra_env={"RUFF_CACHE_DIR": str(OUT / f"{name}-ruff"), "MYPY_CACHE_DIR": str(OUT / f"{name}-mypy")}))
+        for item in concurrent.futures.as_completed(work):
+            item.result()
+    if status():
+        raise SystemExit("Regression changed tracked or untracked files")
+
+def focused():
+    args = [
+        f"--basetemp={OUT / 'focused-tmp'}",
+        f"--junitxml={OUT / 'focused.xml'}",
+        "tests/planar_paths",
+        "tests/v4/test_v4_production_guard.py",
+    ]
+    run("focused", pytest_command(args))
+
+def external():
+    run(
+        "external_candidate",
+        pytest_command([f"--junitxml={OUT / 'external_candidate.xml'}", "/private/tmp/p05a3-work/P05A_3_CODEX/test_p05a2_review.py", "/private/tmp/p05a3-work/P05A_3_CODEX/test_p05a3_fixture_control.py"]),
+        extra_env={"PYTHONPATH": f"{ROOT / 'tests/planar_paths'}:{os.environ['PYTHONPATH']}"},
+    )
+
+{"checks": checks, "full": full, "focused": focused, "external": external}[sys.argv[1]]()

@@ -1,0 +1,23 @@
+........................................................................ [ 28%]
+........................................................................ [ 56%]
+.s................................................................F..F.. [ 85%]
+......................................                                   [100%]
+=================================== FAILURES ===================================
+___________________ test_worker_death_retry_meter_on_reopen ____________________
+tests/planar_paths/test_p05a4_meter.py:127: in test_worker_death_retry_meter_on_reopen
+    assert receipt.status == "interrupted"
+E   AssertionError: assert 'censored' == 'interrupted'
+E     
+E     - interrupted
+E     + censored
+______________ test_meter_requires_right_archive_before_spending _______________
+tests/planar_paths/test_p05a4_meter.py:226: in test_meter_requires_right_archive_before_spending
+    assert receipt.status == "completed"
+E   AssertionError: assert 'censored' == 'completed'
+E     
+E     - completed
+E     + censored
+=========================== short test summary info ============================
+FAILED tests/planar_paths/test_p05a4_meter.py::test_worker_death_retry_meter_on_reopen
+FAILED tests/planar_paths/test_p05a4_meter.py::test_meter_requires_right_archive_before_spending
+2 failed, 251 passed, 1 skipped in 404.57s (0:06:44)

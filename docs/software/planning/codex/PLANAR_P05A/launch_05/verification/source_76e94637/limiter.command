@@ -1,0 +1,11 @@
+76e946373c92a832edf3b8dff6f3842d6ec10e81
+/Users/mikebailey/Documents/Function_Generators_in_Open_Chains/venv/v48-py311/bin/python
+-B
+-m
+pytest
+-q
+-p
+no:cacheprovider
+--tb=short
+--junitxml=/private/tmp/p05a5-work/final-candidate/limiter.xml
+docs/software/planning/codex/PLANAR_P05A/qualification_04/reproducer/test_p05a3_proof_limits.py::test_frozen_small_proof_limit[9-512-relaxation_limit]

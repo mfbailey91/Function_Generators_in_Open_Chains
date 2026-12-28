@@ -1,0 +1,46 @@
+........................................................................ [ 28%]
+........................................................................ [ 56%]
+..................................................................F..F.. [ 85%]
+......................................                                   [100%]
+=================================== FAILURES ===================================
+___________________ test_worker_death_retry_meter_on_reopen ____________________
+tests/planar_paths/test_p05a4_meter.py:127: in test_worker_death_retry_meter_on_reopen
+    assert receipt.status == "interrupted"
+E   AssertionError: assert 'censored' == 'interrupted'
+E     
+E     - interrupted
+E     + censored
+        identity   = ProductionIdentity(source_revision='a768bb6d6ab0fd35823159f20ccd0cf08a7bdc42', config_digest='c600d3a26ddc49f255e7e2da...='cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', campaign_id='planar_2r_p05a_v1/isolated_recovery')
+        isolated   = (PosixPath('/private/tmp/p05a4_work.RyAeODLq/final/pooled-repro-tmp/test_worker_death_retry_meter_0/repo'), PosixPath(...'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', campaign_id='planar_2r_p05a_v1/isolated_recovery'))
+        kwargs     = {'supervisor': <inequality_mechanisms.experiments.planar_paths.p05a_meter.DurableSupervisor object at 0x3372521d0>, 'r...sor.read_meter of <inequality_mechanisms.experiments.planar_paths.p05a_meter.DurableSupervisor object at 0x3372521d0>>}
+        meter      = <inequality_mechanisms.experiments.planar_paths.p05a_meter.AttemptMeter object at 0x337251490>
+        output     = <_io.BufferedRandom name=12>
+        path       = PosixPath('/private/tmp/p05a4_work.RyAeODLq/final/pooled-repro-tmp/test_worker_death_retry_meter_0/authority')
+        receipt    = MeterReceipt(attempt_id='attempt_0001', binding_sha256='955a822c0d79a0731cc888a00379e0287fffec6e5772d41adad23bf30f70fd...ed_shards=(), custody_event_count=1, custody_sha256='1eb7747c9319de57cec8914e4a865f897f7e29be7cb0dc3cc06c7bfd1164d6b0')
+        repo       = PosixPath('/private/tmp/p05a4_work.RyAeODLq/final/pooled-repro-tmp/test_worker_death_retry_meter_0/repo')
+        req        = AttemptRequest(attempt_id='attempt_0001', binding_sha256='955a822c0d79a0731cc888a00379e0287fffec6e5772d41adad23bf30f70fd04', cpu_cap_microseconds=2000000, phase='generation', kind='initial')
+        root       = PosixPath('/private/tmp/p05a4_work.RyAeODLq/final/pooled-repro-tmp/test_worker_death_retry_meter_0/repo/results/planar_paths/planar_2r_p05a_v1/isolated_recovery')
+        store      = <inequality_mechanisms.experiments.planar_paths.p05a_meter.DurableSupervisor object at 0x3372521d0>
+        writer     = <inequality_mechanisms.experiments.planar_paths.p05a_recovery.RecoveryWriter object at 0x337252110>
+______________ test_meter_requires_right_archive_before_spending _______________
+tests/planar_paths/test_p05a4_meter.py:226: in test_meter_requires_right_archive_before_spending
+    assert receipt.status == "completed"
+E   AssertionError: assert 'censored' == 'completed'
+E     
+E     - completed
+E     + censored
+        _          = ProductionIdentity(source_revision='643ae66bd106732d713ed5d04deef81d77d90bb5', config_digest='c600d3a26ddc49f255e7e2da...='cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', campaign_id='planar_2r_p05a_v1/isolated_recovery')
+        dummy      = PosixPath('/private/tmp/p05a4_work.RyAeODLq/final/pooled-repro-tmp/test_meter_requires_right_arch0/empty')
+        isolated   = (PosixPath('/private/tmp/p05a4_work.RyAeODLq/final/pooled-repro-tmp/test_meter_requires_right_arch0/repo'), PosixPath(...'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', campaign_id='planar_2r_p05a_v1/isolated_recovery'))
+        meter      = <inequality_mechanisms.experiments.planar_paths.p05a_meter.AttemptMeter object at 0x13e29dd50>
+        receipt    = MeterReceipt(attempt_id='attempt_0001', binding_sha256='6192f0a9c28f49d4cc44f024a929c5f1915efebfc41bd5c57b58cdaa6ab99a...ed_shards=(), custody_event_count=0, custody_sha256='37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570')
+        repo       = PosixPath('/private/tmp/p05a4_work.RyAeODLq/final/pooled-repro-tmp/test_meter_requires_right_arch0/repo')
+        req        = AttemptRequest(attempt_id='attempt_0001', binding_sha256='6192f0a9c28f49d4cc44f024a929c5f1915efebfc41bd5c57b58cdaa6ab99a22', cpu_cap_microseconds=2000000, phase='generation', kind='initial')
+        root       = PosixPath('/private/tmp/p05a4_work.RyAeODLq/final/pooled-repro-tmp/test_meter_requires_right_arch0/repo/results/planar_paths/planar_2r_p05a_v1/isolated_recovery')
+        store      = <inequality_mechanisms.experiments.planar_paths.p05a_meter.DurableSupervisor object at 0x3372c9190>
+        writer     = <inequality_mechanisms.experiments.planar_paths.p05a_recovery.RecoveryWriter object at 0x13e29cdd0>
+=========================== short test summary info ============================
+FAILED tests/planar_paths/test_p05a4_meter.py::test_worker_death_retry_meter_on_reopen
+FAILED tests/planar_paths/test_p05a4_meter.py::test_meter_requires_right_archive_before_spending
+2 failed, 252 passed in 221.82s (0:03:41)
+Parent high water (bytes) 2099970048
