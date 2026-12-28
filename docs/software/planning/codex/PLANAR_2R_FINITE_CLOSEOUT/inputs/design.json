@@ -1,0 +1,307 @@
+{
+  "schema": "planar_2r_finite_closeout.design.v1",
+  "standing": "prospective_no_launch_authority",
+  "repository": "mfbailey91/Function_Generators_in_Open_Chains",
+  "base_revision": "4db19c047a865e576579a757fe8a2b372bc8c6a3",
+  "prior_design_sha256": "3b53a7be10146b70bda1ec9d45a8c65a37a957303c4f86ea99d6a2d13819c85f",
+  "new_mission": "planar_2r_finite_closeout_v1",
+  "solver_study_id": "planar_2r_p05a_v1",
+  "branch": "codex/planar-2r-finite-closeout",
+  "order": [
+    "B",
+    "R",
+    "atlas"
+  ],
+  "inputs": {
+    "configs/planar_paths/planar_2r_v1.json": "17deec184cc16863e41d1212d084b7d943dfba8ca2d4a18740bb957953850fd2",
+    "configs/planar_paths_p05a/planar_2r_p05a_v1.json": "1fd14ffeec5bab5db2080033aeb1c4525280b1bbaaa4a6970b385c00464b9405",
+    "configs/v4/integrated_task_bank_v1.json": "fe52833119900220ac2ca45b2ff23149fe9f5307bf34659799cb11d2071de432",
+    "configs/v4/integrated_evaluation_v1.json": "f6da2e07c4e4e6ae2642aa9c1198bbf1921eead5e35b7f7b9047ab10945f8685",
+    "configs/v4/integrated_task_authoring_v1.json": "c66ef4e0fed3363e2ff68674fd8e3478505ea55b21cee0c264b897ff9e41603c",
+    "docs/software/planning/codex/PLANAR_P05/evidence_manifest.json": "276f3e2c4ed64f4895917c53d278b604cd85b159dff1dc4672130a92efa62fd4",
+    "results/v3_review/v3_6d_span_corpus/manifest.json": "50ed62df5624d228a7006538348857e6a5d02eb3e28f3611e3b5f25d3628e6c4",
+    "results/v3_review/v3_6d_span_corpus/registry.json": "f9441830305ffb02e5e233d25f8f3c1bd73cf3960bcb5b4c1737c2bcef85f59e",
+    "results/v4_review/v4_3_intrinsic_static_wrench_followup/manifest.json": "930a5cc0cdf8ae7c48ff481512b1a172168b2eefb0f324340c6f7ed1bb2a5e3a",
+    "results/v4_review/v4_6_integrated_application_study/manifest.json": "b326c0742056ebdd79ee1528d3eb3b7106ea063bd093a171cf323e5c9cfd5c6a",
+    "results/v4_review/v4_8_review_corrections/manifest.json": "5168d26e045649f486175918309bf442bdc4939bf0c8f74e0fa8a7aff6408365"
+  },
+  "common": {
+    "arm_ids": [
+      "fourbar",
+      "span_matched_gearbox",
+      "identity_on_shared_q"
+    ],
+    "domains": [
+      "historical_b",
+      "full_paired"
+    ],
+    "force_magnitude_for_loss": 0.25,
+    "q_feed": 0.1,
+    "acceptance": {
+      "allow_unexplained_status_flip": false,
+      "grouping": [
+        "objective",
+        "domain"
+      ],
+      "max_relative_change": 0.02,
+      "minimum_common_nonzero_fraction_passing": 0.95,
+      "on_unresolved": "retain the represented discrete result and report the failed resolution condition",
+      "refine_one_error_source_at_a_time": true,
+      "require_same_feasibility_classification": true,
+      "zero_absolute_change": 1e-08
+    }
+  },
+  "B": {
+    "id": "p05b_timed_01",
+    "case_id": "span_j1_175_j2_175",
+    "bank_id": "application",
+    "task_id": "application_000",
+    "direction": [
+      0,
+      1
+    ],
+    "duration": 9.293210426824375,
+    "grid_n": 65,
+    "edge_samples": 32,
+    "policies": {
+      "with_waits": "timed_loss",
+      "no_waits": "timed_loss_no_wait"
+    },
+    "new_ticks": [
+      256,
+      128
+    ],
+    "archived_ticks": {
+      "65/32": [
+        512
+      ],
+      "129/32": [
+        256
+      ]
+    },
+    "tick_pairs": [
+      [
+        128,
+        256
+      ],
+      [
+        256,
+        512
+      ]
+    ],
+    "decision_pair": [
+      256,
+      512
+    ],
+    "new_unique_rows": 24,
+    "archived_rows": 24,
+    "groups": 12,
+    "keys_per_group": 3,
+    "route_diagnostics": {
+      "fractions_including_endpoints": 513,
+      "interpretation": "descriptive_only",
+      "exact_wait_fraction": true,
+      "longest_move_fraction_of_deadline": true,
+      "minimum_moving_q_speed": true,
+      "moving_time_weighted_inverse_cdf_quantiles": [
+        0.1,
+        0.5
+      ]
+    },
+    "dispatch": {
+      "before_graph_and_solve": true,
+      "physical_tasks": 1,
+      "timed_slots_per_new_clock_per_writer": 12,
+      "primary_slots": 0,
+      "archived_clock_solves": 0
+    },
+    "decision_rule": "All four groups at 65/32/256 vs 65/32/512, independently of coarse clock and spatial verdicts. Report coverage and exclusions.",
+    "spatial_pair": [
+      [
+        65,
+        32,
+        256
+      ],
+      [
+        129,
+        32,
+        256
+      ]
+    ],
+    "comparison_axes": [
+      "timed_ticks",
+      "timed_ticks",
+      "timed_grid"
+    ],
+    "independent_motion_comparisons_per_pair": 12
+  },
+  "R": {
+    "id": "p05r_primary_01",
+    "cases": [
+      "span_j1_095_j2_095",
+      "span_j1_145_j2_145",
+      "span_j1_175_j2_175"
+    ],
+    "bank_order": [
+      "neutral",
+      "application"
+    ],
+    "task_ids_by_bank": {
+      "application": [
+        "application_000",
+        "application_001",
+        "application_002",
+        "application_003"
+      ],
+      "neutral": [
+        "neutral_000",
+        "neutral_001",
+        "neutral_002",
+        "neutral_003"
+      ]
+    },
+    "objectives": [
+      "travel",
+      "load",
+      "loss"
+    ],
+    "settings_grid_edge": [
+      [
+        33,
+        16
+      ],
+      [
+        65,
+        16
+      ],
+      [
+        65,
+        32
+      ]
+    ],
+    "comparison_axes": [
+      "grid",
+      "edge_samples"
+    ],
+    "comparison_setting_indices": [
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        2
+      ]
+    ],
+    "pivot": [
+      65,
+      16
+    ],
+    "report_at": [
+      65,
+      32
+    ],
+    "timing_applicable": false,
+    "timed_ticks": null,
+    "blocks": 24,
+    "keys_per_setting": 432,
+    "new_unique_rows": 1296,
+    "groups": 12,
+    "keys_per_group": 72,
+    "control_at_report_setting": {
+      "arm_task_domain_records": 144,
+      "load_queries": [
+        0.25,
+        0.5,
+        0.75,
+        1.0
+      ],
+      "special_points": [
+        "unconstrained",
+        "each_limiting_load"
+      ],
+      "capture": "within each 65/32 batch, separate from objective slots"
+    },
+    "selection_per_bank": {
+      "absent_categories": "show explicitly",
+      "adverse": "most negative common finite paired contrast below zero",
+      "contrast": "fourbar minus span-matched gearbox sustained capacity of the load-optimal route in full_paired",
+      "endpoint_limited": "first lexicographic pair with a verified endpoint-limited load optimum on either compared arm",
+      "exploratory_case": "span_j1_145_j2_145",
+      "fixed": "first lexicographic (case_id, task_id) in the scope",
+      "null": "smallest absolute common finite paired contrast",
+      "tie_break": [
+        "case_id",
+        "task_id"
+      ]
+    },
+    "paired_keys_per_setting": 144
+  },
+  "published": {
+    "v6": {
+      "folder": "docs/software/planning/codex/PLANAR_P05A/timing_v6/verification",
+      "index_sha256": "34e4761b6cfc171f18d22980bacbf76ba06bf52f0980f401766fbcc2767f7455",
+      "member_count": 104,
+      "grid_n": 65,
+      "edge_samples": 32,
+      "timed_ticks": 512,
+      "science_sha256": "02fbcf7e03d0e770a4e5869f992db4c405c86d82d8b4d99c68be6981b1a6eb4c",
+      "run_id": "p05a_probe_timing_v6",
+      "manifest_sha256": "e8d2551ce79842bb34ca93cceb6b985c2e3e482d3786a97b88f4814b42fcff49",
+      "graph_sha256": "30ff646d0c932f4652d18704bcc7a1e9b3f5b473ccc46de60096c7ca724f7d4c",
+      "source_revision": "5a352b743e416395c49eaa26281c898f6519ed63",
+      "admission_revision": "2c1bb4ff26ac592c56771810f07757dc034bff7e"
+    },
+    "study_a": {
+      "folder": "docs/software/planning/codex/PLANAR_P05A/spatial_v1/verification",
+      "index_sha256": "1571cd8c7ab610ab306838ce3e1bcce88a366b3641440dc6f59c3b7541c60f03",
+      "member_count": 68,
+      "grid_n": 129,
+      "edge_samples": 32,
+      "timed_ticks": 256,
+      "science_sha256": "d8659e6ec53e259c96465c52178cd1ddd6a84d057eb89ab79cf71af17e53f1c7",
+      "run_id": "p05a_probe_spatial_v1",
+      "manifest_sha256": "299b1a4ba0abbc45aca085ae248134d05bb35e15273900cc99fbe0fe9d2515b8",
+      "graph_sha256": "964e51b0d74bc6c2efa0548a52d07251ba2346be8218d6dc10741c9cd755e15d",
+      "source_revision": "d6356b83828a5f879ab9c2fb01d2bcc61ccace59",
+      "admission_revision": "4a2b3d6e7078d92efa796a9c8e5f871a46b0e518"
+    }
+  },
+  "proposed_limits": {
+    "authority": "proposal_only",
+    "clock": "per study, from first metered preparation through required offline validation and report",
+    "workers": 1,
+    "numerical_threads": 1,
+    "starts_per_study": 1,
+    "numerical_retries": 0,
+    "sample_target_ms": 200,
+    "warn_over_ms": 2000,
+    "single_stop_over_ms": 5000,
+    "cumulative_flagged_stop_over_ms_per_phase": 10000,
+    "sampled_tree_early_stop_MiB": 3584,
+    "operating_ceiling_MiB": 4096,
+    "B": {
+      "total_cpu_h": 32,
+      "total_wall_h": 48,
+      "each_of_three_phases_cpu_h": 10,
+      "each_of_three_phases_wall_h": 14,
+      "other_cpu_h": 2,
+      "other_wall_h": 6
+    },
+    "R": {
+      "total_cpu_h": 24,
+      "total_wall_h": 36,
+      "each_of_three_phases_cpu_h": 7,
+      "each_of_three_phases_wall_h": 10,
+      "other_cpu_h": 3,
+      "other_wall_h": 6
+    }
+  },
+  "new_slots": 1320,
+  "status_if_complete": [
+    "reduced_verified_stable_on_tested_steps",
+    "reduced_verified_with_limitations"
+  ],
+  "status_if_incomplete": "incomplete_execution",
+  "full_campaign_credit": 0
+}
