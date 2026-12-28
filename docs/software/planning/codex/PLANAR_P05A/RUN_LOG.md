@@ -808,3 +808,32 @@ edit to launch authority, retry count, memory stop, padded proof cap,
 owner approval, tick count and predecessor censor status exited 1 as
 expected. Independent review identified proof padding in the forecast.
 The final sensitivity table includes it. No scientific credit was added.
+
+### Committed proposal checks
+
+At `ae85c412`, the default worksheet and host commands exited 0.
+The host record matched the earlier receipt apart from the checked
+revision. The draft digest matched progress. The diff from `4ff8fae2`
+was empty for the registries, admissions, v6 evidence, configuration,
+source, tests and result trees. Independent arithmetic checked the CPU
+partitions, per-slot and combined work limits and all 64 proof tile tails.
+
+Using the same single-threaded environment and project paths, the
+following focused software checks passed in 72.05 s, exit 0, with
+**62 passed, zero failures and zero skips**. No application or numerical
+code changed. This review did not repeat the v6 regression suite or
+run any scientific jobs.
+
+```sh
+T=tests/planar_paths
+python3 -IB -c '
+import sys, pytest
+from pathlib import Path
+repo = Path.cwd()
+sys.path[:0] = [str(repo/"src"), str(repo/"scripts"), str(repo/"tests/planar_paths")]
+raise SystemExit(pytest.main(sys.argv[1:]))
+' -p no:cacheprovider -q "$T/test_p05a_memory.py" "$T/test_p05a_memory_monitored.py" "$T/test_p05a_registry.py" "$T/test_p05a5_launch_readiness.py" --junitxml="$O/tests.xml"
+```
+
+Here `O` points to a disposable directory outside the checkout. Await the
+owner's decision on CPU, elapsed time and sampled RSS before proceeding.
