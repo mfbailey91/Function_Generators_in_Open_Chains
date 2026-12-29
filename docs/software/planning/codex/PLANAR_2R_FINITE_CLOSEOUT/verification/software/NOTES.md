@@ -56,3 +56,17 @@ logs to inspect every failure. The numerical driver uses a sibling
 sleep assertion as in [the operator procedure](../procedures/launch-once.py.txt).
 The files in study_b identify the sole launch. Never use launch to
 inspect status. Private keys and host custody are excluded.
+
+## Study R qualification
+
+The R source [14cf9bb3](S_R/checks.json) and admission
+[7bb623ea](A_R/checks.json) each had 429/429 focused and 3,473/3,474
+direct full passes. The same inherited custody case passed with all six
+pinned inputs for both candidates. No skips. Both isolated monitor
+controls passed on each candidate. Project and timing checks passed
+with both prior censors preserved. The only admission delta is
+`admissions/p05r_primary_01.json`. See the R logs.zip files for each
+partition command and receipt. The [fresh reduced rehearsal](S_R-disposable/disposable-R.json)
+verified 18 primary records with zero timing work. The four forced
+stops again returned exit 1, zero credit. The exact B manifest in the
+durable R clone matches the authenticated B settlement.

@@ -94,3 +94,15 @@ All 24 fresh slots and 36 comparisons are present. All 12 timing groups
 are resolution limited. There is no common integrity failure. The
 separate primary-only R registration can proceed after qualification
 on this clean source. Keep the original B checkout and ledger sealed.
+
+## 2026-12-29 09:35:50 UTC · Study R started
+
+R source `14cf9bb369b14ce8b20aa25b7fb3895480a02902` contains the B evidence.
+R admission `7bb623ea3f32d9a7b1aadb1f4847bf531cb86efa` adds only the R
+registration. Host, roster, archive, 12 locks, resource and independent
+[software checks](verification/software/NOTES.md) passed. The
+[one R start](verification/study_r/launch.json) was spent. On recovery,
+read `finite2r status R` from a reporting checkout on the same host.
+Both starts are consumed. Do not relaunch either study. The initial
+sample showed generation at 33/16. No primary or control credit before
+settlement. Keep both execution checkouts sealed during readback.
