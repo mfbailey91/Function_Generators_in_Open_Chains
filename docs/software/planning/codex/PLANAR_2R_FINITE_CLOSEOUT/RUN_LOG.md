@@ -119,3 +119,35 @@ Seven of twelve groups passed. The other five remain resolution
 limited. No fresh work remains in either numerical grant. Neither
 may be restarted. The derived atlas still requires browser and
 arithmetic checks before its own publication.
+
+## 2026-12-29 16:25 UTC · Reduced review packet verified
+
+Disposition `reduced_verified_with_limitations`. Renderer and
+readback arithmetic `839d5b705f55bf56bb1d8c54aaab84fc10509145`.
+[Atlas source](arithmetic.json) `aed19450b5ba419a02e0b3b81378b056e7733e5d`.
+Derived admission `3ce98559ae054f3f509601d3f939f8c7a3e02021`.
+Packet `1c0970849951dc7e7ecbd7e123e08a2b2fa2a96a`. The hash of the
+packet checksum file is
+`05c8659a8088380eed76212610a0b363d64125196ecfb9e64333cb11ab0f0d4b`.
+
+The independent arithmetic check joined 24 archived references and
+1,320 fresh outcomes, checked all 900 comparisons, 144 control keys
+and 432 paired contrasts. Seven of 24 numerical groups passed.
+The browser checked 24 blocks, 144 start/goal pairs against the
+bank and forward kinematics, every step of the 48 schedules, the
+nine CSV downloads against the portable reports, the decisions
+download, filters and widths of 390, 768 and 1,280 px. No network
+requests. The [documented reproduction](REPRODUCE.md) exited 0
+including byte-for-byte rendering, both public readbacks and all
+25 packet checksums. [Final logs](verification/reproduction.log).
+
+The [final software check](verification/software/Final/checks.json)
+on the committed packet passed 429/429 focused, 3,473/3,474 direct
+and 3,474/3,474 with the separately verified six-input V4.7 case.
+Zero skips. Both isolated monitor controls passed. The two prior
+fine censors remain censored. No historical result or threshold changed.
+
+Both single-use grants are spent. No numerical retries, transfers,
+new calibration credit or population credit. The operating ceilings
+used sampled RSS, which can miss transient peaks. Owner review is
+pending on draft PR #37. No merge or release.
