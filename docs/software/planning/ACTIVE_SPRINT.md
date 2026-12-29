@@ -1,5 +1,13 @@
 # Active sprint
 
+## Finite planar 2R continuation
+
+The [finite closeout](codex/PLANAR_2R_FINITE_CLOSEOUT/RUNBOOK.md) on
+`codex/planar-2r-finite-closeout` starts at the Study A publication.
+Studies B and R have separate grants, admissions and receipts. See
+[progress](codex/PLANAR_2R_FINITE_CLOSEOUT/progress.json) before any
+launch. The reduced scope carries zero full-campaign credit.
+
 ## Planar path study on `codex/planar-load-paths`
 
 **Current focus on this branch.** On 2026-12-16 the owner returned the

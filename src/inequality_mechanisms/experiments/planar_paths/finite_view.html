@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'">
+<title>Planar 2R · Transmission atlas</title>
+<style>
+:root{--ink:#132d39;--teal:#08796f;--rust:#ae5129;--pale:#e5ede7;--line:#d6dcd4;--paper:#f6f5ef;--muted:#526570}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.53 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+header{background:var(--ink);color:#fdfaf3;border-top:4px solid #59b7a8}
+.wrap{margin:auto;width:min(1220px,92vw)}.bar,.between,.controls,nav,.legend{display:flex;gap:14px;flex-wrap:wrap;align-items:center}.bar,.between{justify-content:space-between}.bar{padding:18px 0}.mark{display:flex;align-items:center;gap:12px}.mark b,small,.label,th,label{font-size:11px;text-transform:uppercase;letter-spacing:.105em;font-weight:650}.mark b{font-size:12px}.tag{border:1px solid #718690;color:#f5f5eb;padding:5px 12px;border-radius:24px;font-size:12px;letter-spacing:.04em}
+h1,h2,h3{font-family:Georgia,serif;line-height:1.12;font-weight:400;margin:0}h1{font-size:clamp(31px,4vw,57px);letter-spacing:-.035em}h2{font-size:clamp(25px,3vw,38px);letter-spacing:-.025em;margin-bottom:8px}h3{font-size:25px}header p{color:#d4e4df;margin:12px 0 24px;max-width:790px}nav{gap:6px}button,select{background:white;color:var(--ink);font:inherit;cursor:pointer;border:1px solid #acbcb7;padding:9px 13px;border-radius:6px;max-width:100%}button:hover{background:#ddeadf}button:focus-visible,select:focus-visible{outline:3px solid #e8a646}nav button{border:none;color:#cbdedb;background:none;font-size:14px;padding:12px 18px;border-radius:7px 7px 0 0}nav button:hover{background:#234856}nav button.on{color:var(--ink);background:var(--paper);font-weight:650}
+main{padding:26px 0}p{margin:6px 0 13px}.muted,.note,footer,label{color:var(--muted)}.note,footer{font-size:13px}.notice{padding:11px 15px;border-left:3px solid var(--rust);background:#f9ecdd;margin:0 0 18px}.controls{gap:15px;margin:12px 0 18px}select{display:block;margin-top:5px;font-size:14px;letter-spacing:normal;text-transform:none;font-weight:450;width:100%}label{flex:1;min-width:135px}.fm2r .m-controls select{width:auto;margin-top:0}.fm2r label{letter-spacing:normal;text-transform:none;color:inherit}
+.card{border:1px solid var(--line);border-radius:12px;background:#fffefa;padding:18px 20px;margin:0 0 18px;min-width:0}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:14px}.cards .card{border-top:3px solid var(--teal)}.kpi{font:36px/1.3 Georgia,serif;margin:6px 0}.label,small{color:var(--teal)}.table{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;font-size:14px;white-space:nowrap}th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:right}td:first-child,th:first-child{text-align:left}th{color:var(--muted);background:#f0f2ed}tr.active{background:#e0f0e8}td button{border:none;background:none;color:var(--teal);padding:1px;font-weight:600}.teal{color:var(--teal)}.rust{color:var(--rust)}.legend{font-size:13px;margin:12px 0}.legend i{display:inline-block;width:10px;height:10px;border-radius:100%;margin:0 5px 0 0}
+.spark{position:relative;height:18px;width:220px;background:linear-gradient(#d8ded5,#d8ded5) center/100% 1px no-repeat}.spark i,.spark b{position:absolute;top:4px;width:10px;height:10px;background:var(--teal);border-radius:50%;transform:translateX(-50%)}.spark b{border-radius:1px;top:5px;width:8px;height:8px;background:var(--rust);transform:translateX(-50%) rotate(45deg)}.spark span{position:absolute;top:8px;background:#6f9293;height:2px}.spark em{position:absolute;border:1px solid #42535e;height:16px;top:1px}.tag2{font:12px/1.5 system-ui;display:inline-block;color:var(--teal);padding:4px 9px;background:var(--pale);border-radius:6px}.downloads{display:flex;flex-wrap:wrap;gap:10px}.downloads button{font-size:13px}pre,code{font-size:12px;word-break:break-all;white-space:pre-wrap}summary{color:var(--teal);cursor:pointer;font-weight:600}details{padding:12px 0}footer{padding:24px 0 36px;border-top:1px solid var(--line)}[hidden]{display:none!important}#view{min-height:360px}
+@media(max-width:700px){.wrap{width:94vw}nav{flex-wrap:nowrap;overflow:auto;gap:0}nav button{padding:11px 8px;font-size:12px;flex:1;white-space:nowrap}.card{padding:13px}.controls{gap:8px}label{min-width:42%}main{padding-top:17px}.tag{font-size:11px}.cards{gap:0}header p{font-size:14px}.kpi{font-size:30px}.bar{gap:6px}.spark{width:140px}th,td{padding:9px 7px}}
+</style></head>
+<body><header><div class="wrap"><div class="bar"><div class="mark"><svg width="50" height="30" viewBox="0 0 50 30" fill="none" stroke-width="2.5" aria-hidden="true"><path d="M5 24L22 5L44 16" stroke="#78cfbd"/><g stroke="#f1dec6" fill="#132d39"><circle cx="5" cy="24" r="4"/><circle cx="22" cy="5" r="4"/><circle cx="44" cy="16" r="4"/></g></svg><b>Planar 2R &nbsp; / &nbsp; Research atlas</b></div><span id="state" class="tag"></span></div>
+<h1 id="title">Travel, load and loss</h1><p id="intro"></p><nav aria-label="Research views"></nav></div></header>
+<main class="wrap"><div id="notice" class="notice" hidden></div><div id="view"></div></main>
+<footer class="wrap">Mounted U → Q → X coordinates · Dimensionless quasistatic model · Unit rate and effort constraints<br>Each objective selects its own route. Three symmetric cases cannot establish population, asymmetric or hardware performance. Human review pending.</footer>
+<script>
+/* MOTION */
+</script>
+<script>
+"use strict";
+const data=/* DATA */;
+const $=id=>document.getElementById(id), el=(tag,cls="",txt="")=>{const e=document.createElement(tag);e.className=cls;e.textContent=txt;return e};
+const ref=data.mode==="references",fixture=data.mode==="fixture",V=$("view");
+const fmt=(n,p=5)=>n===null||n===""||n===undefined||!Number.isFinite(+n)?"—":Number(n).toFixed(p);
+const pct=n=>n==null?"—":fmt(100*n,2)+"%";
+const names={study_a:"Study A",v6:"Timing v6",fresh:"Fresh",fourbar:"Four-bar",span_matched_gearbox:"Matched gearbox",identity_on_shared_q:"Identity",full_paired:"Full paired",historical_b:"Historical B",travel:"Travel",load:"Load capacity",loss:"Fixed-feed loss",timed_loss:"Waits allowed",timed_loss_no_wait:"No waits",neutral:"Neutral",application:"Application",clock_decision:"256 → 512",coarse_clock:"128 → 256",spatial:"65 → 129",grid:"Grid",edge_samples:"Edge samples",null:"Closest to zero",endpoint_limited:"Sampled endpoint limit",fixed:"Fixed ID",adverse:"Most adverse",exploratory:"Exploratory 145"};
+const label=x=>names[x]||String(x??"—").replaceAll("_"," ");
+const armList=["fourbar","span_matched_gearbox","identity_on_shared_q"],domList=["full_paired","historical_b"],objectives=["travel","load","loss"];
+const arms=armList.map(x=>[x,label(x)]),domains=domList.map(x=>[x,label(x)]);
+function node(tag,text,cls="",parent=V){let n=el(tag,cls,text);parent.append(n);return n}
+const card=()=>node("section","","card"),buttons=(parent,txt,fn)=>{let b=node("button",txt,"",parent);b.onclick=fn;return b};
+function filter(group,name,id,values){const l=node("label",name,"",group),s=node("select","","",l);s.id=id;for(const v of values){let [key,text]=Array.isArray(v)?v:[v,label(v)];s.add(new Option(text,key))}return s}
+function table(where,columns){const box=node("div","","table",where),t=node("table","","",box),r=t.createTHead().insertRow();columns.forEach(c=>node("th",c,"",r));let b=t.createTBody();return (items,cls="")=>{let z=b.insertRow();z.className=cls;for(let item of items){let x=z.insertCell();if(item instanceof Node)x.append(item);else x.textContent=item??"—"}return z}}
+function kpi(host,title,n,msg){const d=node("div","","card",host);node("small",title,"",d);node("div",n,"kpi",d);node("div",msg,"note",d)}
+function plot(vals,min,max){const e=el("div","spark"),x=n=>5+90*(max===min?.5:(n-min)/(max-min));if(vals.slice(0,2).every(Number.isFinite)){let line=node("span","","",e);line.style.left=Math.min(...vals.slice(0,2).map(x))+"%";line.style.width=Math.abs(x(vals[1])-x(vals[0]))+"%"}vals.forEach((n,i)=>{if(Number.isFinite(n)){let z=node(["i","b","em"][i],"","",e);z.style.left=x(n)+"%"}});e.title=vals.map(n=>fmt(n)).join(" / ");return e}
+const unique=a=>[...new Set(a)],num=v=>v!==""&&v!==null&&Number.isFinite(+v)?+v:null,span=x=>x.split("_")[2]+"°";
+function plan(){
+ node("h2","When does the four-bar help?");
+ node("p","The same task and mounted limits apply to both transmissions. Lower travel and loss are better. Higher capacity is better.","muted");
+ const f=node("div","","controls"),grid=filter(f,"Grid / edge samples","grid",["65/32","65/16","33/16"]),domain=filter(f,"Route domain","domain",domains),bank=filter(f,"Bank","bank",["all","neutral","application"]),caseId=filter(f,"Span case","case",["all",...unique(data.contrasts.map(r=>r.case_id)).map(id=>[id,span(id)])]);
+ const area=node("div",""),obj=filter(f,"Paired plot","measure",objectives);
+ function draw(){
+  area.replaceChildren();
+  let rows=data.contrasts.filter(r=>r.grid_n+"/"+r.edge_samples===grid.value&&r.domain===domain.value&&[r.bank_id,"all"].includes(bank.value)&&[r.case_id,"all"].includes(caseId.value));
+  const cs=node("div","","cards",area);
+  const stability=o=>data.decisions.R?.by_objective_domain?.find(x=>x.objective===o&&x.domain===domain.value)?.status;
+  for(let o of objectives){let group=rows.filter(r=>r.objective===o),n=k=>group.filter(r=>r.favored===k).length;
+   const medianPct=group.map(r=>num(r.percent)).filter(Number.isFinite).sort((a,b)=>a-b),mid=medianPct.length>>1;
+   const typical=medianPct.length?fmt((medianPct[mid]+medianPct[(medianPct.length-1)>>1])/2,2)+"% over "+medianPct.length+" pairs":"unavailable";
+   let values=group.map(r=>num(r.fourbar_minus_gearbox)).filter(Number.isFinite).sort((a,b)=>a-b),m=values.length>>1,med=values.length?(values[m]+values[(values.length-1)>>1])/2:null;
+   kpi(cs,label(o)+" · Four-bar favored",n("fourbar")+" / "+group.length,n("gearbox")+" gearbox · "+n("tie")+" tied · "+n("unclassified")+" unresolved. Median Δ "+fmt(med)+", range "+fmt(values[0])+" to "+fmt(values.at(-1))+".");
+   const tile=cs.lastElementChild;
+   node("p","Median relative Δ "+typical+".","note",tile);
+   const state=stability(o);
+   if(state)node("strong",state==="pass"?"Both refinement steps passed":"Resolution limited","",tile).style.color=state==="pass"?"var(--teal)":"var(--rust)";
+  }
+  let v=rows.filter(r=>r.objective===obj.value),list=node("div","","card",area);
+  node("h3",label(obj.value)+" by physical task","",list);
+  node("p","● Four-bar     ◆ Matched gearbox     │ Identity     ·     Δ is four-bar minus gearbox. Blank values remain unavailable.","legend",list);
+  const vals=r=>[r.fourbar,r.gearbox,r.identity].map(num),all=v.flatMap(vals).filter(Number.isFinite),lo=Math.min(...all),hi=Math.max(...all);
+  const row=table(list,["Bank / task","Span",fmt(lo,3)+"  —  "+fmt(hi,3),"Four-bar","Gearbox","Identity","Δ","Δ %","Result"]);
+  for(let r of v)row([label(r.task_id),span(r.case_id),plot(vals(r),lo,hi),...vals(r).map(x=>fmt(x)),fmt(r.fourbar_minus_gearbox),fmt(r.percent,2),r.favored==="unclassified"?(r.fourbar_status==="certified_incumbent"?"Optimum unresolved":label(r.classification)):label(r.favored)]);
+  node("p",v.filter(r=>r.sign_reversal==="true").length+" sign reversals from the previous step · "+v.filter(r=>r.same_q_route==="false").length+" different Q routes · "+v.filter(r=>r.comparability_changed==="true").length+" changes in comparability. Descriptive ranges refer to the selected blocks.","note",list);
+  if(v.some(r=>r.fourbar_status==="certified_incumbent"))node("p","The four-bar has a verified feasible path in each unresolved pair. Its optimality gap is still open. Only proven optima enter the medians.","notice",list);
+  node("p","Numerical decisions use all registered groups. Filtering this chart never changes a decision.","note",list);
+ }
+ f.onchange=draw;draw()
+}
+let epoch=0;
+async function expand(block){let stream=new Blob([Uint8Array.from(atob(block),x=>x.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream("gzip"));return JSON.parse(await new Response(stream).text())}
+function explore(){
+ node("h2","Explore the chosen routes");node("p","Choose any 65/32 block. The same motion can be inspected under a different transmission using the fixed-route controls.","muted");
+ const controls=node("div","","controls"),block=filter(controls,"Span and task","block",Object.keys(data.blocks).sort().map(k=>[k,span(k.split("/")[0])+" · "+label(k.split("/")[1])])),arm=filter(controls,"Arm","arm",arms),domain=filter(controls,"Domain","motion-domain",domains),obj=filter(controls,"Objective","objective",objectives);
+ const select=card(),host=card();
+ node("p","Example labels can refer to the same move. Closest to zero is a signed capacity difference. An endpoint limit based on samples carries no continuous certificate.","note");
+ async function draw(){
+  let ticket=++epoch;host.textContent="Reading local route…";select.replaceChildren();
+  const bank=block.value.split("/")[1].split("_")[0];node("small",label(bank)+" · Full-domain capacity selections","",select);
+  const list=node("div","","downloads",select);
+  for(const [name,pick] of Object.entries(data.selections[bank]||{})){
+   const key=pick?pick.case_id+"/"+pick.task_id:null;
+   if(key&&key in data.blocks)buttons(list,label(name)+" · "+span(pick.case_id)+" / "+pick.task_id.slice(-3),()=>{block.value=key;obj.value="load";domain.value="full_paired";draw()});
+   else node("span",label(name)+" · absent","note",list)
+  }
+  const rec=await expand(data.blocks[block.value]);if(ticket!==epoch)return;
+  const group=rec.bundles.filter(b=>b.domain===domain.value),chosen=group.find(b=>b.arm_id===arm.value),peer=group.find(b=>b.arm_id===(arm.value==="fourbar"?"span_matched_gearbox":"fourbar"));
+  host.replaceChildren();window.finiteMotion(host,chosen,rec.maps[chosen.map_sha256],obj.value,peer)
+ }
+ controls.onchange=draw;draw()
+}
+function timed(){
+ node("h2",ref?"Two archived timing settings":"Separate the clock and grid");
+ node("p",ref?"Both the grid and clock change between these archives. A one-factor comparison requires the missing 65/32/256 study.":"The shared 65/32/256 setting isolates two clock changes and one grid change. All use the same exact deadline of 9.293210426824375 s.","muted");
+ if(!ref&&data.decisions.B)node("p","256-tick loss · "+label(data.decisions.B.task_256_tick_loss)+". Check the interval and grid decisions separately in Audit.","notice");
+ const f=node("div","","controls"),arm=filter(f,"Arm","timed-arm",arms),domain=filter(f,"Domain","timed-domain",domains),policy=filter(f,"Wait policy","policy",["timed_loss","timed_loss_no_wait"]);
+ const area=node("div","","card"),host=card();
+ function draw(){
+  area.replaceChildren();let rows=data.timed.filter(r=>r.arm_id===arm.value&&r.domain===domain.value&&r.objective===policy.value).sort((x,y)=>x.grid_n-y.grid_n||x.timed_ticks-y.timed_ticks);
+  node("small","Select a setting for motion playback","",area);
+  let put=table(area,["Grid / samples / ticks","Origin","Loss","Copper","Drag","U travel","Q length","Wait ticks","Outside B (s)"]);
+  let actions=[];
+  for(let r of rows){
+   let b=el("button","",r.grid_n+" / "+r.edge_samples+" / "+r.timed_ticks);
+   let tr=put([b,label(r.origin),fmt(r.value),fmt(r.copper),fmt(r.drag),fmt(r.actuator_travel),fmt(r.metrics?.q_length),r.wait_ticks,fmt(r.metrics?.time_outside_b)]);
+   b.onclick=()=>{area.querySelectorAll("tr").forEach(t=>t.classList.toggle("active",t===tr));host.replaceChildren();if(!r.metrics){node("p",label(r.reason||r.original_status),"",host);return}window.timedMotion(host,r)};actions.push(b)
+  }
+  if(!ref){
+   const route=table(area,["Comparison","Relative gap","Same Q route","Time RMS / max","Arc RMS / max","Verdict"]);
+   for(let r of data.routes.filter(r=>r.arm_id===arm.value&&r.domain===domain.value&&r.objective===policy.value)){
+    let part=s=>r.motion?fmt(r.motion[s].rms_q)+" / "+fmt(r.motion[s].max_q):"—";
+    route([label(r.role),pct(r.relative_change),r.motion?String(r.motion.same_q_vertices_without_waits):"—",part("elapsed_time"),part("q_arc_length"),label(r.verdict)])
+   }
+  }
+  actions[0]?.click()
+ }
+ f.onchange=draw;draw()
+}
+function audit(){
+ node("h2","Evidence and decisions");
+ node("p",ref?"The original two readbacks supply 24 timed references. Fresh slots, control bundles and planned comparisons remain uncredited.":"Each group uses the original 2% relative tolerance and 95% rule for common nonzero optima. The absolute limit for zeros is 10⁻⁸. Missing and unresolved comparisons remain visible.","muted");
+ if(!ref){
+ let c=card(),row=table(c,["Step","Domain","Objective","Pairs","Eligible nonzero","Within tolerance","Worst relative","Decision"]);
+ for(let g of data.groups)row([label(g.role),label(g.domain),label(g.objective),g.comparison_count,g.common_finite_nonzero,pct(g.fraction_nonzero_within_tolerance),pct(g.worst_nonzero?.relative_change),label(g.status)]);
+ for(let [study,d] of Object.entries(data.audit)){const box=card();node("h3","Study "+study+" · "+d.receipt.rows+" verified slots","",box);node("p",fmt(d.cpu_seconds/3600,3)+" CPU h · "+fmt(d.elapsed_seconds/3600,3)+" elapsed h","note",box);let line=table(box,["Phase","CPU s","Elapsed s","Peak MiB","Warnings"]);for(let p of d.phases)line([label(p.phase),fmt(p.cpu_seconds,2),fmt(p.elapsed_seconds,2),fmt(p.peak_bytes/1048576,2),p.flagged_count]);node("code","Manifest "+d.receipt.manifest_sha256,"",box)}
+ }
+ let c=card();node("h3","Offline exports","",c);let links=node("div","","downloads",c);
+ const files={...data.exports,"decisions.json":JSON.stringify({mode:data.mode,groups:data.groups,decisions:data.decisions,audit:data.audit},null,2)};
+ for(const [n,text] of Object.entries(files))buttons(links,n,()=>{let a=el("a");a.download=n;a.href=URL.createObjectURL(new Blob([text],{type:n.endsWith("csv")?"text/csv":"application/json"}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)});
+ node("p","Signed work, copper loss and drag use the normalized model. Fixed-feed loss and timed loss answer different questions. Memory sampling may miss short peaks.","note",c)
+}
+$("state").textContent=ref?"References only · 0 / 1,320 fresh":fixture?"Software fixture · zero credit":"1,320 verified outcomes · "+data.groups.filter(g=>g.status==="pass").length+" / 24 stable groups";
+$("intro").textContent=ref?"Inspect the recorded motions for one shared physical transfer. The new finite study is pending.":"Three symmetric span cases, eight moves, two route domains. Each objective has its own optimized route. Percent differences use the matched gearbox as the reference.";
+if(fixture||ref){$("notice").hidden=false;$("notice").textContent=fixture?"Synthetic software test. No scientific credit.":"Incomplete execution. No new B or R evidence. The results below are verified v6 and Study A references only."}
+for(let [name,fn] of (ref?[["Timing",timed],["Audit",audit]]:[["Planning",plan],["Motions",explore],["Timing",timed],["Audit",audit]])){
+ let b=buttons(document.querySelector("nav"),name,()=>{epoch++;V.replaceChildren();document.querySelectorAll("nav button").forEach(n=>{n.classList.toggle("on",n===b);n.setAttribute("aria-pressed",String(n===b))});fn()});
+}
+document.querySelector("nav button").click();
+</script></body></html>

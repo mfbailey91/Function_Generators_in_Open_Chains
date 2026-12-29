@@ -15,6 +15,7 @@ from inequality_mechanisms.audits.p05a_memory import (
     VerifiedGraphDimensions,
     verify_runtime_dimensions,
 )
+from inequality_mechanisms.experiments.planar_paths.finite_roster import check_dispatch
 from inequality_mechanisms.experiments.planar_paths.load_lattice import (
     NestedLattice,
     attach_task,
@@ -77,6 +78,13 @@ _ASSURANCE = {
     "loss": "nominal fixed-feed loss and matched-feasible models",
     "timing": "exact horizon with charged waits and without waits",
 }
+
+
+def finite_coverage(study: str) -> dict[str, str]:
+    keys = (
+        ("geometry", "timing") if study == "B" else ("geometry", "travel_load", "loss")
+    )
+    return {key: _ASSURANCE[key] for key in keys}
 
 
 def _probe_task(
@@ -567,7 +575,7 @@ def _evaluate_arrays(
             timelines=False,
             emit=emit,
             timing_engine=(timing_engine or StreamedTiming())
-            if config.get("study_id") == P05A_STUDY_ID or not primary
+            if ticks is not None and (sampled_direction_policy or not primary)
             else None,
             primary_loss=primary,
         )
@@ -596,7 +604,7 @@ def _observation(
     *,
     grid_n: int,
     edge_n: int,
-    ticks: int,
+    ticks: int | None,
     routes: list[dict[str, Any]],
     timed: list[dict[str, Any]],
     certificate_counts: list[dict[str, Any]],
@@ -755,12 +763,14 @@ def iter_calibration_case(
     *,
     grid_n: int,
     edge_n: int,
-    ticks: int,
+    ticks: int | None,
     emit: Emit,
     scope: str = "calibration",
     include_timed: bool = True,
     include_primary: bool = True,
     work_contracts: Mapping[tuple[str, str, str], TimingWorkContract] | None = None,
+    finite_family: str | None = None,
+    finite_fixture: bool = False,
 ) -> Iterator[dict[str, Any]]:
     """Yield frozen task observations from one shared cold case and setting.
 
@@ -781,10 +791,25 @@ def iter_calibration_case(
     roster = scopes[scope]
     if case_id not in roster["case_ids"]:
         raise ValueError(f"case lies outside the frozen {scope} inventory")
-    _frozen_setting(
-        protocol, grid_n, edge_n, ticks, single_axis=(scope == "calibration")
-    )
-
+    if finite_family is not None:
+        if scope != "calibration":
+            raise ValueError("finite roster requires the frozen calibration inputs")
+        selected = check_dispatch(
+            protocol,
+            finite_family,
+            (grid_n, edge_n, ticks, case_id),
+            fixture=finite_fixture,
+            primary=include_primary,
+            timed=include_timed,
+            work=work_contracts,
+        )
+    else:
+        if finite_fixture or ticks is None:
+            raise ValueError("legacy calibration requires its original clock")
+        selected = None
+        _frozen_setting(
+            protocol, grid_n, edge_n, ticks, single_axis=(scope == "calibration")
+        )
     timing_scope = config["p04_losses"]["timed_sensitivity"]["scope"]
     timed_tasks = (
         {
@@ -804,6 +829,11 @@ def iter_calibration_case(
         if include_primary
         else set()
     )
+    if selected is not None:
+        if not selected.issubset(wanted):
+            raise ValueError("finite tasks lie outside the frozen matrix")
+        wanted.intersection_update(selected)
+        timed_tasks.intersection_update(selected)
     groups: dict[tuple[float, float], list[tuple[str, IntegratedMotionTask]]] = {}
     found = set()
     for bank in protocol.task_bank["banks"]:
@@ -868,7 +898,7 @@ def iter_calibration_case(
             if timed_ticks is not None and work_contracts is not None:
                 contract = work_contracts[case_id, bank_id, task.task_id]
                 contract.check_input(
-                    case_id, bank_id, task.task_id, grid_n, edge_n, ticks
+                    case_id, bank_id, task.task_id, grid_n, edge_n, timed_ticks
                 )
                 contract.check_model(nominal_loss_model(config))
                 identity = _measured_graph(
@@ -911,6 +941,9 @@ def iter_calibration_case(
                 schema=P05A_OBSERVATION_SCHEMA if candidate else CALIBRATION_SCHEMA,
                 scope=scope,
             )
+            if finite_family is not None:
+                observation["scope"] = f"finite_{finite_family}"
+                observation["coverage"] = finite_coverage(finite_family)
             if measured is not None:
                 observation["measured_graph"] = measured
             observation["task"].update({"x_start": task.x_start, "x_goal": task.x_goal})

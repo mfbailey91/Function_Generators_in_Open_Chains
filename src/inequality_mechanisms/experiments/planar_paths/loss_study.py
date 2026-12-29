@@ -1175,6 +1175,7 @@ def evaluate_loss_task(
                 output.append(record)
         if timing_engine is not None:
             _timing_event(emit, "arm_loss_completed", arm_id=name)
+        if timing_engine is not None or successor:
             del prepared, nominal_constraints, wait_constraints, constraints, evaluated
     return output
 

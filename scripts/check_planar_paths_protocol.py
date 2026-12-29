@@ -11,6 +11,7 @@ from typing import Any
 
 from inequality_mechanisms.audits.planar_paths import inspect_planar_run
 from inequality_mechanisms.audits.v4_production_guard import (
+    FINITE_MISSION_REL,
     load_mission_registry,
     verify_mission_locks,
 )
@@ -40,6 +41,23 @@ def _require(condition: bool, message: str) -> None:
         raise ValueError(message)
 
 
+def _verify_review_branch(repo: Path, original: str) -> None:
+    """Read-only custody review on the original or its pinned continuation."""
+    _require(original == "codex/planar-load-paths", "Unexpected original branch")
+    branch = _git(repo, "branch", "--show-current")
+    if branch == original:
+        return
+    _require(branch == "codex/planar-2r-finite-closeout", "Unknown review branch")
+    continuation = load_mission_registry(repo, mission_path=FINITE_MISSION_REL)
+    _require(
+        continuation.branch == branch
+        and _git(repo, "merge-base", continuation.base_commit, "HEAD")
+        == continuation.base_commit,
+        "Review requires the registered Study A ancestry",
+    )
+    verify_mission_locks(repo, continuation)
+
+
 def check_planar_paths(repo: Path) -> dict[str, Any]:
     """Verify the authorized scope and input custody without creating result roots."""
     mission_path = PACKET / "mission.json"
@@ -48,11 +66,7 @@ def check_planar_paths(repo: Path) -> dict[str, Any]:
     consent = mission["owner_authorization"]
     progress = _read(repo, PACKET / "progress.json")
     stages = tuple(stage["id"] for stage in mission["stages"])
-    _require(
-        _git(repo, "branch", "--show-current") == registry.branch
-        and registry.branch == "codex/planar-load-paths",
-        "Review this activation from the separate planar implementation branch",
-    )
+    _verify_review_branch(repo, registry.branch)
     _require(
         stages == tuple(consent["activated_stages"]) == EXPECTED_STAGES
         and set(progress["stages"]) == set(EXPECTED_STAGES)

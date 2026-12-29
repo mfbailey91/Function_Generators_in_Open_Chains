@@ -1,0 +1,195 @@
+"""Independent, record-level arithmetic for the two published finite readbacks."""
+
+from collections import Counter, defaultdict
+import csv
+import hashlib
+import json
+import sys
+from pathlib import Path
+from statistics import median
+
+if not __debug__:
+    raise SystemExit("Assertions required")
+repo = Path.cwd()
+folder = repo / "docs/software/planning/codex/PLANAR_2R_FINITE_CLOSEOUT"
+root = repo / "results/planar_paths/planar_2r_finite_closeout_v1"
+inputs = folder / "inputs"
+b = root / "p05b_timed_01"
+r = root / "p05r_primary_01"
+
+
+def rows(path):
+    with path.open(newline="") as stream:
+        return list(csv.DictReader(stream))
+
+
+def read(path):
+    return json.loads(path.read_bytes())
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def key(row, fields):
+    return tuple(row[k] for k in fields.split())
+
+
+def index(records, fields):
+    data = {key(x, fields): x for x in records}
+    assert len(data) == len(records)
+    return data
+
+
+summary = {}
+for tag, path in (("B", b), ("R", r)):
+    doc = read(path / "manifest.json")
+    auth = read(
+        folder / "verification" / ("study_" + tag.lower()) / "authenticated.json"
+    )
+    assert auth["host_authenticated"] and auth["manifest_sha256"] == digest(
+        path / "manifest.json"
+    )
+    assert all(
+        digest(path / f) == v["sha256"] and (path / f).stat().st_size == v["bytes"]
+        for f, v in doc["members"].items()
+    )
+    assert auth["state"] == doc["state"] == "verified" and doc["numerical_retries"] == 0
+    summary[tag] = dict(
+        manifest_sha256=auth["manifest_sha256"],
+        scientific_sha256=auth["scientific_sha256"],
+    )
+shared = "case_id bank_id task_id arm_id domain objective"
+slot = "study " + shared + " origin grid_n edge_samples timed_ticks"
+fresh = rows(b / "report/fresh.csv") + rows(r / "report/fresh.csv")
+assert len(fresh) == 1320
+assert index(fresh, slot).keys() == index(rows(inputs / "fresh_keys.csv"), slot).keys()
+refs = rows(b / "report/references.csv")
+assert len(refs) == 24
+assert (
+    index(refs, slot).keys()
+    == index(rows(inputs / "timed_references.csv"), slot).keys()
+)
+obs = index(fresh + refs, slot)
+assert Counter(x["status"] for x in fresh) == {
+    "success": 1293,
+    "certified_incumbent": 27,
+}
+assert all(x["feasible"] == "true" for x in fresh)
+groups = defaultdict(Counter)
+joins = rows(b / "report/comparisons.csv") + rows(r / "report/comparisons.csv")
+planned = rows(inputs / "comparisons.csv")
+assert len(joins) == len(planned) == 900
+fields = " ".join(planned[0])
+assert index(planned, fields).keys() == index(joins, fields).keys()
+for j in joins:
+    pair = []
+    for side in ("coarse", "fine"):
+        x = obs[
+            key(
+                j,
+                "study "
+                + shared
+                + " "
+                + " ".join(side + "_" + k for k in ["origin", "grid", "edge", "ticks"]),
+            )
+        ]
+        assert x["status"] == j[side + "_status"] and x["value"] == j[side + "_value"]
+        assert x["witness_sha256"] == j[side + "_witness_sha256"]
+        pair.append(x)
+    if any(x["status"] == "certified_incumbent" for x in pair):
+        verdict = "unavailable_objective"
+        assert j["relative_change"] == ""
+    else:
+        left, right = [float(x["value"]) for x in pair]
+        assert min(left, right) > 0
+        delta = abs(right - left) / left
+        assert delta == float(j["relative_change"])
+        verdict = "nonzero_pass" if delta <= 0.02 else "nonzero_tail"
+    assert j["verdict"] == verdict
+    groups[key(j, "study role domain objective")][verdict] += 1
+assert len(groups) == 24
+for tag, path in (("B", b), ("R", r)):
+    reported = read(path / "report/groups.json")
+    assert len(reported) == 12
+    for g in reported:
+        counts = groups[(tag, *key(g, "role domain objective"))]
+        assert counts == g["classification_counts"]
+        n = counts["nonzero_pass"] + counts["nonzero_tail"]
+        passes = (
+            n > 0
+            and not counts["unavailable_objective"]
+            and 100 * counts["nonzero_pass"] >= 95 * n
+        )
+        assert passes == (g["status"] == "pass")
+    summary[tag]["groups_passed"] = sum(x["status"] == "pass" for x in reported)
+    summary[tag]["classes"] = dict(
+        sum((v for k, v in groups.items() if k[0] == tag), Counter())
+    )
+controls = rows(r / "report/controls.csv")
+assert len(controls) == 144 and len(set(x["bundle_sha256"] for x in controls)) == 144
+assert (
+    index(controls, "case_id bank_id task_id arm_id domain grid_n edge_samples").keys()
+    == index(
+        rows(inputs / "control_keys.csv"),
+        "case_id bank_id task_id arm_id domain grid_n edge_samples",
+    ).keys()
+)
+contrasts = rows(r / "report/contrasts.csv")
+assert len(contrasts) == 432
+index(contrasts, "case_id bank_id task_id domain objective grid_n edge_samples")
+for c in contrasts:
+
+    def value(arm):
+        s = (
+            "R",
+            *key(c, "case_id bank_id task_id"),
+            arm,
+            *key(c, "domain objective"),
+            "fresh",
+            *key(c, "grid_n edge_samples"),
+            "",
+        )
+        x = obs[s]
+        return float(x["value"]) if x["status"] == "success" else None
+
+    x, y = value("fourbar"), value("span_matched_gearbox")
+    assert float(c["identity"]) == value("identity_on_shared_q")
+    if x is None or y is None:
+        assert (
+            c["favored"] == "unclassified"
+            and c["fourbar_minus_gearbox"] == c["percent"] == ""
+        )
+        continue
+    assert x == float(c["fourbar"]) and y == float(c["gearbox"])
+    delta = x - y
+    assert delta == float(c["fourbar_minus_gearbox"])
+    assert float(c["percent"]) in (100 * delta / y, 100 * (delta / y))
+    assert (
+        x != y
+        and ("fourbar" if (x > y) == (c["objective"] == "load") else "gearbox")
+        == c["favored"]
+    )
+scope = [c for c in contrasts if key(c, "grid_n edge_samples") == ("65", "32")]
+summary["paired"] = []
+for domain in ["historical_b", "full_paired"]:
+    for objective in ["travel", "load", "loss"]:
+        group = [x for x in scope if key(x, "domain objective") == (domain, objective)]
+        assert len(group) == 24
+        values = [float(x["percent"]) for x in group if x["percent"]]
+        summary["paired"].append(
+            dict(
+                domain=domain,
+                objective=objective,
+                total=len(group),
+                counts=dict(Counter(x["favored"] for x in group)),
+                median_percent=median(values),
+                comparable=len(values),
+            )
+        )
+summary["control_bundles"] = len(controls)
+summary["verified_slots"] = len(fresh)
+summary["comparisons"] = len(joins)
+summary["full_campaign_credit"] = 0
+json.dump(summary, sys.stdout, indent=2, sort_keys=True, allow_nan=False)
+print()

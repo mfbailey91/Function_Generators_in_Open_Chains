@@ -1,0 +1,14 @@
+set -eu
+export OUT="$W/$1"
+shift
+test -s "$OUT/focused.xml"
+test "$(git rev-parse HEAD)" = "$(cat "$OUT/revision")"
+test -z "$(git status --porcelain)"
+test ! -e "$OUT/isolated.xml"
+git rev-parse HEAD > "$OUT/isolated.revision"
+set +e
+python -B -m pytest -q -s -p no:cacheprovider --tb=short --junitxml="$OUT/isolated.xml" tests/planar_paths/test_p05a_v6_sampling.py::test_busy_child_keeps_genuine_samples_through_blocked_reporting tests/planar_paths/test_p05a_driver_guard.py::test_busy_worker_survives_live_publisher_then_driver_stops_on_freeze "$@"  > "$OUT/isolated.log" 2>&1
+result=$?
+echo "$result" > "$OUT/isolated.exit"
+tail -10 "$OUT/isolated.log" |cut -c1-146
+exit "$result"

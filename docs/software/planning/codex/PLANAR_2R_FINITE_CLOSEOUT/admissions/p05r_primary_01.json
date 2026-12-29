@@ -1,0 +1,179 @@
+{
+  "approval_sha256": "b541ba29f49fac605a80588451aab14ebc2bab62b7c8352838780c29450422fc",
+  "batches": [
+    [
+      33,
+      16,
+      null,
+      "span_j1_095_j2_095"
+    ],
+    [
+      33,
+      16,
+      null,
+      "span_j1_145_j2_145"
+    ],
+    [
+      33,
+      16,
+      null,
+      "span_j1_175_j2_175"
+    ],
+    [
+      65,
+      16,
+      null,
+      "span_j1_095_j2_095"
+    ],
+    [
+      65,
+      16,
+      null,
+      "span_j1_145_j2_145"
+    ],
+    [
+      65,
+      16,
+      null,
+      "span_j1_175_j2_175"
+    ],
+    [
+      65,
+      32,
+      null,
+      "span_j1_095_j2_095"
+    ],
+    [
+      65,
+      32,
+      null,
+      "span_j1_145_j2_145"
+    ],
+    [
+      65,
+      32,
+      null,
+      "span_j1_175_j2_175"
+    ]
+  ],
+  "deployment": {
+    "archive_storage_sha256": "58c7db0e3aaa496c3bfe41b65fba6b613b036471ffcdda5de0e98d1dc39a8025",
+    "numerical_runtime_sha256": "3fd87128f2aecac508d2a9a2f9604eb92f1970ed33833d788631c2d46f7f5ffa",
+    "packages": {
+      "numpy": "2.4.6",
+      "scipy": "1.17.1"
+    },
+    "processor": {
+      "active_logical_cpus": 14,
+      "architecture": "arm64",
+      "capacity_source": "darwin_sysctl",
+      "installed_logical_cpus": 14,
+      "model": "Apple M4 Max",
+      "physical_cores": 14,
+      "physical_memory_bytes": 38654705664
+    },
+    "python_executable_sha256": "7e6712f1d3fa61532a10f7e0abb43775d3ec12c609cd21fb1b3962808207aa35",
+    "rss_probe": "darwin_proc_pidinfo"
+  },
+  "design_sha256": "b0168e09999d78d8d79d5e6738567fd9f2842b9e8e56f6e44e2b151efb839f6a",
+  "execution_sha256": "2cc167e88b67eebe0fbaa6fa47e0a289523da312e60fda552f1d21a8c28ecdc2",
+  "limits": {
+    "clock": "per study, from first metered preparation through required offline validation and report",
+    "compressed_batch_bytes": 92274688,
+    "cumulative_flagged_stop_over_ms_per_phase": 10000,
+    "each_of_three_phases_cpu_h": 7,
+    "each_of_three_phases_wall_h": 10,
+    "expanded_batch_bytes": 167772160,
+    "numerical_retries": 0,
+    "numerical_threads": 1,
+    "operating_ceiling_MiB": 4096,
+    "other_cpu_h": 3,
+    "other_wall_h": 6,
+    "report_bytes": 134217728,
+    "retained_bytes": 805306368,
+    "sample_target_ms": 200,
+    "sampled_tree_early_stop_MiB": 3584,
+    "shutdown_seconds": 12,
+    "single_stop_over_ms": 5000,
+    "starts_per_study": 1,
+    "temporary_bytes": 268435456,
+    "total_cpu_h": 24,
+    "total_wall_h": 36,
+    "warn_over_ms": 2000,
+    "workers": 1
+  },
+  "mission_sha256": "49eadd789cde382e4923e6ee8179946aaf2f126ae24571004fd59874203c9b1f",
+  "package_sha256": "aa0edb15eb658588ab7c34694946e4df70e0f9ee8e116118c8efc8ae18700c92",
+  "projection": {
+    "basis": "Two traversals of nine batches at 110 s cold and 80 s per task. Stress adds 40% and 4000 s controls.",
+    "conditional_cpu_s": [
+      15000,
+      15000,
+      15000
+    ],
+    "phase_fit": true,
+    "phase_order": [
+      "generation",
+      "independent_replay",
+      "verify"
+    ],
+    "stress_cpu_s": [
+      22900,
+      22900,
+      22900
+    ],
+    "stress_elapsed_s": [
+      28625,
+      28625,
+      28625
+    ],
+    "uncertainty": "Pruning, proof padding, controls, allocation, I/O, contention. Sampling may miss brief peaks."
+  },
+  "protocol_sha256": "1fd14ffeec5bab5db2080033aeb1c4525280b1bbaaa4a6970b385c00464b9405",
+  "python": "3.11.15",
+  "run_id": "p05r_primary_01",
+  "software": {
+    "checks_sha256": "4c95a4b8deb4173f0882b77fb15a6c18f1f708df1402cfd1076adf5bbe90ddd9",
+    "custody": "Inherited V4.7 uses the separate six-hash check in the archive.",
+    "direct_failures": [
+      {
+        "id": "tests/v4/test_v4_7_phase_c_resume_launch.py::test_retry_locks_censored_generation_and_reconciles_incremental_cost",
+        "message": "inequality_mechanisms.experiments.v4.population_campaign_runtime.PopulationCampaignError: missing or aliased campaign member launch.json",
+        "status": "failure",
+        "xml": "all-15.xml"
+      }
+    ],
+    "direct_focused_passed": 429,
+    "direct_full_passed": 3473,
+    "evidence_files": {
+      "disposable-R.json": "8f8019988bdaa20c3a38f2e174c2ed0aa82ea17604bccc4b16dd1a7ba12ed4bc",
+      "package.log": "dad36b87fa95734731c49000e8154db3f8ac53cff00c3a86a11ac18f06eeb3ae",
+      "plan-R.json": "5920a04f3769a96de6184ed823a06a8e124fd3b46a90b7b97919d1f71745f3db",
+      "qualification-R.json": "0a6ca99d6f7046a5ae641da305b2ebaf69697c9d688ceec68fffd8c1cc776c3f",
+      "revision": "2239b9659be0178a9166fe5a2504cb9a7fed14c4ffadf69bb3c4d7c322b9912d",
+      "status-R.json": "3d25b95b01e80e597a2154b0c101689347908b72ce6646e8453e186a4132eec3",
+      "stop-generation.json": "18986f128f3e0ea6d25db7c4e9193485ebf4e4b4462586feb790ad9e9cbc56bd",
+      "stop-independent_replay.json": "40340cd55da075c62921b60e62643b9946397e17ab7798db0e4df435fc36777c",
+      "stop-offline.json": "7a7bba145166e49f1cf845fad9f94ea9450828257861227f55f1e82488afb9f6",
+      "stop-verify.json": "e28b22daf65b4b1a1e4d994b7e1123466a2b16cb431e3b7fe7e5a2a99b78e681",
+      "studyA.log": "c2356d54fc8663bfcd1aa724d56f361777ff39edc49e3e77c04b9a54d05a57f7",
+      "v6.log": "c2356d54fc8663bfcd1aa724d56f361777ff39edc49e3e77c04b9a54d05a57f7"
+    },
+    "failed": 0,
+    "failure_credit": 0,
+    "focused": "pass",
+    "focused_passed": 429,
+    "full_regression": "pass",
+    "log_archive_sha256": "aa80a7153b7f06a9165d72998b4b2ad42b6786c90fc1a56734a64d9a841891fb",
+    "passed": 3474,
+    "quality": "pass",
+    "rehearsal": "verified",
+    "skipped": 0,
+    "source": "14cf9bb369b14ce8b20aa25b7fb3895480a02902",
+    "study": "R"
+  },
+  "source_revision": "14cf9bb369b14ce8b20aa25b7fb3895480a02902",
+  "study": "R",
+  "threadpoolctl": "3.6.0",
+  "work": {}
+}

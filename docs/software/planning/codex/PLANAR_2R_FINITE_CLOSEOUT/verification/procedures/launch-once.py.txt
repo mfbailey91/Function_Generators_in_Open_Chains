@@ -1,0 +1,77 @@
+"""Operator launcher. After preflight only, in the admitted working directory."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from datetime import datetime, timezone
+
+if not (__debug__ and sys.flags.isolated and sys.flags.dont_write_bytecode):
+    raise SystemExit("Operator requires the admitted interpreter with -IB")
+os.umask(0o077)
+study = sys.argv[1]
+root = (
+    Path.home()
+    / "Library/Application Support/Function Generators in Open Chains/P05A/Finite 2R"
+)
+checkout = root / study
+folder = root / "operations"
+run_id = {"B": "p05b_timed_01", "R": "p05r_primary_01"}[study]
+assert checkout == Path.cwd() == checkout.resolve()
+assert not os.path.lexists(root / run_id)
+
+
+def git(*a):
+    return subprocess.check_output(["git", *a], text=True).strip()
+
+
+assert not git("status", "--porcelain")
+head = git("rev-parse", "HEAD")
+preflight = json.loads((folder / f"{study}-preflight.json").read_text())
+assert preflight["identity"]["source_revision"] == head
+assert preflight["status"] == "ready" and preflight["study"] == study
+assert preflight["root"].endswith("/" + run_id)
+assert "AC Power" in subprocess.check_output(["pmset", "-g", "batt"], text=True)
+start = datetime.now(timezone.utc).isoformat()
+cmd = [
+    sys.executable,
+    "-IB",
+    "-c",
+    'import sys,runpy;sys.path[:0]=["src","scripts"];runpy.run_path("scripts/planar_2r_closeout.py",run_name="__main__")',
+    "run",
+    study,
+]
+with (
+    (folder / f"{study}-session.json").open("x") as marker,
+    (folder / f"{study}-terminal.json").open("xb") as out,
+    (folder / f"{study}-stderr.log").open("xb") as err,
+):
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.DEVNULL,
+        stdout=out,
+        stderr=err,
+        start_new_session=True,
+        cwd=checkout,
+    )
+    power = subprocess.Popen(
+        ["/usr/bin/caffeinate", "-is", "-w", str(proc.pid)],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=err,
+        start_new_session=True,
+    )
+    record = {
+        "study": study,
+        "command": cmd,
+        "pid": proc.pid,
+        "sibling_caffeinate_pid": power.pid,
+        "start_utc": start,
+        "admission": head,
+    }
+    marker.write(json.dumps(record, indent=2) + "\n")
+    marker.flush()
+    os.fsync(marker.fileno())
+    print(json.dumps(record), flush=True)
+sys.exit(proc.wait())

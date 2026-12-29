@@ -1,0 +1,158 @@
+{
+  "approval_record": true,
+  "plan": {
+    "bank_order": [
+      "neutral",
+      "application"
+    ],
+    "blocks": 24,
+    "cases": [
+      "span_j1_095_j2_095",
+      "span_j1_145_j2_145",
+      "span_j1_175_j2_175"
+    ],
+    "comparison_axes": [
+      "grid",
+      "edge_samples"
+    ],
+    "comparison_setting_indices": [
+      [
+        0,
+        1
+      ],
+      [
+        1,
+        2
+      ]
+    ],
+    "control_at_report_setting": {
+      "arm_task_domain_records": 144,
+      "capture": "within each 65/32 batch, separate from objective slots",
+      "load_queries": [
+        0.25,
+        0.5,
+        0.75,
+        1.0
+      ],
+      "special_points": [
+        "unconstrained",
+        "each_limiting_load"
+      ]
+    },
+    "groups": 12,
+    "id": "p05r_primary_01",
+    "keys_per_group": 72,
+    "keys_per_setting": 432,
+    "new_unique_rows": 1296,
+    "objectives": [
+      "travel",
+      "load",
+      "loss"
+    ],
+    "paired_keys_per_setting": 144,
+    "pivot": [
+      65,
+      16
+    ],
+    "report_at": [
+      65,
+      32
+    ],
+    "selection_per_bank": {
+      "absent_categories": "show explicitly",
+      "adverse": "most negative common finite paired contrast below zero",
+      "contrast": "fourbar minus span-matched gearbox sustained capacity of the load-optimal route in full_paired",
+      "endpoint_limited": "first lexicographic pair with a verified endpoint-limited load optimum on either compared arm",
+      "exploratory_case": "span_j1_145_j2_145",
+      "fixed": "first lexicographic (case_id, task_id) in the scope",
+      "null": "smallest absolute common finite paired contrast",
+      "tie_break": [
+        "case_id",
+        "task_id"
+      ]
+    },
+    "settings_grid_edge": [
+      [
+        33,
+        16
+      ],
+      [
+        65,
+        16
+      ],
+      [
+        65,
+        32
+      ]
+    ],
+    "task_ids_by_bank": {
+      "application": [
+        "application_000",
+        "application_001",
+        "application_002",
+        "application_003"
+      ],
+      "neutral": [
+        "neutral_000",
+        "neutral_001",
+        "neutral_002",
+        "neutral_003"
+      ]
+    },
+    "timed_ticks": null,
+    "timing_applicable": false
+  },
+  "projection": {
+    "basis": "Two traversals of nine batches at 110 s cold and 80 s per task. Stress adds 40% and 4000 s controls.",
+    "conditional_cpu_s": [
+      15000,
+      15000,
+      15000
+    ],
+    "phase_fit": true,
+    "phase_order": [
+      "generation",
+      "independent_replay",
+      "verify"
+    ],
+    "stress_cpu_s": [
+      22900,
+      22900,
+      22900
+    ],
+    "stress_elapsed_s": [
+      28625,
+      28625,
+      28625
+    ],
+    "uncertainty": "Pruning, proof padding, controls, allocation, I/O, contention. Sampling may miss brief peaks."
+  },
+  "schedule": {
+    "clock": "per study, from first metered preparation through required offline validation and report",
+    "compressed_batch_bytes": 92274688,
+    "cumulative_flagged_stop_over_ms_per_phase": 10000,
+    "each_of_three_phases_cpu_h": 7,
+    "each_of_three_phases_wall_h": 10,
+    "expanded_batch_bytes": 167772160,
+    "numerical_retries": 0,
+    "numerical_threads": 1,
+    "operating_ceiling_MiB": 4096,
+    "other_cpu_h": 3,
+    "other_wall_h": 6,
+    "report_bytes": 134217728,
+    "retained_bytes": 805306368,
+    "sample_target_ms": 200,
+    "sampled_tree_early_stop_MiB": 3584,
+    "shutdown_seconds": 12,
+    "single_stop_over_ms": 5000,
+    "starts_per_study": 1,
+    "temporary_bytes": 268435456,
+    "total_cpu_h": 24,
+    "total_wall_h": 36,
+    "warn_over_ms": 2000,
+    "workers": 1
+  },
+  "source": "14cf9bb369b14ce8b20aa25b7fb3895480a02902",
+  "status": "not_started",
+  "study": "R"
+}

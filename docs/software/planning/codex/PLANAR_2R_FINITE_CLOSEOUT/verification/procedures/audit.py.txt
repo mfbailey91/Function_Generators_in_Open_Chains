@@ -1,0 +1,125 @@
+"""Check every partition, XML identity and independent archived case."""
+
+import collections
+import json
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+
+
+def parse(path):
+    return json.loads(path.read_bytes())
+
+
+def run(folder):
+    full = folder / "full"
+    candidate = (folder / "revision").read_text().strip()
+    plan = parse(full / "partition.json")
+    members = parse(full / "collected-nodes.json")
+
+    def names(node):
+        file, *parts = node.split("::")
+        return (
+            file[:-3].replace("/", ".") + "".join("." + n for n in parts[:-1]),
+            parts[-1],
+        )
+
+    ids = {names(node): node for node in members}
+    assert len(ids) == len(members)
+    observed = set()
+
+    def cases(files):
+        found = []
+        counts = collections.Counter()
+        issues = []
+        for file in files:
+            root = ET.parse(file)
+            entries = root.findall(".//testcase")
+            for test in entries:
+                key = (test.get("classname"), test.get("name"))
+                if key not in ids:
+                    print("Unidentified test", key, file)
+                    raise ValueError("Unidentified test")
+                node = ids[key]
+                found.append(node)
+                status = next(
+                    (
+                        k
+                        for k in ["error", "failure", "skipped"]
+                        if test.find(k) is not None
+                    ),
+                    "passed",
+                )
+                counts[status] += 1
+                if status != "passed":
+                    issues.append(
+                        {
+                            "id": node,
+                            "xml": file.name,
+                            "status": status,
+                            "message": test.find(status).get("message", "")[:400],
+                        }
+                    )
+            if file.name.startswith("all-"):
+                receipt = parse(file.with_suffix(".receipt.json"))
+                assert receipt["source"] == candidate
+                failed = any(
+                    any(test.find(k) is not None for k in ("error", "failure"))
+                    for test in entries
+                )
+                assert receipt["exit"] == int(failed)
+            else:
+                expected = (
+                    folder / (file.stem + ".exit")
+                    if file.name != "inherited_custody.xml"
+                    else folder / "archival.exit"
+                )
+                assert int(expected.read_text()) == int(
+                    any(i["status"] != "skipped" for i in issues)
+                )
+        assert len(set(found)) == len(found)
+        return {"total": len(found), **counts, "issues": issues}, set(found)
+
+    files = sorted(full.glob("all-*.xml"))
+    result = {
+        "source": candidate,
+        "collected": len(members),
+        "completed_partitions": len(files),
+        "expected_partitions": len(plan),
+    }
+    result["full_direct"], observed = cases(files)
+    if len(files) == len(plan):
+        assert observed == set(members)
+    result["archival"], hist = cases([full / "inherited_custody.xml"])
+    assert len(hist) == 1 and result["archival"]["passed"] == 1
+    assert (folder / "archival.log").read_text().count(": OK") == 6
+    for group in ("focused", "isolated"):
+        if (folder / (group + ".exit")).is_file():
+            result[group], seen = cases([folder / (group + ".xml")])
+            if group == "isolated":
+                result["isolated_nodes"] = sorted(seen)
+    result["launch_exits"] = {
+        x.stem: int(x.read_text()) for x in sorted(folder.glob("*.exit"))
+    }
+    results = {}
+    for receipt in sorted(full.glob("*.receipt.json")):
+        row = parse(receipt)
+        assert row["source"] == candidate
+        name = receipt.name.split(".")[0]
+        if name.startswith("all-"):
+            continue
+        results[name] = row["exit"]
+        if name.startswith("p05_probe_"):
+            assert (
+                parse(full / (name + ".log"))["package_status"] == "censored"
+                and row["exit"] == 1
+            )
+    result["individual_exits"] = results
+    return result
+
+
+if __name__ == "__main__":
+    for arg in sys.argv[1:]:
+        folder = Path(arg)
+        out = run(folder)
+        print(json.dumps(out, indent=2))
