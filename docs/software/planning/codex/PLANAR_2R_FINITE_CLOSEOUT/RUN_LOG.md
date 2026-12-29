@@ -83,3 +83,14 @@ on the same Mac. Never repeat the launch. A claim without a terminal
 receipt still consumes the start. Do not count any rows before verified
 settlement, the host check and offline comparison. R is authorized but
 unspent and requires its own source qualification after B settles.
+
+## 2026-12-29 08:51 UTC · B verified, R qualification
+
+[B evidence](verification/study_b/REVIEW.md) is committed separately
+as `44cdd4b9cc5b8417b2832f18e10dfe1f86da2650`. The host terminal,
+launch output and offline manifest agree. The reporting checkout
+independently reproduced every export and matched the file inventory.
+All 24 fresh slots and 36 comparisons are present. All 12 timing groups
+are resolution limited. There is no common integrity failure. The
+separate primary-only R registration can proceed after qualification
+on this clean source. Keep the original B checkout and ledger sealed.
