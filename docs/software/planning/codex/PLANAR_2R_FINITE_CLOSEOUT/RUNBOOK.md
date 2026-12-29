@@ -4,8 +4,9 @@ Read [progress](progress.json), [the log](RUN_LOG.md) and the
 [adopted design](inputs/PLANAR_2R_CLOSEOUT.md) before dispatch. The
 [proposal](inputs/design.json) alone authorizes no starts. Stay on
 `codex/planar-2r-finite-closeout`. Keep both historical checkouts intact.
-The standalone index under this plan is a reference preview until the
-separate production atlas exists. Never count a fixture as a measurement.
+**Both starts are spent. Do not run the registration or launch steps again.**
+Use [these reproduction commands](REPRODUCE.md) for the final report.
+The rest of this file preserves the original operator procedures.
 
 ## Read-only checks
 
@@ -38,8 +39,7 @@ for s in B R; do finite2r status "$s"; finite2r plan "$s"; done
 Status only reads private custody on the launch host. An absent ledger on
 another machine cannot establish that a start is unused. Check the branch,
 receipts and original host together. For the historical-only preview run
-`finite2r atlas-references atlas` to stdout. Pipe to `cmp - "$D/review/index.html"`
-to check a published preview.
+`finite2r atlas-references atlas` to stdout. This diagnostic view is distinct from the two-study atlas.
 
 ## Qualification
 

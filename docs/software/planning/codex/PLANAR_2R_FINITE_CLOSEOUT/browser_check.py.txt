@@ -1,5 +1,7 @@
 """Local Playwright readback of the offline atlas. Requires Chrome and Playwright."""
 
+import csv
+import math
 import hashlib
 import json
 import sys
@@ -10,6 +12,38 @@ if not __debug__:
     raise SystemExit("Assertions required")
 path = Path(sys.argv[1]).resolve(strict=True)
 errors = []
+endpoint_checks = 0
+schedule_checks = 0
+base = Path(__file__).resolve().parent
+with (base / "inputs/blocks.csv").open() as f:
+    blocks = {r["case_id"] + "/" + r["task_id"]: r for r in csv.DictReader(f)}
+
+
+def endpoints(page, key):
+    # Screen readouts show three decimal places. Use half a displayed unit
+    # for these text comparisons only. No solver threshold is involved.
+    samples = page.evaluate("""()=>{
+        const slider=document.querySelector(".fm2r input[type=range]");
+        return [0,slider.max].map(t=>{
+          slider.value=t;slider.dispatchEvent(new Event('input'));
+          return [...document.querySelectorAll('.fm2r .m-readout')].map(e=>e.textContent)
+                  .filter(t=>t.startsWith("Q  ")||t.startsWith("X  "))
+        })
+    }""")
+    for point, record in zip(("start", "goal"), samples, strict=True):
+        a, b = (float(blocks[key][f"q{i}_{point}_rad"]) for i in (1, 2))
+        expected = [
+            (a, b),
+            (math.cos(a) + math.cos(a + b), math.sin(a) + math.sin(a + b)),
+        ]
+        for string, xy in zip(record, expected, strict=True):
+            measured = list(map(float, string.split("(")[1].rstrip(")").split(",")))
+            assert all(
+                abs(u - v) <= 0.0005 for u, v in zip(measured, xy, strict=True)
+            ), (key, point, string, xy)
+    assert page.locator(".m-controls .m-badge").first.inner_text() == "At goal"
+
+
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(channel="chrome", headless=True)
     context = browser.new_context(
@@ -29,6 +63,15 @@ with sync_playwright() as playwright:
     count = page.evaluate("Object.keys(data.blocks).length")
     if mode != "references":
         assert page.locator("#view tbody tr").count() == 24
+        if mode == "settled":
+            if len(sys.argv) > 2:
+                page.screenshot(path=sys.argv[2] + "-overview.png")
+            page.select_option("#measure", "loss")
+            assert page.get_by_text("Optimum unresolved", exact=True).count() == 9
+            assert (
+                page.get_by_text("Both refinement steps passed", exact=True).count()
+                == 1
+            )
         page.select_option("#bank", "neutral")
         page.select_option("#case", "span_j1_145_j2_145")
         for obj in ("travel", "load", "loss"):
@@ -45,6 +88,23 @@ with sync_playwright() as playwright:
             page.select_option("#block", key)
             page.get_by_text("Reading local route").wait_for(state="hidden")
             page.locator(".fm2r").first.wait_for()
+            if mode == "settled":
+                for arm in ("fourbar", "span_matched_gearbox", "identity_on_shared_q"):
+                    for domain in ("full_paired", "historical_b"):
+                        page.evaluate(
+                            """([arm,domain])=>{
+                          document.querySelector('#arm').value=arm;
+                          const d=document.querySelector('#motion-domain');
+                          d.value=domain;d.dispatchEvent(new Event("change",{bubbles:true}))
+                        }""",
+                            [arm, domain],
+                        )
+                        page.get_by_text("Reading local route").wait_for(state="hidden")
+                        endpoints(page, key)
+                        endpoint_checks += 1
+        page.select_option("#arm", "fourbar")
+        page.select_option("#motion-domain", "full_paired")
+        page.get_by_text("Reading local route").wait_for(state="hidden")
         page.select_option("#objective", "loss")
         page.get_by_text("Reading local route").wait_for(state="hidden")
         page.select_option("#objective", "travel")
@@ -64,6 +124,24 @@ with sync_playwright() as playwright:
                 page.select_option("#policy", policy)
                 for b in page.locator("tbody").first.locator("button").all():
                     b.click()
+                    if mode == "settled":
+                        grid, _, ticks = map(int, b.inner_text().split("/"))
+                        timed = page.evaluate(
+                            """([a,d,p,g,t])=>{
+                            const w=data.timed.find(r=>r.arm_id===a&&r.domain===d&&r.objective===p&&+r.grid_n===g&&+r.timed_ticks===t).witness;
+                            const slider=document.querySelector('.fm2r input[type=range]');
+                            if(+slider.max!==w.ticks*w.tick_duration)return false;
+                            return w.steps.every(s=>{
+                               slider.value=(s.depart_tick+s.arrival_tick)*w.tick_duration/2;
+                               slider.dispatchEvent(new Event('input'));
+                               return document.querySelector('.m-controls .m-badge').textContent.startsWith(s.edge_index===null?'Wait':'Move')
+                            })
+                        }""",
+                            [a, d, policy, grid, ticks],
+                        )
+                        assert timed
+                        endpoints(page, "span_j1_175_j2_175/application_000")
+                        schedule_checks += 1
                     if page.locator("input[type=range]").count():
                         page.locator("input[type=range]").first.evaluate(
                             """e=>{e.value=e.max;e.dispatchEvent(new Event('input'))}"""
@@ -89,6 +167,23 @@ with sync_playwright() as playwright:
         with page.expect_download() as saved:
             page.get_by_role("button", name=name, exact=True).click()
         assert saved.value.path().read_bytes() == contents.encode()
+        if mode == "settled":
+            tag, file = name.split("-", 1)
+            report = (
+                Path("results/planar_paths/planar_2r_finite_closeout_v1")
+                / {"B": "p05b_timed_01", "R": "p05r_primary_01"}[tag]
+                / "report"
+            )
+            assert saved.value.path().read_bytes() == (report / file).read_bytes()
+    if mode == "settled":
+        assert endpoint_checks == 144 and schedule_checks == 48
+        with page.expect_download() as decisions:
+            page.get_by_role("button", name="decisions.json", exact=True).click()
+        payload = json.loads(decisions.value.path().read_text())
+        assert (
+            len(payload["groups"]) == 24
+            and sum(g["comparison_count"] for g in payload["groups"]) == 900
+        )
     assert not errors, errors
     print(
         json.dumps(
@@ -97,6 +192,8 @@ with sync_playwright() as playwright:
                 "blocks": count,
                 "passed": True,
                 "exports": len(exports),
+                "endpoint_checks": endpoint_checks,
+                "schedule_checks": schedule_checks,
                 "widths": [390, 768, 1280],
                 "page_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                 "chrome": browser.version,

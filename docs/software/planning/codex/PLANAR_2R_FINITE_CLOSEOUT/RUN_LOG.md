@@ -106,3 +106,16 @@ read `finite2r status R` from a reporting checkout on the same host.
 Both starts are consumed. Do not relaunch either study. The initial
 sample showed generation at 33/16. No primary or control credit before
 settlement. Keep both execution checkouts sealed during readback.
+
+## 2026-12-29 15:48 UTC · R verified, atlas under review
+
+Study R settled on its first start. [Readback and limitations](verification/study_r/REVIEW.md)
+are tied to the evidence commit `8606df7c2aaa06333351809987b89577bb94332d`.
+All nine independent hashes matched. The sealed reader checked both
+archives. Authenticated and portable results match. R contributed
+1,296 verified observations, including 27 incumbent outcomes with
+unresolved optima, 144 separate control bundles and 864 comparisons.
+Seven of twelve groups passed. The other five remain resolution
+limited. No fresh work remains in either numerical grant. Neither
+may be restarted. The derived atlas still requires browser and
+arithmetic checks before its own publication.

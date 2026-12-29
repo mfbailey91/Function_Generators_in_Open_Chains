@@ -140,6 +140,19 @@ def atlas_admission(repo: Path, source: str) -> Data:
         study="atlas",
         source_revision=source,
         archives=anchors,
+        review_inputs={
+            name: sha(repo / PLAN / name)
+            for name in (
+                "RESEARCH.md.txt",
+                "REPRODUCE.md",
+                "check_readback.py.txt",
+                "arithmetic.json",
+                "browser.json",
+                "browser_check.py.txt",
+                "verification/study_b/REVIEW.md",
+                "verification/study_r/REVIEW.md",
+            )
+        },
         design_sha256=digest(scope(repo, "atlas")),
         renderer={
             k: sha(HERE / k)
@@ -148,78 +161,108 @@ def atlas_admission(repo: Path, source: str) -> Data:
     )
 
 
-def summaries(data: Data) -> tuple[str, str]:
-    claims = io.StringIO()
-    writer = csv.writer(claims, lineterminator="\n")
+def claims_csv(data: Data) -> str:
+    """Keep the registered denominators and selected examples in the review."""
+    output = io.StringIO()
+    writer = csv.writer(output, lineterminator="\n")
     writer.writerow(
-        (
+        [
+            "scope",
             "objective",
             "domain",
-            "scope",
+            "step",
+            "denominator",
             "fourbar",
             "gearbox",
-            "tie",
-            "unclassified",
+            "ties",
+            "unresolved",
             "median_raw_difference",
+            "median_percent",
+            "decision",
             "evidence",
-        )
-    )
-    parts = [
-        "# Finite planar 2R review",
-        "",
-        "Three symmetric cases share eight physical moves. "
-        "The 24 case–task blocks are paired. "
-        "Every optimum is separate. These measurements cannot establish "
-        "population or hardware behavior.",
-        "",
-    ]
-    for objective in ("travel", "load", "loss"):
-        for domain in ("historical_b", "full_paired"):
-            matched = [
-                row
-                for row in data["contrasts"]
-                if (row["grid_n"], row["edge_samples"], row["objective"], row["domain"])
-                == ("65", "32", objective, domain)
-            ]
-            counts = Counter(row["favored"] for row in matched)
-            require(sum(counts.values()) == 24, "Missing contrast")
-            values = [
-                float(row["fourbar_minus_gearbox"])
-                for row in matched
-                if row["fourbar_minus_gearbox"]
-            ]
-            center = median(values) if values else None
-            writer.writerow(
-                [
-                    objective,
-                    domain,
-                    "65/32",
-                    *(counts[x] for x in ("fourbar", "gearbox", "tie", "unclassified")),
-                    center,
-                    "R-contrasts.csv",
-                ]
-            )
-            parts.append(
-                f"- {objective}, {domain}. Four-bar favored {counts['fourbar']}/24, "
-                f"gearbox {counts['gearbox']}/24, "
-                f"ties {counts['tie']}, unavailable {counts['unclassified']}. "
-                f"Median four-bar minus gearbox {center}."
-            )
-    parts.extend(
-        [
-            "",
-            "The timed task compares clocks separately from the grid. "
-            "The 256-tick loss decision is "
-            + data["decisions"]["B"]["task_256_tick_loss"]
-            + ". See B-comparisons.csv for each of the 36 comparisons.",
-            "",
-            "Fixed-feed loss and exact-deadline loss answer different questions. "
-            "See decision.json for all numerical limitations. "
-            "The full studies receive no credit. Human review is pending.",
-            "",
+            "case_id",
+            "task_id",
+            "raw_difference",
         ]
     )
-    return "\n".join(parts), claims.getvalue()
+    for result in data["decisions"]["R"]["by_objective_domain"]:
+        objective, domain = result["objective"], result["domain"]
+        group = [
+            x
+            for x in data["contrasts"]
+            if (x["grid_n"], x["edge_samples"], x["objective"], x["domain"])
+            == ("65", "32", objective, domain)
+        ]
+        counts = Counter(x["favored"] for x in group)
+        require(len(group) == 24, "Incorrect block denominator")
+
+        def center(field: str) -> float | None:
+            values = [float(x[field]) for x in group if x[field]]
+            return median(values) if values else None
+
+        writer.writerow(
+            [
+                "R",
+                objective,
+                domain,
+                "65/32",
+                len(group),
+                *(counts[x] for x in ("fourbar", "gearbox", "tie", "unclassified")),
+                center("fourbar_minus_gearbox"),
+                center("percent"),
+                result["status"],
+                "R-contrasts.csv",
+                "",
+                "",
+                "",
+            ]
+        )
+    for bank, selections in data["selections"].items():
+        for name, item in selections.items():
+            detail = item or {}
+            writer.writerow(
+                [
+                    bank,
+                    "load",
+                    "full_paired",
+                    name,
+                    1 if item else 0,
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "",
+                    "selected" if item else "absent",
+                    "R-contrasts.csv",
+                    detail.get("case_id"),
+                    detail.get("task_id"),
+                    detail.get("fourbar_minus_gearbox"),
+                ]
+            )
+    for g in data["groups"]:
+        study = "R" if g["role"] in ("grid", "edge_samples") else "B"
+        writer.writerow(
+            [
+                study,
+                g["objective"],
+                g["domain"],
+                g["role"],
+                g["comparison_count"],
+                "",
+                "",
+                "",
+                g["classification_counts"].get("unavailable_objective", 0),
+                "",
+                "",
+                g["status"],
+                study + "-comparisons.csv",
+                "",
+                "",
+                "",
+            ]
+        )
+    return output.getvalue()
 
 
 def publish(repo: Path) -> Data:
@@ -237,7 +280,11 @@ def publish(repo: Path) -> Data:
     require(
         check["page_sha256"] == hashlib.sha256(html).hexdigest()
         and check["passed"] is True
-        and check["blocks"] == 24,
+        and check["blocks"] == 24
+        and check["endpoint_checks"] == 144
+        and check["mode"] == "settled"
+        and check["exports"] == len(data["exports"])
+        and check["schedule_checks"] == 48,
         "Require tested rendering",
     )
     verdict = (
@@ -245,26 +292,80 @@ def publish(repo: Path) -> Data:
         if all(g["status"] == "pass" for g in data["groups"])
         else "reduced_verified_with_limitations"
     )
+    arithmetic = read(repo / PLAN / "arithmetic.json")
+    require(
+        all(
+            arithmetic[s]["manifest_sha256"]
+            == data["audit"][s]["receipt"]["manifest_sha256"]
+            for s in ("B", "R")
+        )
+        and (
+            arithmetic["verified_slots"],
+            arithmetic["control_bundles"],
+            arithmetic["comparisons"],
+        )
+        == (1320, 144, 900)
+        and all(
+            arithmetic[s]["groups_passed"]
+            == sum(
+                g["status"] == "pass"
+                for g in panel(repo / FINITE_PARENT / RUNS[s])["groups"]
+            )
+            for s in ("B", "R")
+        ),
+        "Arithmetic review mismatch",
+    )
     decision = dict(
         disposition=verdict,
         integrity="verified",
         groups=data["groups"],
         studies=data["decisions"],
         physical_scope="three symmetric cases, eight tasks",
+        physical_interpretation=arithmetic["paired"],
+        stability={s: data["decisions"][s]["numerical_stability"] for s in ("B", "R")},
+        fresh_slots=1320,
+        control_bundles=144,
+        comparisons=900,
+        archived_timed_references=24,
+        limitations=[
+            "Only three symmetric cases",
+            "Timed schedule for one task",
+            "Feasible incumbents excluded from optimum contrasts",
+            "Sampled capacity and memory monitoring have finite resolution",
+        ],
         owner_review="pending",
         full_campaign_credit=0,
     )
-    summary, ledger = summaries(data)
+    ledger = claims_csv(data)
     root = repo / result["root"] / "review"
     root.mkdir(parents=True)
     for name, text in data["exports"].items():
         save(root / name, text.encode())
     save(root / "index.html", html)
     save(root / "decision.json", encode(decision))
-    save(root / "summary.md", summary.encode())
+    save(root / "summary.md", (repo / PLAN / "RESEARCH.md.txt").read_bytes())
+    for s in ("b", "r"):
+        review = (
+            repo / PLAN / "verification" / ("study_" + s) / "REVIEW.md"
+        ).read_text()
+        for artifact in ("authenticated.json", "portable.json", "terminal.json"):
+            review = review.replace(
+                "](" + artifact + ")", "](study_" + s + "-" + artifact + ")"
+            )
+        save(
+            root / ("study_" + s + ".md"),
+            review.replace("](../../RUNBOOK.md)", "](reproduce.md)").encode(),
+        )
+        for artifact in ("authenticated.json", "portable.json", "terminal.json"):
+            save(
+                root / ("study_" + s + "-" + artifact),
+                (repo / PLAN / "verification" / ("study_" + s) / artifact).read_bytes(),
+            )
+    for name in ("arithmetic.json", "browser.json"):
+        save(root / name, (repo / PLAN / name).read_bytes())
     save(root / "claims.csv", ledger.encode())
     save(root / "receipts.json", encode(data["audit"]))
-    save(root / "reproduce.md", (repo / PLAN / "RUNBOOK.md").read_bytes())
+    save(root / "reproduce.md", (repo / PLAN / "REPRODUCE.md").read_bytes())
     save(
         root / "SHA256SUMS",
         "".join(f"{x['sha256']}  {p}\n" for p, x in inventory(root).items()).encode(),

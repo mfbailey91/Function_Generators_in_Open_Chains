@@ -26,7 +26,7 @@ const $=id=>document.getElementById(id), el=(tag,cls="",txt="")=>{const e=docume
 const ref=data.mode==="references",fixture=data.mode==="fixture",V=$("view");
 const fmt=(n,p=5)=>n===null||n===""||n===undefined||!Number.isFinite(+n)?"—":Number(n).toFixed(p);
 const pct=n=>n==null?"—":fmt(100*n,2)+"%";
-const names={study_a:"Study A",v6:"Timing v6",fresh:"Fresh",fourbar:"Four-bar",span_matched_gearbox:"Matched gearbox",identity_on_shared_q:"Identity",full_paired:"Full paired",historical_b:"Historical B",travel:"Travel",load:"Load capacity",loss:"Fixed-feed loss",timed_loss:"Waits allowed",timed_loss_no_wait:"No waits",neutral:"Neutral",application:"Application",clock_decision:"256 → 512",coarse_clock:"128 → 256",spatial:"65 → 129",grid:"Grid",edge_samples:"Edge samples",null:"Closest to zero",endpoint_limited:"Endpoint limited",fixed:"Fixed ID",adverse:"Most adverse",exploratory:"Exploratory 145"};
+const names={study_a:"Study A",v6:"Timing v6",fresh:"Fresh",fourbar:"Four-bar",span_matched_gearbox:"Matched gearbox",identity_on_shared_q:"Identity",full_paired:"Full paired",historical_b:"Historical B",travel:"Travel",load:"Load capacity",loss:"Fixed-feed loss",timed_loss:"Waits allowed",timed_loss_no_wait:"No waits",neutral:"Neutral",application:"Application",clock_decision:"256 → 512",coarse_clock:"128 → 256",spatial:"65 → 129",grid:"Grid",edge_samples:"Edge samples",null:"Closest to zero",endpoint_limited:"Sampled endpoint limit",fixed:"Fixed ID",adverse:"Most adverse",exploratory:"Exploratory 145"};
 const label=x=>names[x]||String(x??"—").replaceAll("_"," ");
 const armList=["fourbar","span_matched_gearbox","identity_on_shared_q"],domList=["full_paired","historical_b"],objectives=["travel","load","loss"];
 const arms=armList.map(x=>[x,label(x)]),domains=domList.map(x=>[x,label(x)]);
@@ -46,16 +46,25 @@ function plan(){
   area.replaceChildren();
   let rows=data.contrasts.filter(r=>r.grid_n+"/"+r.edge_samples===grid.value&&r.domain===domain.value&&[r.bank_id,"all"].includes(bank.value)&&[r.case_id,"all"].includes(caseId.value));
   const cs=node("div","","cards",area);
+  const stability=o=>data.decisions.R?.by_objective_domain?.find(x=>x.objective===o&&x.domain===domain.value)?.status;
   for(let o of objectives){let group=rows.filter(r=>r.objective===o),n=k=>group.filter(r=>r.favored===k).length;
+   const medianPct=group.map(r=>num(r.percent)).filter(Number.isFinite).sort((a,b)=>a-b),mid=medianPct.length>>1;
+   const typical=medianPct.length?fmt((medianPct[mid]+medianPct[(medianPct.length-1)>>1])/2,2)+"% over "+medianPct.length+" pairs":"unavailable";
    let values=group.map(r=>num(r.fourbar_minus_gearbox)).filter(Number.isFinite).sort((a,b)=>a-b),m=values.length>>1,med=values.length?(values[m]+values[(values.length-1)>>1])/2:null;
-   kpi(cs,label(o)+" · Four-bar favored",n("fourbar")+" / "+group.length,n("gearbox")+" gearbox · "+n("tie")+" tied · "+n("unclassified")+" unknown. Median Δ "+fmt(med)+", range "+fmt(values[0])+" to "+fmt(values.at(-1))+".")}
+   kpi(cs,label(o)+" · Four-bar favored",n("fourbar")+" / "+group.length,n("gearbox")+" gearbox · "+n("tie")+" tied · "+n("unclassified")+" unresolved. Median Δ "+fmt(med)+", range "+fmt(values[0])+" to "+fmt(values.at(-1))+".");
+   const tile=cs.lastElementChild;
+   node("p","Median relative Δ "+typical+".","note",tile);
+   const state=stability(o);
+   if(state)node("strong",state==="pass"?"Both refinement steps passed":"Resolution limited","",tile).style.color=state==="pass"?"var(--teal)":"var(--rust)";
+  }
   let v=rows.filter(r=>r.objective===obj.value),list=node("div","","card",area);
   node("h3",label(obj.value)+" by physical task","",list);
   node("p","● Four-bar     ◆ Matched gearbox     │ Identity     ·     Δ is four-bar minus gearbox. Blank values remain unavailable.","legend",list);
   const vals=r=>[r.fourbar,r.gearbox,r.identity].map(num),all=v.flatMap(vals).filter(Number.isFinite),lo=Math.min(...all),hi=Math.max(...all);
   const row=table(list,["Bank / task","Span",fmt(lo,3)+"  —  "+fmt(hi,3),"Four-bar","Gearbox","Identity","Δ","Δ %","Result"]);
-  for(let r of v)row([label(r.task_id),span(r.case_id),plot(vals(r),lo,hi),...vals(r).map(x=>fmt(x)),fmt(r.fourbar_minus_gearbox),fmt(r.percent,2),r.favored==="unclassified"?label(r.classification):label(r.favored)]);
+  for(let r of v)row([label(r.task_id),span(r.case_id),plot(vals(r),lo,hi),...vals(r).map(x=>fmt(x)),fmt(r.fourbar_minus_gearbox),fmt(r.percent,2),r.favored==="unclassified"?(r.fourbar_status==="certified_incumbent"?"Optimum unresolved":label(r.classification)):label(r.favored)]);
   node("p",v.filter(r=>r.sign_reversal==="true").length+" sign reversals from the previous step · "+v.filter(r=>r.same_q_route==="false").length+" different Q routes · "+v.filter(r=>r.comparability_changed==="true").length+" changes in comparability. Descriptive ranges refer to the selected blocks.","note",list);
+  if(v.some(r=>r.fourbar_status==="certified_incumbent"))node("p","The four-bar has a verified feasible path in each unresolved pair. Its optimality gap is still open. Only proven optima enter the medians.","notice",list);
   node("p","Numerical decisions use all registered groups. Filtering this chart never changes a decision.","note",list);
  }
  f.onchange=draw;draw()
@@ -66,6 +75,7 @@ function explore(){
  node("h2","Explore the chosen routes");node("p","Choose any 65/32 block. The same motion can be inspected under a different transmission using the fixed-route controls.","muted");
  const controls=node("div","","controls"),block=filter(controls,"Span and task","block",Object.keys(data.blocks).sort().map(k=>[k,span(k.split("/")[0])+" · "+label(k.split("/")[1])])),arm=filter(controls,"Arm","arm",arms),domain=filter(controls,"Domain","motion-domain",domains),obj=filter(controls,"Objective","objective",objectives);
  const select=card(),host=card();
+ node("p","Example labels can refer to the same move. Closest to zero is a signed capacity difference. An endpoint limit based on samples carries no continuous certificate.","note");
  async function draw(){
   let ticket=++epoch;host.textContent="Reading local route…";select.replaceChildren();
   const bank=block.value.split("/")[1].split("_")[0];node("small",label(bank)+" · Full-domain capacity selections","",select);
@@ -84,6 +94,7 @@ function explore(){
 function timed(){
  node("h2",ref?"Two archived timing settings":"Separate the clock and grid");
  node("p",ref?"Both the grid and clock change between these archives. A one-factor comparison requires the missing 65/32/256 study.":"The shared 65/32/256 setting isolates two clock changes and one grid change. All use the same exact deadline of 9.293210426824375 s.","muted");
+ if(!ref&&data.decisions.B)node("p","256-tick loss · "+label(data.decisions.B.task_256_tick_loss)+". Check the interval and grid decisions separately in Audit.","notice");
  const f=node("div","","controls"),arm=filter(f,"Arm","timed-arm",arms),domain=filter(f,"Domain","timed-domain",domains),policy=filter(f,"Wait policy","policy",["timed_loss","timed_loss_no_wait"]);
  const area=node("div","","card"),host=card();
  function draw(){
@@ -120,8 +131,8 @@ function audit(){
  for(const [n,text] of Object.entries(files))buttons(links,n,()=>{let a=el("a");a.download=n;a.href=URL.createObjectURL(new Blob([text],{type:n.endsWith("csv")?"text/csv":"application/json"}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)});
  node("p","Signed work, copper loss and drag use the normalized model. Fixed-feed loss and timed loss answer different questions. Memory sampling may miss short peaks.","note",c)
 }
-$("state").textContent=ref?"References only · 0 / 1,320 fresh":fixture?"Software fixture · zero credit":"Verified · 1,320 fresh objectives";
-$("intro").textContent=ref?"Inspect the recorded motions for one shared physical transfer. The new finite study is pending.":"Three symmetric span cases, eight physical moves and two route domains. Compare each four-bar with its span-matched gearbox.";
+$("state").textContent=ref?"References only · 0 / 1,320 fresh":fixture?"Software fixture · zero credit":"1,320 verified outcomes · "+data.groups.filter(g=>g.status==="pass").length+" / 24 stable groups";
+$("intro").textContent=ref?"Inspect the recorded motions for one shared physical transfer. The new finite study is pending.":"Three symmetric span cases, eight moves, two route domains. Each objective has its own optimized route. Percent differences use the matched gearbox as the reference.";
 if(fixture||ref){$("notice").hidden=false;$("notice").textContent=fixture?"Synthetic software test. No scientific credit.":"Incomplete execution. No new B or R evidence. The results below are verified v6 and Study A references only."}
 for(let [name,fn] of (ref?[["Timing",timed],["Audit",audit]]:[["Planning",plan],["Motions",explore],["Timing",timed],["Audit",audit]])){
  let b=buttons(document.querySelector("nav"),name,()=>{epoch++;V.replaceChildren();document.querySelectorAll("nav button").forEach(n=>{n.classList.toggle("on",n===b);n.setAttribute("aria-pressed",String(n===b))});fn()});
